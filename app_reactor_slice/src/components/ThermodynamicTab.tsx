@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Col, Form, Row } from "react-bootstrap";
+import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import LiveReactorPanel from "./LiveReactorPanel";
 import type { NumericKey, Setup } from "../configurations";
 import {
@@ -130,9 +131,21 @@ function TpvModelChart({
   const yTicks = logY
     ? [0.001, 0.01, 0.1, 1, 10].filter((v) => v >= yMin && v <= yMax)
     : Array.from({ length: 6 }, (_, i) => yMin + (i / 5) * (yMax - yMin));
+  const read = (x: number, y: number): ChartTip | null => {
+    if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
+    const temp = tMin + ((x - pad.left) / plotW) * (tMax - tMin);
+    const value = interpolateTpvValue(points, temp);
+    return {
+      title: `${temp.toFixed(1)} °C`,
+      rows: [{ color, label: yLabel, value: value == null ? "—" : logY ? value.toPrecision(4) : value.toFixed(2) }],
+      guideX: x,
+      guideTop: pad.top,
+      guideBottom: pad.top + plotH,
+    };
+  };
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="tpv-eff-chart" role="img" aria-label={title}>
+    <ChartHover viewBox={`0 0 ${width} ${height}`} className="tpv-eff-chart" ariaLabel={title} read={read}>
       <text x={pad.left} y={16} className="rimael-chart-axis">
         {title}
       </text>
@@ -196,7 +209,7 @@ function TpvModelChart({
       >
         {yLabel}
       </text>
-    </svg>
+    </ChartHover>
   );
 }
 
@@ -266,6 +279,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
     yMinLocal -= padY;
     yMaxLocal += padY;
     return {
+      series,
       paths: series.map((item) => ({
         ...item,
         path: seriesPath(xs, item.values, xMaxLocal, yMinLocal, yMaxLocal, plotW, plotH, pad.left, pad.top),
@@ -278,9 +292,23 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * xMax);
+  const read = (x: number, y: number): ChartTip | null => {
+    if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
+    const time = ((x - pad.left) / plotW) * xMax;
+    return {
+      title: `${time.toFixed(2)} s`,
+      rows: paths.map((item) => {
+        const value = interpolateSeries(trace.timeS, item.values, time);
+        return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
+      }),
+      guideX: x,
+      guideTop: pad.top,
+      guideBottom: pad.top + plotH,
+    };
+  };
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" role="img" aria-label="Fuel, selected disk section, and shell temperature vs time">
+    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Fuel, selected disk section, and shell temperature vs time" read={read}>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {paths.map((item, index) => (
         <g key={item.name}>
@@ -334,7 +362,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
       >
         temperature (°C)
       </text>
-    </svg>
+    </ChartHover>
   );
 }
 

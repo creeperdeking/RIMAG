@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 
 type PowerComponent = {
   id: string;
@@ -123,6 +124,63 @@ const ComputeTab: React.FC = () => {
   const chart = useMemo(() => buildChart(components, samples), [components, samples]);
   const days = snapshot?.days ?? [];
   const bars = useMemo(() => buildBars(components, days), [components, days]);
+  const readPower = (x: number, y: number): ChartTip | null => {
+    if (chart.empty || samples.length < 2) return null;
+    const plotRight = chart.width - chart.right;
+    const plotBottom = chart.height - chart.bottom;
+    if (x < chart.left || x > plotRight || y < chart.top || y > plotBottom) return null;
+    const span = Math.max(1, chart.t1 - chart.t0);
+    const time = chart.t0 + ((x - chart.left) / (plotRight - chart.left)) * span;
+    const times = samples.map((sample) => sample.t);
+    const rows = components.map((component, index) => {
+      const watts = interpolateSeries(
+        times,
+        samples.map((sample) => sample.watts[component.id]),
+        time,
+      );
+      return {
+        color: COLORS[index % COLORS.length],
+        label: component.label,
+        value: watts == null ? "—" : `${watts.toFixed(2)} W`,
+        watts,
+      };
+    });
+    const known = rows.filter((row) => row.watts != null);
+    const total = known.reduce((sum, row) => sum + (row.watts ?? 0), 0);
+    return {
+      title: formatClock(time),
+      rows: [
+        ...rows.map(({ color, label, value }) => ({ color, label, value })),
+        { label: "Total", value: known.length ? `${total.toFixed(2)} W` : "—" },
+      ],
+      guideX: x,
+      guideTop: chart.top,
+      guideBottom: plotBottom,
+    };
+  };
+  const readDaily = (x: number, y: number): ChartTip | null => {
+    if (bars.empty || days.length === 0 || !(bars.slot > 0)) return null;
+    const plotRight = bars.width - bars.right;
+    const plotBottom = bars.top + bars.plotH;
+    if (x < bars.left || x > plotRight || y < bars.top || y > plotBottom) return null;
+    const index = Math.min(days.length - 1, Math.max(0, Math.floor((x - bars.left) / bars.slot)));
+    const day = days[index];
+    const series = componentSeries(components, days);
+    const rows = series.map((item) => ({
+      color: item.color,
+      label: item.label,
+      value: formatKwh(day.components[item.id]?.wh ?? 0),
+      wh: day.components[item.id]?.wh ?? 0,
+    }));
+    const total = rows.reduce((sum, row) => sum + row.wh, 0);
+    return {
+      title: formatDay(day.date),
+      rows: [...rows.map(({ color, label, value }) => ({ color, label, value })), { label: "Total", value: formatKwh(total) }],
+      guideX: x,
+      guideTop: bars.top,
+      guideBottom: plotBottom,
+    };
+  };
 
   return (
     <div>
@@ -173,7 +231,7 @@ const ComputeTab: React.FC = () => {
         {chart.empty ? (
           <p className="small text-secondary mb-0 p-3">Collecting the first samples.</p>
         ) : (
-          <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label="Stacked power draw over time" width="100%">
+          <ChartHover viewBox={`0 0 ${chart.width} ${chart.height}`} ariaLabel="Stacked power draw over time" read={readPower}>
             {chart.grid.map((y) => (
               <g key={y}>
                 <line x1={chart.left} x2={chart.width - chart.right} y1={y} y2={y} stroke="#e7e5e4" />
@@ -192,7 +250,7 @@ const ComputeTab: React.FC = () => {
             {chart.areas.map((area) => (
               <path key={area.id} d={area.d} fill={area.color} />
             ))}
-          </svg>
+          </ChartHover>
         )}
       </div>
       <div className="mt-4">
@@ -206,7 +264,7 @@ const ComputeTab: React.FC = () => {
           {bars.empty ? (
             <p className="small text-secondary mb-0 p-3">Today’s energy will appear after the next samples.</p>
           ) : (
-            <svg viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Stacked daily energy" width="100%">
+            <ChartHover viewBox={`0 0 ${bars.width} ${bars.height}`} ariaLabel="Stacked daily energy" read={readDaily}>
               {bars.grid.map((y) => (
                 <line key={y} x1={bars.left} x2={bars.width - bars.right} y1={y} y2={y} stroke="#e7e5e4" />
               ))}
@@ -223,7 +281,7 @@ const ComputeTab: React.FC = () => {
                   {label.text}
                 </text>
               ))}
-            </svg>
+            </ChartHover>
           )}
         </div>
         {bars.totals.length > 0 && (
@@ -244,10 +302,15 @@ type ChartModel = {
   height: number;
   left: number;
   right: number;
+  top: number;
+  bottom: number;
   grid: number[];
   yLabels: Array<{ y: number; text: string }>;
   xLabels: Array<{ x: number; text: string }>;
   areas: Array<{ id: string; d: string; color: string }>;
+  t0: number;
+  t1: number;
+  yMax: number;
 };
 
 function buildChart(components: PowerComponent[], samples: PowerSample[]): ChartModel {
@@ -263,10 +326,15 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
     height,
     left,
     right,
+    top,
+    bottom,
     grid: [],
     yLabels: [],
     xLabels: [],
     areas: [],
+    t0: 0,
+    t1: 1,
+    yMax: 1,
   };
   if (samples.length < 2) return empty;
   const ids = components.map((component) => component.id);
@@ -298,7 +366,7 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
     d: stackedBand(samples, ids, index, xOf, yOf),
     color: COLORS[index % COLORS.length],
   }));
-  return { empty: false, width, height, left, right, grid, yLabels, xLabels, areas };
+  return { empty: false, width, height, left, right, top, bottom, grid, yLabels, xLabels, areas, t0, t1, yMax };
 }
 
 function reading(value: number | null | undefined): number {
@@ -349,11 +417,15 @@ type BarModel = {
   height: number;
   left: number;
   right: number;
+  top: number;
   grid: number[];
   yLabels: Array<{ y: number; text: string }>;
   xLabels: Array<{ x: number; text: string }>;
   rects: Array<{ key: string; x: number; y: number; w: number; h: number; color: string }>;
   totals: Array<{ label: string; wh: number }>;
+  slot: number;
+  plotH: number;
+  yMax: number;
 };
 
 function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel {
@@ -369,11 +441,15 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
     height,
     left,
     right,
+    top,
     grid: [],
     yLabels: [],
     xLabels: [],
     rects: [],
     totals: [],
+    slot: 0,
+    plotH: 0,
+    yMax: 1,
   };
   const series = componentSeries(components, days);
   const kwh = (wh: number) => wh / 1000;
@@ -430,7 +506,7 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
   const totals = series
     .map((item) => ({ label: item.label, wh: today.components[item.id]?.wh ?? 0 }))
     .filter((item) => item.wh > 0);
-  return { empty: false, width, height, left, right, grid, yLabels, xLabels, rects, totals };
+  return { empty: false, width, height, left, right, top, grid, yLabels, xLabels, rects, totals, slot, plotH, yMax };
 }
 
 function componentSeries(components: PowerComponent[], days: DailyRecord[]): Array<{ id: string; label: string; color: string }> {

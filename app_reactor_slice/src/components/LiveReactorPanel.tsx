@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
+import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 
 const POWER_KEY = "rimael-live-power-kw";
 const SCALE_KEY = "rimael-live-scale";
@@ -385,8 +386,8 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const windowed = samples.slice(-240);
-  const paths = useMemo(() => {
-    if (windowed.length < 2) return [];
+  const model = useMemo(() => {
+    if (windowed.length < 2) return null;
     const t0 = windowed[0].timeS;
     const t1 = windowed[windowed.length - 1].timeS;
     const temps = windowed.flatMap((sample) => [sample.fuelC, sample.shellC, sample.shieldC]);
@@ -400,19 +401,34 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     const yOf = (temp: number) => pad.top + ((hi - temp) / (hi - lo)) * plotH;
     const line = (pick: (sample: LiveSample) => number) =>
       windowed.map((sample, index) => `${index === 0 ? "M" : "L"} ${xOf(sample.timeS).toFixed(1)} ${yOf(pick(sample)).toFixed(1)}`).join(" ");
-    return [
-      { name: "Fuel", color: "#c2410c", path: line((sample) => sample.fuelC) },
-      { name: "Shield", color: "#475569", path: line((sample) => sample.shieldC) },
-      { name: "Shell", color: "#2563eb", path: line((sample) => sample.shellC) },
+    const series = [
+      { name: "Fuel", color: "#c2410c", values: windowed.map((sample) => sample.fuelC), path: line((sample) => sample.fuelC) },
+      { name: "Shield", color: "#475569", values: windowed.map((sample) => sample.shieldC), path: line((sample) => sample.shieldC) },
+      { name: "Shell", color: "#2563eb", values: windowed.map((sample) => sample.shellC), path: line((sample) => sample.shellC) },
     ];
+    return { t0, t1, series, times: windowed.map((sample) => sample.timeS) };
   }, [windowed, plotW, plotH]);
-  if (windowed.length < 2) return null;
+  if (!model) return null;
+  const read = (x: number, y: number): ChartTip | null => {
+    if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
+    const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
+    return {
+      title: `${time.toFixed(2)} s`,
+      rows: model.series.map((item) => {
+        const value = interpolateSeries(model.times, item.values, time);
+        return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
+      }),
+      guideX: x,
+      guideTop: pad.top,
+      guideBottom: pad.top + plotH,
+    };
+  };
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Live fuel, shield, and shell temperature">
-      {paths.map((item) => (
+    <ChartHover viewBox={`0 0 ${width} ${height}`} ariaLabel="Live fuel, shield, and shell temperature" read={read}>
+      {model.series.map((item) => (
         <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
       ))}
-      {paths.map((item, index) => (
+      {model.series.map((item, index) => (
         <text key={item.name} x={pad.left + index * 90} y={14} fill={item.color} fontSize={12}>
           {item.name}
         </text>
@@ -420,7 +436,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       <text x={width / 2} y={height - 6} textAnchor="middle" fontSize={11} fill="#64748b">
         model time (s)
       </text>
-    </svg>
+    </ChartHover>
   );
 }
 

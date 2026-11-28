@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ChartTipCard, svgLocalPoint, type ChartTip } from "./ChartHover";
 import { ZONE_COLORS } from "../constants";
 import {
   absorberFront,
@@ -168,7 +169,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
     const dash = `${box * 0.018} ${box * 0.012}`;
     const dot = box * 0.012;
 
-    const drawn: Array<{ d: string; fill: string; stroke?: string; strokeWidth?: number; key: string }> = [];
+    const drawn: Array<{ d: string; fill: string; stroke?: string; strokeWidth?: number; key: string; name?: string }> = [];
     const strokeLines: Array<{ x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash?: string; key: string }> = [];
     const dots: Array<{ x: number; y: number; key: string }> = [];
     const dimLabels: Array<{ x: number; y: number; text: string; key: string }> = [];
@@ -204,6 +205,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           d: toPath(moved),
           fill: ZONE_COLORS[colorKey],
           key: `cut-${diskIndex}-${colorKey}`,
+          name,
         });
         addLegend(name, ZONE_COLORS[colorKey]);
         if (chord) {
@@ -239,6 +241,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           stroke: "white",
           strokeWidth: zoneEdge,
           key: `zone-${diskIndex}-${index}`,
+          name: zone.name,
         });
         addLegend(zone.name, zone.color);
       });
@@ -251,6 +254,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           stroke: "white",
           strokeWidth: zoneEdge,
           key: `outer-refl-${diskIndex}`,
+          name: "Reflector",
         });
         addLegend("Reflector", ZONE_COLORS.reflector);
       }
@@ -280,6 +284,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           stroke: "#1e293b",
           strokeWidth: hairline,
           key: `absfront-${diskIndex}`,
+          name: "Shield absorber",
         });
       }
 
@@ -409,6 +414,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
 
   const [frame, setFrame] = useState<typeof home | null>(null);
   const [panning, setPanning] = useState(false);
+  const [hover, setHover] = useState<{ tip: ChartTip; left: number; top: number } | null>(null);
   const view = frame ?? home;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; frame: typeof home } | null>(null);
@@ -480,6 +486,27 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
         }}
         onPointerMove={(event) => {
           const start = drag.current;
+          if (!start) {
+            const local = svgLocalPoint(event.currentTarget, event.clientX, event.clientY);
+            if (local) {
+              const zone = document
+                .elementsFromPoint(event.clientX, event.clientY)
+                .map((element) => element.getAttribute("data-zone"))
+                .find((name): name is string => Boolean(name));
+              const tip: ChartTip = {
+                title: `${local.x.toFixed(3)} m, ${(-local.y).toFixed(3)} m`,
+                rows: zone ? [{ label: "Zone", value: zone }] : [],
+              };
+              const widthGuess = 220;
+              let left = event.clientX + 14;
+              let top = event.clientY + 14;
+              if (left + widthGuess > window.innerWidth) left = Math.max(8, event.clientX - widthGuess - 8);
+              if (top + 80 > window.innerHeight) top = Math.max(8, event.clientY - 80);
+              setHover({ tip, left, top });
+            }
+          } else {
+            setHover(null);
+          }
           const rect = event.currentTarget.getBoundingClientRect();
           if (!start || rect.width <= 0 || rect.height <= 0) return;
           const dx = ((event.clientX - start.x) / rect.width) * start.frame.w;
@@ -495,6 +522,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           drag.current = null;
           setPanning(false);
         }}
+        onPointerLeave={() => setHover(null)}
         onPointerCancel={() => {
           drag.current = null;
           setPanning(false);
@@ -512,6 +540,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
               stroke={path.stroke ?? "none"}
               strokeWidth={path.strokeWidth ?? 0}
               strokeLinejoin="round"
+              data-zone={path.name}
             />
           ))}
           {lines.map((line) => (
@@ -545,6 +574,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           ))}
         </g>
       </svg>
+      {hover && <ChartTipCard tip={hover.tip} left={hover.left} top={hover.top} />}
       <div className="d-flex flex-wrap gap-3 justify-content-center mt-2 small text-secondary">
         {legend.map((item) => (
           <span key={item.name} className="line-chart-key">

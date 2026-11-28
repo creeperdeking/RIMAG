@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import ChartHover, { type ChartTip } from "./ChartHover";
 import { trisoParticleLayout, type MaterialSpec, type MixedSpec } from "../geometry";
 import { materialFact } from "../materials";
 
@@ -71,13 +72,21 @@ const CompactSection: React.FC<Props> = ({
   const { wallColor, matrixColor, uraniumColor, diameter, radius, usable, particles, centers, outline, pad, width } =
     drawing;
   const path = outline.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ") + " Z";
+  const read = (x: number, y: number): ChartTip | null => {
+    const xMm = x;
+    const yMm = diameter - y;
+    if (xMm < 0 || xMm > width || yMm < 0 || yMm > diameter) return null;
+    return { title: `${xMm.toFixed(2)} mm, ${yMm.toFixed(2)} mm`, rows: [] };
+  };
 
   return (
     <div className="border rounded p-2 bg-white">
       <div className="fw-semibold mb-1">Compact cross section</div>
-      <svg
+      <ChartHover
         viewBox={`${-pad * 2.6} ${-pad} ${width + pad * 3.6} ${diameter + pad * 2.4}`}
         className="compact-section-svg"
+        ariaLabel="Compact cross section"
+        read={read}
       >
         <path d={path} fill={wallColor} stroke="#d4d4d4" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         {centers.map((center) => (
@@ -141,7 +150,7 @@ const CompactSection: React.FC<Props> = ({
             {mm}
           </text>
         ))}
-      </svg>
+      </ChartHover>
       <div className="d-flex flex-wrap gap-3 small text-secondary mt-1">
         <span className="line-chart-key">
           <i style={{ background: matrixColor }} />

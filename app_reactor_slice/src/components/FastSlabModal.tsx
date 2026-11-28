@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
+import ChartHover, { type ChartTip } from "./ChartHover";
 import type { Setup, SimulationParams } from "../configurations";
 import { slabLayersFromSetup, type SlabLayerSpec, type SlabRole } from "../slabShield";
 
@@ -55,6 +56,30 @@ function tailLayers(layers: SlabLayerSpec[], windowCm: number): SlabLayerSpec[] 
     skip = 0;
   }
   return shown;
+}
+
+function slabTip(layers: SlabLayerSpec[], barY: number, x: number, y: number, originCm: number): ChartTip | null {
+  if (y < barY || y > barY + 56 || x < 8 || x > 672) return null;
+  const total = layers.reduce((sum, layer) => sum + layer.cm, 0);
+  const width = 664;
+  let cursor = 8;
+  let traveled = originCm;
+  for (const layer of layers) {
+    const span = total > 0 ? (layer.cm / total) * width : 0;
+    if (x >= cursor && x <= cursor + span) {
+      const into = span > 0 ? ((x - cursor) / span) * layer.cm : 0;
+      return {
+        title: layer.name,
+        rows: [
+          { color: COLORS[layer.role], label: ROLE_LABEL[layer.role], value: formatLength(layer.cm) },
+          { label: "From fuel side", value: formatLength(traveled + into) },
+        ],
+      };
+    }
+    cursor += span;
+    traveled += layer.cm;
+  }
+  return null;
 }
 
 function SlabBar({
@@ -149,12 +174,11 @@ const FastSlabModal: React.FC<Props> = ({ show, setup, params, saving, error, on
           straight through. The pale cell is empty, and that is where the damage-weighted
           flux is scored. The side faces are reflective, so the slab is infinite sideways.
         </p>
-        <svg
+        <ChartHover
           id="fast-slab-preview"
           viewBox={enlarged ? "0 0 680 230" : "0 0 680 130"}
-          width="100%"
-          role="img"
-          aria-label={layers.map((layer) => `${formatLength(layer.cm)} ${layer.name}`).join(", ")}
+          ariaLabel={layers.map((layer) => `${formatLength(layer.cm)} ${layer.name}`).join(", ")}
+          read={(x, y) => slabTip(layers, 28, x, y, 0) ?? (enlarged ? slabTip(enlarged, 128, x, y, Math.max(0, totalCm - 40)) : null)}
         >
           <text x="8" y="16" fill="#0f172a" fontSize="13">
             fuel side
@@ -166,7 +190,7 @@ const FastSlabModal: React.FC<Props> = ({ show, setup, params, saving, error, on
           {enlarged && (
             <SlabBar layers={enlarged} y={128} label="Last 40 cm, enlarged" />
           )}
-        </svg>
+        </ChartHover>
         <div className="d-flex flex-wrap gap-3 small mt-2 mb-3">
           {layers.map((layer) => (
             <span key={`${layer.role}-${layer.name}`} className="d-inline-flex align-items-center gap-1">

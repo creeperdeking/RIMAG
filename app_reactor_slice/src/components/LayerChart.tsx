@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import ChartHover, { type ChartTip } from "./ChartHover";
 import { LAYER_GROUPS } from "../constants";
 import type { LayerRow, MaterialSpec, MixedSpec } from "../geometry";
 import type { Groups } from "../layers";
@@ -75,11 +76,42 @@ const LayerChart: React.FC<Props> = ({
   const heading =
     title ?? (layerCm != null ? `Layer thickness ${layerCm.toFixed(2)} cm` : "Layers do not match");
   const tickCount = 5;
+  const read = (x: number, y: number): ChartTip | null => {
+    if (x < left || y < top || y > top + plotH) return null;
+    const cm = ((top + plotH - y) / plotH) * maxCm;
+    const origin = left + 24;
+    const colIndex = Math.floor((x - origin) / (barWidth + gap));
+    const within = x - origin - colIndex * (barWidth + gap);
+    const column = columns[colIndex];
+    const heightRow = { label: "Height", value: `${cm.toFixed(3)} cm` };
+    if (!column || within < 0 || within > barWidth) {
+      return { title: `${cm.toFixed(3)} cm`, rows: [], guideX: x, guideTop: top, guideBottom: top + plotH };
+    }
+    let covered = 0;
+    for (const segment of column.segments) {
+      const next = covered + segment.cm;
+      if (cm >= covered && cm <= next) {
+        return {
+          title: column.title,
+          rows: [
+            { color: segment.color, label: segment.name, value: `${segment.cm.toFixed(3)} cm` },
+            heightRow,
+            ...(segment.detail ? [{ label: "Material", value: segment.detail }] : []),
+          ],
+          guideX: x,
+          guideTop: top,
+          guideBottom: top + plotH,
+        };
+      }
+      covered = next;
+    }
+    return { title: column.title, rows: [heightRow], guideX: x, guideTop: top, guideBottom: top + plotH };
+  };
 
   return (
     <div className="border rounded p-2 bg-white">
       <div className="fw-semibold mb-1">{heading}</div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="layer-chart-svg">
+      <ChartHover viewBox={`0 0 ${width} ${height}`} className="layer-chart-svg" ariaLabel={heading} read={read}>
         {Array.from({ length: tickCount + 1 }, (_, i) => {
           const value = (maxCm * i) / tickCount;
           const y = top + plotH - (i / tickCount) * plotH;
@@ -111,12 +143,7 @@ const LayerChart: React.FC<Props> = ({
               {col.segments.map((seg, segIndex) => {
                 const h = (seg.cm / maxCm) * plotH;
                 y -= h;
-                return (
-                  <g key={`${col.title}-${segIndex}`}>
-                    <title>{`${seg.name}${seg.detail ? `\n${seg.detail}` : ""}\n${seg.cm.toFixed(3)} cm`}</title>
-                    <rect x={x} y={y} width={barWidth} height={Math.max(h, 0)} fill={seg.color} />
-                  </g>
-                );
+                return <rect key={`${col.title}-${segIndex}`} x={x} y={y} width={barWidth} height={Math.max(h, 0)} fill={seg.color} />;
               })}
               <text x={x + barWidth / 2} y={height - 16} textAnchor="middle" fontSize={12} fill="#4d615b">
                 {col.title}
@@ -124,7 +151,7 @@ const LayerChart: React.FC<Props> = ({
             </g>
           );
         })}
-      </svg>
+      </ChartHover>
       {includeDisk ? null : (
         <div className="d-flex flex-wrap gap-3 small text-secondary mt-1">
           {legend.map((item) => (
