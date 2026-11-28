@@ -5,12 +5,17 @@ import path from "node:path";
 /** How often the background sampler reads the counters. */
 export const POWER_INTERVAL_MS = 2000;
 /**
- * Flat allowance for what the two sensors leave out: memory, the spinning disk,
- * the board and its regulators, the fans, and loss in the power supply.
- * It is an estimate, not a measurement. 85 W is the middle of that gap at a
- * typical simulation load.
+ * Flat allowance for what the two sensors leave out, before the power supply:
+ * memory, the spinning disk, the board and its regulators, and the fans.
  */
-export const OTHER_WATTS = 85;
+export const OTHER_WATTS = 50;
+/**
+ * The supply delivers about 20% less than it draws, the middle of a 15–25% loss.
+ * Applied to the processor, the graphics card, and the flat allowance.
+ */
+export const SUPPLY_FACTOR = 1.2;
+/** Earlier builds stored the whole gap, supply included, as 85 W of "Other". */
+const OLD_OTHER_WATTS = 85;
 const OTHER_ID = "rest";
 /** One hour of samples at the interval above. */
 const HISTORY_CAP = Math.ceil((60 * 60 * 1000) / POWER_INTERVAL_MS);
@@ -73,6 +78,8 @@ type SamplerState = {
   /** End time of the previous integrated sample. */
   lastIntegratedMs: number | null;
   lastDailyFlush: number;
+  /** The daily file stores sensor watts. The supply factor is applied when reading. */
+  supplySplit: boolean;
 };
 
 /** Ignore a gap longer than this so a restart is not counted as continuous draw. */
@@ -96,18 +103,47 @@ function state(): SamplerState {
       gpuDetail: null,
       history: [],
       sampling: false,
-      days: loadDaily(),
+      days: [],
       lastIntegratedMs: null,
       lastDailyFlush: 0,
+      supplySplit: false,
     };
+    const loaded = loadDaily();
+    globalState.__rimagPowerSampler.days = loaded.days;
+    globalState.__rimagPowerSampler.supplySplit = loaded.supplySplit;
   }
   const current = globalState.__rimagPowerSampler;
   if (!current.days) {
-    current.days = loadDaily();
+    const loaded = loadDaily();
+    current.days = loaded.days;
+    current.supplySplit = loaded.supplySplit;
     current.lastIntegratedMs = null;
     current.lastDailyFlush = 0;
   }
+  splitSupplyLoss(current);
   return current;
+}
+
+/** Move the supply loss out of the flat allowance. Sensor totals stay unscaled in the file. */
+function splitSupplyLoss(current: SamplerState): void {
+  if (current.supplySplit) return;
+  for (const day of current.days) {
+    const rest = day.components[OTHER_ID];
+    if (!rest) continue;
+    rest.wh *= OTHER_WATTS / OLD_OTHER_WATTS;
+  }
+  current.supplySplit = true;
+  try {
+    saveDaily(current.days);
+    current.lastDailyFlush = Date.now();
+  } catch {
+    // The next sample writes the file. The flag stays set so this does not run twice.
+  }
+}
+
+function atWall(watts: number | null): number | null {
+  if (watts == null || !Number.isFinite(watts)) return watts;
+  return watts * SUPPLY_FACTOR;
 }
 
 function localDate(ms: number): string {
@@ -120,10 +156,12 @@ function roundWh(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
-function loadDaily(): DailyRecord[] {
+function loadDaily(): { days: DailyRecord[]; supplySplit: boolean } {
   try {
     const parsed = JSON.parse(fs.readFileSync(DAILY_FILE, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { days?: unknown }).days)) return [];
+    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { days?: unknown }).days)) {
+      return { days: [], supplySplit: true };
+    }
     const days: DailyRecord[] = [];
     for (const entry of (parsed as { days: unknown[] }).days) {
       if (!entry || typeof entry !== "object") continue;
@@ -142,14 +180,15 @@ function loadDaily(): DailyRecord[] {
       days.push({ date: record.date, components });
     }
     days.sort((a, b) => a.date.localeCompare(b.date));
-    return days;
+    return { days, supplySplit: (parsed as { supply?: unknown }).supply === "split" };
   } catch {
-    return [];
+    return { days: [], supplySplit: true };
   }
 }
 
 function saveDaily(days: DailyRecord[]): void {
   const body = {
+    supply: "split",
     days: days.map((day) => ({
       date: day.date,
       components: Object.fromEntries(
@@ -380,7 +419,7 @@ export function powerSnapshot(): PowerSnapshot {
     {
       id: "cpu",
       label: "Processor",
-      watts: current.cpuWatts,
+      watts: atWall(current.cpuWatts),
       available: current.cpuWatts != null,
       detail: current.cpuDetail,
     },
@@ -398,7 +437,7 @@ export function powerSnapshot(): PowerSnapshot {
       components.push({
         id: `gpu-${index}`,
         label: gpu.name,
-        watts: gpu.watts,
+        watts: atWall(gpu.watts),
         available: gpu.watts != null,
         detail: gpu.watts == null ? "This card did not report a power draw." : null,
       });
@@ -407,20 +446,23 @@ export function powerSnapshot(): PowerSnapshot {
   components.push({
     id: OTHER_ID,
     label: "Other",
-    watts: OTHER_WATTS,
+    watts: atWall(OTHER_WATTS),
     available: true,
-    detail: `Flat estimate of ${OTHER_WATTS} W for memory, disk, board, fans, and power-supply loss.`,
+    detail: `Flat ${OTHER_WATTS} W for memory, disk, board, and fans, then ×${SUPPLY_FACTOR.toFixed(2)} for power-supply loss.`,
   });
   return {
     intervalMs: POWER_INTERVAL_MS,
     components,
-    samples: current.history,
+    samples: current.history.map((sample) => ({
+      t: sample.t,
+      watts: Object.fromEntries(Object.entries(sample.watts).map(([id, watts]) => [id, atWall(watts)])),
+    })),
     days: current.days.map((day) => ({
       date: day.date,
       components: Object.fromEntries(
         Object.entries(day.components).map(([id, component]) => [
           id,
-          { label: component.label, wh: roundWh(component.wh) },
+          { label: component.label, wh: roundWh(component.wh * SUPPLY_FACTOR) },
         ]),
       ),
     })),

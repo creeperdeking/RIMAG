@@ -189,8 +189,9 @@ const ComputeTab: React.FC = () => {
           <h2 className="h5 mb-1">Power draw</h2>
           <p className="small text-secondary mb-0">
             The server samples each readable part every few seconds, including while this tab is closed.
-            The bands are stacked, so the top of the graph is their sum. The top band is a flat 85 W
-            estimate for the memory, disk, board, fans, and power-supply loss.
+            The bands are stacked, so the top of the graph is their sum. Each band is multiplied by
+            1.20 for power-supply loss. The top band starts from a flat 50 W for the memory, disk, board,
+            and fans.
           </p>
         </div>
         <div className="btn-group btn-group-sm" role="group" aria-label="Graph window">
@@ -257,7 +258,7 @@ const ComputeTab: React.FC = () => {
         <h2 className="h5 mb-1">Daily energy</h2>
         <p className="small text-secondary">
           Each day’s bar stacks the parts, so its height is the energy accumulated that day, in
-          kilowatt-hours, including the flat 85 W estimate. At midnight the day is closed and the next
+          kilowatt-hours. Each part is multiplied by 1.20 for power-supply loss. At midnight the day is closed and the next
           one starts. The totals are kept in save/power-daily.json. Time while the server is stopped is
           left out.
         </p>
