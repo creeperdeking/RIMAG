@@ -123,7 +123,7 @@ const ComputeTab: React.FC = () => {
           <h2 className="h5 mb-1">Power draw</h2>
           <p className="small text-secondary mb-0">
             The server samples each readable part every few seconds, including while this tab is closed.
-            These curves are the parts themselves, not the wall socket. The board, memory, disk, fans,
+            The bands are stacked, so the top of the graph is their sum. The board, memory, disk, fans,
             and power supply are not in the graph.
           </p>
         </div>
@@ -165,7 +165,7 @@ const ComputeTab: React.FC = () => {
         {chart.empty ? (
           <p className="small text-secondary mb-0 p-3">Collecting the first samples.</p>
         ) : (
-          <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label="Power draw over time" width="100%">
+          <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label="Stacked power draw over time" width="100%">
             {chart.grid.map((y) => (
               <g key={y}>
                 <line x1={chart.left} x2={chart.width - chart.right} y1={y} y2={y} stroke="#e7e5e4" />
@@ -181,8 +181,8 @@ const ComputeTab: React.FC = () => {
                 {label.text}
               </text>
             ))}
-            {chart.lines.map((line) => (
-              <path key={line.id} d={line.d} fill="none" stroke={line.color} strokeWidth="2" />
+            {chart.areas.map((area) => (
+              <path key={area.id} d={area.d} fill={area.color} />
             ))}
           </svg>
         )}
@@ -190,15 +190,15 @@ const ComputeTab: React.FC = () => {
       <div className="mt-4">
         <h2 className="h5 mb-1">Daily energy</h2>
         <p className="small text-secondary">
-          Each bar is that part’s energy for the local day, in watt-hours. At midnight the day is closed
-          and the next one starts. The totals are kept in save/power-daily.json. Time while the server is
-          stopped is left out.
+          Each day’s bar stacks the parts, so its height is that day’s combined energy in watt-hours. At
+          midnight the day is closed and the next one starts. The totals are kept in save/power-daily.json.
+          Time while the server is stopped is left out.
         </p>
         <div className="border rounded bg-white p-2">
           {bars.empty ? (
             <p className="small text-secondary mb-0 p-3">Today’s energy will appear after the next samples.</p>
           ) : (
-            <svg viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Daily energy by component" width="100%">
+            <svg viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Stacked daily energy" width="100%">
               {bars.grid.map((y) => (
                 <line key={y} x1={bars.left} x2={bars.width - bars.right} y1={y} y2={y} stroke="#e7e5e4" />
               ))}
@@ -220,7 +220,9 @@ const ComputeTab: React.FC = () => {
         </div>
         {bars.totals.length > 0 && (
           <p className="small text-secondary mt-2 mb-0">
-            Today: {bars.totals.map((item) => `${item.label} ${formatWh(item.wh)}`).join(", ")}
+            Today: {formatWh(bars.totals.reduce((sum, item) => sum + item.wh, 0))}
+            {" — "}
+            {bars.totals.map((item) => `${item.label} ${formatWh(item.wh)}`).join(", ")}
           </p>
         )}
       </div>
@@ -237,7 +239,7 @@ type ChartModel = {
   grid: number[];
   yLabels: Array<{ y: number; text: string }>;
   xLabels: Array<{ x: number; text: string }>;
-  lines: Array<{ id: string; d: string; color: string }>;
+  areas: Array<{ id: string; d: string; color: string }>;
 };
 
 function buildChart(components: PowerComponent[], samples: PowerSample[]): ChartModel {
@@ -256,16 +258,17 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
     grid: [],
     yLabels: [],
     xLabels: [],
-    lines: [],
+    areas: [],
   };
   if (samples.length < 2) return empty;
+  const ids = components.map((component) => component.id);
   let peak = 0;
   for (const sample of samples) {
-    for (const component of components) {
-      const watts = sample.watts[component.id];
-      if (watts != null && watts > peak) peak = watts;
-    }
+    let sum = 0;
+    for (const id of ids) sum += reading(sample.watts[id]);
+    if (sum > peak) peak = sum;
   }
+  if (peak <= 0) return empty;
   const yMax = niceMax(peak * 1.1);
   const t0 = samples[0].t;
   const t1 = samples[samples.length - 1].t;
@@ -282,21 +285,54 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
     yLabels.push({ y, text: `${Math.round(watts)}` });
   }
   const xLabels = [t0, t0 + span / 2, t1].map((t) => ({ x: xOf(t), text: formatClock(t) }));
-  const lines = components.map((component, index) => {
-    let d = "";
-    let drawing = false;
-    for (const sample of samples) {
-      const watts = sample.watts[component.id];
-      if (watts == null || !Number.isFinite(watts)) {
-        drawing = false;
-        continue;
-      }
-      d += `${drawing ? "L" : "M"}${xOf(sample.t).toFixed(1)},${yOf(watts).toFixed(1)} `;
-      drawing = true;
+  const areas = components.map((component, index) => ({
+    id: component.id,
+    d: stackedBand(samples, ids, index, xOf, yOf),
+    color: COLORS[index % COLORS.length],
+  }));
+  return { empty: false, width, height, left, right, grid, yLabels, xLabels, areas };
+}
+
+function reading(value: number | null | undefined): number {
+  return value != null && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function stackedBand(
+  samples: PowerSample[],
+  ids: string[],
+  index: number,
+  xOf: (t: number) => number,
+  yOf: (watts: number) => number,
+): string {
+  const segments: string[] = [];
+  let top: Array<{ x: number; y: number }> = [];
+  let bottom: Array<{ x: number; y: number }> = [];
+  const flush = () => {
+    if (top.length < 2) {
+      top = [];
+      bottom = [];
+      return;
     }
-    return { id: component.id, d, color: COLORS[index % COLORS.length] };
-  });
-  return { empty: false, width, height, left, right, grid, yLabels, xLabels, lines };
+    let d = `M${top[0].x.toFixed(1)},${top[0].y.toFixed(1)}`;
+    for (let i = 1; i < top.length; i += 1) d += ` L${top[i].x.toFixed(1)},${top[i].y.toFixed(1)}`;
+    for (let i = bottom.length - 1; i >= 0; i -= 1) d += ` L${bottom[i].x.toFixed(1)},${bottom[i].y.toFixed(1)}`;
+    segments.push(`${d} Z`);
+    top = [];
+    bottom = [];
+  };
+  for (const sample of samples) {
+    const values = ids.map((id) => reading(sample.watts[id]));
+    if (values.every((value) => value === 0)) {
+      flush();
+      continue;
+    }
+    const below = values.slice(0, index).reduce((sum, value) => sum + value, 0);
+    const x = xOf(sample.t);
+    bottom.push({ x, y: yOf(below) });
+    top.push({ x, y: yOf(below + values[index]) });
+  }
+  flush();
+  return segments.join(" ");
 }
 
 type BarModel = {
@@ -334,19 +370,16 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
   const series = componentSeries(components, days);
   let peak = 0;
   for (const day of days) {
-    for (const item of series) {
-      const wh = day.components[item.id]?.wh ?? 0;
-      if (wh > peak) peak = wh;
-    }
+    let sum = 0;
+    for (const item of series) sum += day.components[item.id]?.wh ?? 0;
+    if (sum > peak) peak = sum;
   }
   if (days.length === 0 || peak <= 0) return empty;
   const yMax = niceMax(peak * 1.15);
   const plotH = height - top - bottom;
   const plotW = width - left - right;
   const slot = plotW / days.length;
-  const barGap = 3;
-  const barW = Math.min(28, Math.max(6, (slot * 0.72 - barGap * (series.length - 1)) / Math.max(1, series.length)));
-  const clusterW = series.length * barW + Math.max(0, series.length - 1) * barGap;
+  const barW = Math.min(56, Math.max(10, slot * 0.56));
   const yOf = (wh: number) => top + (1 - wh / yMax) * plotH;
   const ticks = 4;
   const grid: number[] = [];
@@ -362,24 +395,26 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
   const labelEvery = days.length > 16 ? Math.ceil(days.length / 12) : 1;
   days.forEach((day, dayIndex) => {
     const slotX = left + dayIndex * slot;
-    const start = slotX + (slot - clusterW) / 2;
+    const x = slotX + (slot - barW) / 2;
     if (dayIndex % labelEvery === 0 || dayIndex === days.length - 1) {
       xLabels.push({ x: slotX + slot / 2, text: formatDay(day.date) });
     }
-    series.forEach((item, seriesIndex) => {
+    let baseline = 0;
+    for (const item of series) {
       const wh = day.components[item.id]?.wh ?? 0;
-      if (wh <= 0) return;
-      const y = yOf(wh);
-      const barH = Math.max(1, top + plotH - y);
+      if (wh <= 0) continue;
+      const y = yOf(baseline + wh);
+      const barH = Math.max(1, yOf(baseline) - y);
       rects.push({
         key: `${day.date}-${item.id}`,
-        x: start + seriesIndex * (barW + barGap),
+        x,
         y,
         w: barW,
         h: barH,
         color: item.color,
       });
-    });
+      baseline += wh;
+    }
   });
   const today = days[days.length - 1];
   const totals = series
