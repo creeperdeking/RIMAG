@@ -746,8 +746,8 @@ const Explorer: React.FC = () => {
             {copying ? "Copying…" : "Copy 3D model"}
           </Button>
           <div className="small text-secondary mt-2">
-            64 side faces, one cylinder per column. The first time, choose the temporary folder from
-            Blender's Preferences → File Paths. Paste in the 3D View with Ctrl+V.
+            64 side faces, one cylinder per column. Choose the folder that lists the blender_ folders,
+            usually named Temp, not one of those folders. Paste in the 3D View with Ctrl+V.
           </div>
           <Button variant="link" className="px-0 small" disabled={copying} onClick={() => void onChooseBlenderFolder()}>
             Change Blender folder

@@ -92,10 +92,9 @@ export async function chooseBlenderFolder(again = false): Promise<FileSystemDire
   if (!pick) throw new FolderPickerMissing();
   if (!again) {
     const accepted = window.confirm(
-      "Choose the folder Blender uses for temporary files.\n\n" +
-        "In Blender: Edit → Preferences → File Paths → Temporary Files.\n" +
-        "On Windows this is usually C:\\Users\\<you>\\AppData\\Local\\Temp.\n\n" +
-        "The reactor is saved there as copybuffer.blend. Ctrl+V in the 3D View pastes it.",
+      "Choose the folder that contains the blender_ folders.\n\n" +
+        "Do not open a blender_ folder. Stay in the folder that lists them and select that folder. It is usually named Temp.\n\n" +
+        "In Blender this is Edit → Preferences → File Paths → Temporary Files.",
     );
     if (!accepted) throw new PasteCancelled();
   }
@@ -105,6 +104,11 @@ export async function chooseBlenderFolder(again = false): Promise<FileSystemDire
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw new PasteCancelled();
     throw error;
+  }
+  if (picked.name.startsWith("blender_")) {
+    throw new Error(
+      "That folder is one Blender session. Go up one level and choose the folder that contains the blender_ folders. It is usually named Temp.",
+    );
   }
   await storeHandle(picked);
   return picked;
