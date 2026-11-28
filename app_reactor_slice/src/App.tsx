@@ -17,6 +17,7 @@ import {
   normalizeSetup,
   reloadShare,
   snap,
+  simulationColumns,
   type NumericKey,
   type ReloadFraction,
   type Setup,
@@ -380,7 +381,7 @@ const Explorer: React.FC = () => {
   );
 
   // -- Power ----------------------------------------------------------------
-  const columns = Math.round(setup.columns);
+  const columns = simulationColumns(setup.columns);
   const oppositeArea = layout.oppositeArea <= 1e-6 * layout.totalArea ? 0 : layout.oppositeArea;
   const operatingPoint = useMemo(() => {
     const gaps = diskHeliumGapsCm(groups.disk);
@@ -609,7 +610,7 @@ const Explorer: React.FC = () => {
       <Slider
         key={key}
         label={label}
-        value={setup[key]}
+        value={key === "columns" ? simulationColumns(setup[key]) : setup[key]}
         min={min}
         max={max}
         step={step}

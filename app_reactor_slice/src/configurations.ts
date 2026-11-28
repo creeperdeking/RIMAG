@@ -44,10 +44,35 @@ export const NUMERIC_FIELDS = {
   /** Chart series: disk section 0…11. */
   rimael_section: [0, 11, 1, 0],
   stack_m: [0.1, 20.0, 0.1, 1.0],
-  columns: [1.0, 3.0, 1.0, 1.0],
+  /** 1 or 3 disks. The step skips 2. */
+  columns: [1.0, 3.0, 2.0, 1.0],
 } as const;
 
 export type NumericKey = keyof typeof NUMERIC_FIELDS;
+
+/** Disks in one core. The geometry slider and the run both use only these two. */
+export type SimulationColumnCount = 1 | 3;
+
+export function simulationColumns(value: unknown): SimulationColumnCount {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return 1;
+  return Math.round(n) <= 1 ? 1 : 3;
+}
+
+/**
+ * Geometry powers are for every disk on the geometry slider. A run that builds
+ * fewer disks keeps the same heat on each one.
+ */
+export function setupForSimulationColumns(setup: Setup, columns: SimulationColumnCount): Setup {
+  const geometryColumns = simulationColumns(setup.columns);
+  const factor = columns / geometryColumns;
+  return {
+    ...setup,
+    columns,
+    period_thermal_w: setup.period_thermal_w * factor,
+    period_electric_w: setup.period_electric_w * factor,
+  };
+}
 
 export const RELOAD_FRACTIONS = ["1/2", "1/3", "1/4", "1/5"] as const;
 export type ReloadFraction = (typeof RELOAD_FRACTIONS)[number];

@@ -13,7 +13,9 @@ import {
 import {
   normalizeSetup,
   normalizeSimulation,
+  simulationColumns,
   type Setup,
+  type SimulationColumnCount,
   type SimulationParams,
 } from "../configurations";
 import { FieldLabel, InfoTip } from "./SimulationFieldLabel";
@@ -63,6 +65,8 @@ type Props = {
   setup: Setup;
   /** Seed form from the live calculator (append) or from a queue item. */
   initialSimulation: SimulationParams & { weight_windows?: WeightWindowsRun | string };
+  /** Disks this run builds. A new append passes 1, even when the geometry slider is 3. */
+  initialColumns: SimulationColumnCount;
   /** Thermodynamics-tab stack thermal power [MW], shown read-only. */
   defaultThermalPowerMw?: number | null;
   /** True when runs/default already has weight_windows.h5 (needed for refine). */
@@ -77,7 +81,10 @@ type Props = {
   saving?: boolean;
   error?: string | null;
   onHide: () => void;
-  onSubmit?: (simulation: SimulationParams & { weight_windows: WeightWindowsRun }) => void;
+  onSubmit?: (
+    simulation: SimulationParams & { weight_windows: WeightWindowsRun },
+    columns: SimulationColumnCount,
+  ) => void;
 };
 
 const WW_OPTION_LABELS: Record<WeightWindowsRun, string> = {
@@ -382,6 +389,7 @@ const RunQueueModal: React.FC<Props> = ({
   title,
   setup,
   initialSimulation,
+  initialColumns,
   defaultThermalPowerMw = null,
   wwPresent = false,
   result,
@@ -397,11 +405,21 @@ const RunQueueModal: React.FC<Props> = ({
 }) => {
   const readOnly = mode === "view";
   const [draft, setDraft] = useState(() => queueSimulationFromRaw(initialSimulation));
+  const [simColumns, setSimColumns] = useState<SimulationColumnCount>(initialColumns);
 
   useEffect(() => {
     if (!show) return;
     setDraft(queueSimulationFromRaw(initialSimulation));
-  }, [show, initialSimulation, mode]);
+    setSimColumns(initialColumns);
+  }, [show, initialSimulation, initialColumns, mode]);
+
+  const setRunColumns = (next: SimulationColumnCount) => {
+    setDraft((prev) => {
+      if (prev.thermal_power_mw == null || next === simColumns) return prev;
+      return { ...prev, thermal_power_mw: prev.thermal_power_mw * (next / simColumns) };
+    });
+    setSimColumns(next);
+  };
 
   const setField = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -414,11 +432,13 @@ const RunQueueModal: React.FC<Props> = ({
   const geometryBits = (() => {
     try {
       const normalized = normalizeSetup({ ...setup, simulation: draft });
-      return `${normalized.columns} col · stack ${normalized.stack_m} m · a=${normalized.a}`;
+      return `stack ${normalized.stack_m} m · a=${normalized.a}`;
     } catch {
       return "current calculator geometry";
     }
   })();
+  const geometryColumnCount = simulationColumns(setup.columns);
+  const columnPowerFactor = simColumns / geometryColumnCount;
 
   const fieldDisabled = readOnly || saving;
   const hasSavedResult =
@@ -438,7 +458,9 @@ const RunQueueModal: React.FC<Props> = ({
         <p className="small text-secondary mb-3">
           {draft.run_mode === "slab"
             ? "This item is the 1D slab from Fast simulation. The chord below is the one that will be run."
-            : `Geometry follows the calculator (${geometryBits}). These fields are the RIMAG run parameters for this queue item.`}
+            : mode === "append"
+              ? `Geometry follows the calculator (${geometryBits}). This run starts at 1 column, even when the geometry slider is on 3.`
+              : `Geometry follows the calculator (${geometryBits}). Columns below are the disks this run builds.`}
         </p>
         {draft.run_mode === "slab" && (draft.slab_layers?.length ?? 0) > 0 && (
           <p className="small mb-3 font-monospace">
@@ -573,6 +595,25 @@ const RunQueueModal: React.FC<Props> = ({
           <Alert variant="danger" className="py-2 px-3 small">
             {error}
           </Alert>
+        )}
+
+        {draft.run_mode !== "slab" && (
+          <Form.Group className="simulation-field">
+            <FieldLabel
+              info="Disks built for this run. 1 is a single disk. 3 is the triangular cluster. The geometry slider does not set this, and a new run starts at 1. Changing it scales the stack power so each disk keeps the same heat."
+            >
+              Columns
+            </FieldLabel>
+            <Form.Select
+              size="sm"
+              value={simColumns}
+              disabled={fieldDisabled}
+              onChange={(event) => setRunColumns(simulationColumns(event.target.value))}
+            >
+              <option value={1}>1</option>
+              <option value={3}>3</option>
+            </Form.Select>
+          </Form.Group>
         )}
 
         <Form.Group className="simulation-field">
@@ -906,10 +947,10 @@ const RunQueueModal: React.FC<Props> = ({
           <FieldLabel
             info={
               <>
-                Whole-stack thermal power. The run gives the periodic slice its share,
-                period height / stack height, before the source strength and DDD. Append
-                starts from the last run you added. Clear the field to use the thermodynamics-tab
-                period power, which follows the geometry.
+                Whole-stack thermal power for the columns selected above. The run gives
+                the periodic slice its share, period height / stack height, before the
+                source strength and DDD. Append starts from one disk. Clear the field to
+                use the thermodynamics-tab period power for those columns.
               </>
             }
           >
@@ -922,7 +963,7 @@ const RunQueueModal: React.FC<Props> = ({
             step="any"
             placeholder={
               defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-                ? `auto ≈ ${defaultThermalPowerMw.toPrecision(4)} MW`
+                ? `auto ≈ ${(defaultThermalPowerMw * columnPowerFactor).toPrecision(4)} MW`
                 : "thermodynamics-tab period"
             }
             value={draft.thermal_power_mw ?? ""}
@@ -939,10 +980,10 @@ const RunQueueModal: React.FC<Props> = ({
           />
           <div className="small text-secondary mt-1">
             {setup.period_thermal_w > 0
-              ? `${Number((setup.period_thermal_w / 1e6).toPrecision(4))} MW thermal in the modeled period, from the thermodynamics tab`
+              ? `${Number(((setup.period_thermal_w * columnPowerFactor) / 1e6).toPrecision(4))} MW thermal in the modeled period, from the thermodynamics tab`
               : "The thermodynamics tab has no TPV heat for this geometry."}
             {defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-              ? ` (${Number(defaultThermalPowerMw.toPrecision(4))} MW over the stack).`
+              ? ` (${Number((defaultThermalPowerMw * columnPowerFactor).toPrecision(4))} MW over the stack).`
               : "."}{" "}
             Shell {setup.shell_temp_c.toFixed(0)} °C.
           </div>
@@ -980,7 +1021,9 @@ const RunQueueModal: React.FC<Props> = ({
           <Button
             variant="primary"
             disabled={saving}
-            onClick={() => onSubmit({ ...draft, weight_windows: draft.weight_windows })}
+            onClick={() =>
+              onSubmit({ ...draft, weight_windows: draft.weight_windows }, simColumns)
+            }
           >
             {saving ? "Saving…" : mode === "append" ? "Append to queue" : "Save changes"}
           </Button>

@@ -704,7 +704,9 @@ def make_app_slice_geometry(
 
     pitch_cm = shared_stack_thickness_cm(setup)
     fuel_thickness_cm, photovoltaic_thickness_cm = fuel_and_tpv_thickness_cm(setup)
-    columns = max(1, min(3, int(round(setup.columns))))
+    # The calculator offers one disk or the triangular cluster. Two disks are not a choice.
+    raw_columns = int(round(float(setup.columns)))
+    columns = 1 if raw_columns <= 1 else 3
     conical_pitch_deg = float(config.simulation.conical_pitch)
     z_scale = _z_scaling(conical_pitch_deg)
     # Vertical period of one slice (paper core_vertical_height).
@@ -716,8 +718,8 @@ def make_app_slice_geometry(
     r_out_cm = layout.r_outer * 100.0
     # One column has no neighbor. Outside the fuel arc only, add a reflector of
     # the reflector thickness and let the vacuum boundary bump out with it.
-    # Elsewhere the vacuum wall stays on the rim. Two and three columns touch,
-    # so a bump would overlap the neighbor.
+    # Elsewhere the vacuum wall stays on the rim. Three columns meet at the
+    # shared center, so a bump would overlap a neighbor.
     outer_reflector_cm = float(setup.refl) * 100.0 if columns == 1 else 0.0
     if outer_reflector_cm < 1e-6 or layout.fuel_angle < 1e-6:
         outer_reflector_cm = 0.0

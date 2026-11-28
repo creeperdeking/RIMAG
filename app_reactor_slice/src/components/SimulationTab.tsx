@@ -3,7 +3,10 @@ import { Alert, Button, Col, ProgressBar, Row } from "react-bootstrap";
 import { WEIGHT_WINDOWS, type WeightWindows, type WeightWindowsRun } from "../constants";
 import {
   DEFAULT_SIMULATION_PARAMS,
+  setupForSimulationColumns,
+  simulationColumns,
   type Setup,
+  type SimulationColumnCount,
   type SimulationParams,
 } from "../configurations";
 import FastSlabModal from "./FastSlabModal";
@@ -79,17 +82,29 @@ function simulationFromQueueItem(
   return simulation as SimulationParams & { weight_windows?: string };
 }
 
-/** The simulation the user appended most recently. Queue order can change; added time does not. */
-function latestAddedSimulation(
-  items: QueueItem[],
-): (SimulationParams & { weight_windows?: string }) | null {
-  let best: { at: string; simulation: SimulationParams & { weight_windows?: string } } | null = null;
+function columnsOfItem(item: QueueItem): SimulationColumnCount {
+  const stored = item.payload?.setup;
+  if (!stored || typeof stored !== "object") return 1;
+  return simulationColumns((stored as { columns?: unknown }).columns);
+}
+
+/** The queue item the user appended most recently. Queue order can change; added time does not. */
+function latestAddedItem(items: QueueItem[]): QueueItem | null {
+  let best: QueueItem | null = null;
   for (const item of items) {
-    const simulation = simulationFromQueueItem(item);
-    if (!simulation || !item.createdAt) continue;
-    if (!best || item.createdAt >= best.at) best = { at: item.createdAt, simulation };
+    if (!simulationFromQueueItem(item) || !item.createdAt) continue;
+    if (!best || item.createdAt >= best.createdAt) best = item;
   }
-  return best?.simulation ?? null;
+  return best;
+}
+
+/** Restate a stack power that belonged to `basis` disks as the power of one disk. */
+function thermalForOneColumn(
+  thermal: number | null | undefined,
+  basis: SimulationColumnCount,
+): number | null {
+  if (thermal == null || !Number.isFinite(thermal) || thermal <= 0) return null;
+  return thermal / basis;
 }
 
 type QueueItem = {
@@ -113,6 +128,8 @@ type QueueModalState = {
   title: string;
   itemId: string | null;
   simulation: SimulationParams & { weight_windows?: WeightWindowsRun | string };
+  /** Disks this queue item builds. A new append starts at 1. */
+  columns: SimulationColumnCount;
   result?: QueueItemResult | null;
   exitCode?: number | null;
   statusLabel?: string | null;
@@ -358,9 +375,10 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
 
   const appendWith = async (
     simulation: SimulationParams & { weight_windows?: WeightWindowsRun },
+    columns: SimulationColumnCount,
   ): Promise<boolean> => {
     setError(null);
-    const body = { setup, simulation };
+    const body = { setup: setupForSimulationColumns(setup, columns), simulation };
     try {
       const response = await fetch("/api/simulation/append", {
         method: "POST",
@@ -456,21 +474,44 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     } catch {
       // The queue already on screen is enough to seed the form.
     }
-    const lastAdded = latestAddedSimulation(items);
+    const lastAdded = latestAddedItem(items);
+    const seeded = lastAdded
+      ? simulationFromQueueItem(lastAdded)!
+      : {
+          ...params,
+          // Default tally runs use keff; seed/refine presets switch to keff_notallies in the modal.
+          run_mode: params.run_mode === "keff_notallies" ? "keff" : params.run_mode,
+          // This host has 8 cores. Don't inherit a saved 12-thread setting into Append.
+          n_threads: 8,
+          thermal_power_mw:
+            params.thermal_power_mw ??
+            (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
+        };
+    // The geometry slider can be 3. This run still starts as one disk, with that disk's share of the stack power.
+    const basis = lastAdded ? columnsOfItem(lastAdded) : simulationColumns(setup.columns);
+    const inherited = seeded.thermal_power_mw ?? null;
+    const matchesGeometryStack =
+      !lastAdded &&
+      defaultThermalPowerMw != null &&
+      defaultThermalPowerMw > 0 &&
+      inherited != null &&
+      Math.abs(inherited - defaultThermalPowerMw) <=
+        Math.max(1e-9, 1e-3 * defaultThermalPowerMw);
+    const thermal = lastAdded
+      ? thermalForOneColumn(inherited, basis)
+      : inherited == null || matchesGeometryStack
+        ? thermalForOneColumn(
+            inherited ??
+              (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
+            basis,
+          )
+        : inherited;
     setQueueModal({
       mode: "append",
       title: "Append run",
       itemId: null,
-      simulation: lastAdded ?? {
-        ...params,
-        // Default tally runs use keff; seed/refine presets switch to keff_notallies in the modal.
-        run_mode: params.run_mode === "keff_notallies" ? "keff" : params.run_mode,
-        // This host has 8 cores. Don't inherit a saved 12-thread setting into Append.
-        n_threads: 8,
-        thermal_power_mw:
-          params.thermal_power_mw ??
-          (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
-      },
+      columns: 1,
+      simulation: { ...seeded, thermal_power_mw: thermal },
     });
   };
 
@@ -492,6 +533,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       mode: editable ? "edit" : "view",
       title: editable ? "Edit queued run" : full.status === "running" ? "Running run" : "Past run",
       itemId: full.id,
+      columns: columnsOfItem(full),
       simulation: simulationRaw,
       result: full.result ?? null,
       exitCode: full.exitCode,
@@ -503,14 +545,15 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
 
   const onQueueModalSubmit = async (
     simulation: SimulationParams & { weight_windows: WeightWindowsRun },
+    columns: SimulationColumnCount,
   ) => {
     if (!queueModal) return;
     setQueueModalSaving(true);
     setQueueModalError(null);
-    const body = { setup, simulation };
+    const body = { setup: setupForSimulationColumns(setup, columns), simulation };
     try {
       if (queueModal.mode === "append") {
-        const ok = await appendWith(simulation);
+        const ok = await appendWith(simulation, columns);
         if (!ok) {
           setQueueModalError("Could not append this run.");
           return;
@@ -935,6 +978,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
           title={queueModal.title}
           setup={setup}
           initialSimulation={queueModal.simulation}
+          initialColumns={queueModal.columns}
           defaultThermalPowerMw={defaultThermalPowerMw}
           wwPresent={Boolean(wwStatus?.present)}
           result={queueModal.result}
@@ -950,7 +994,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             setQueueModal(null);
             setQueueModalError(null);
           }}
-          onSubmit={(simulation) => void onQueueModalSubmit(simulation)}
+          onSubmit={(simulation, columns) => void onQueueModalSubmit(simulation, columns)}
         />
       )}
     </Row>
