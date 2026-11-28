@@ -65,8 +65,16 @@ function formatTick(value: number): string {
   return String(Math.round(value));
 }
 
-function formatWh(value: number): string {
-  return `${formatTick(value)} Wh`;
+function formatKwhNumber(kwh: number): string {
+  if (kwh === 0) return "0";
+  if (kwh < 1) return kwh.toFixed(3);
+  if (kwh < 10) return kwh.toFixed(2);
+  if (kwh < 100) return kwh.toFixed(1);
+  return String(Math.round(kwh));
+}
+
+function formatKwh(wh: number): string {
+  return `${formatKwhNumber(wh / 1000)} kWh`;
 }
 
 function formatDay(iso: string): string {
@@ -190,9 +198,9 @@ const ComputeTab: React.FC = () => {
       <div className="mt-4">
         <h2 className="h5 mb-1">Daily energy</h2>
         <p className="small text-secondary">
-          Each day’s bar stacks the parts, so its height is that day’s combined energy in watt-hours. At
-          midnight the day is closed and the next one starts. The totals are kept in save/power-daily.json.
-          Time while the server is stopped is left out.
+          Each day’s bar stacks the parts, so its height is the energy accumulated that day, in
+          kilowatt-hours. At midnight the day is closed and the next one starts. The totals are kept in
+          save/power-daily.json. Time while the server is stopped is left out.
         </p>
         <div className="border rounded bg-white p-2">
           {bars.empty ? (
@@ -220,9 +228,9 @@ const ComputeTab: React.FC = () => {
         </div>
         {bars.totals.length > 0 && (
           <p className="small text-secondary mt-2 mb-0">
-            Today: {formatWh(bars.totals.reduce((sum, item) => sum + item.wh, 0))}
+            Today: {formatKwh(bars.totals.reduce((sum, item) => sum + item.wh, 0))}
             {" — "}
-            {bars.totals.map((item) => `${item.label} ${formatWh(item.wh)}`).join(", ")}
+            {bars.totals.map((item) => `${item.label} ${formatKwh(item.wh)}`).join(", ")}
           </p>
         )}
       </div>
@@ -351,7 +359,7 @@ type BarModel = {
 function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel {
   const width = 860;
   const height = 280;
-  const left = 64;
+  const left = 88;
   const right = 16;
   const top = 16;
   const bottom = 36;
@@ -368,27 +376,29 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
     totals: [],
   };
   const series = componentSeries(components, days);
+  const kwh = (wh: number) => wh / 1000;
   let peak = 0;
   for (const day of days) {
     let sum = 0;
     for (const item of series) sum += day.components[item.id]?.wh ?? 0;
     if (sum > peak) peak = sum;
   }
+  peak = kwh(peak);
   if (days.length === 0 || peak <= 0) return empty;
   const yMax = niceMax(peak * 1.15);
   const plotH = height - top - bottom;
   const plotW = width - left - right;
   const slot = plotW / days.length;
   const barW = Math.min(56, Math.max(10, slot * 0.56));
-  const yOf = (wh: number) => top + (1 - wh / yMax) * plotH;
+  const yOf = (valueKwh: number) => top + (1 - valueKwh / yMax) * plotH;
   const ticks = 4;
   const grid: number[] = [];
   const yLabels: Array<{ y: number; text: string }> = [];
   for (let i = 0; i <= ticks; i += 1) {
-    const wh = (yMax * i) / ticks;
-    const y = yOf(wh);
+    const valueKwh = (yMax * i) / ticks;
+    const y = yOf(valueKwh);
     grid.push(y);
-    yLabels.push({ y, text: formatTick(wh) });
+    yLabels.push({ y, text: `${formatKwhNumber(valueKwh)} kWh` });
   }
   const rects: BarModel["rects"] = [];
   const xLabels: Array<{ x: number; text: string }> = [];
@@ -401,9 +411,9 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
     }
     let baseline = 0;
     for (const item of series) {
-      const wh = day.components[item.id]?.wh ?? 0;
-      if (wh <= 0) continue;
-      const y = yOf(baseline + wh);
+      const valueKwh = kwh(day.components[item.id]?.wh ?? 0);
+      if (valueKwh <= 0) continue;
+      const y = yOf(baseline + valueKwh);
       const barH = Math.max(1, yOf(baseline) - y);
       rects.push({
         key: `${day.date}-${item.id}`,
@@ -413,7 +423,7 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
         h: barH,
         color: item.color,
       });
-      baseline += wh;
+      baseline += valueKwh;
     }
   });
   const today = days[days.length - 1];
