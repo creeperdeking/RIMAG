@@ -1,0 +1,412 @@
+import React, { useEffect, useMemo, useState } from "react";
+
+type PowerComponent = {
+  id: string;
+  label: string;
+  watts: number | null;
+  available: boolean;
+  detail: string | null;
+};
+
+type PowerSample = {
+  t: number;
+  watts: Record<string, number | null>;
+};
+
+type DailyComponent = {
+  label: string;
+  wh: number;
+};
+
+type DailyRecord = {
+  date: string;
+  components: Record<string, DailyComponent>;
+};
+
+type PowerSnapshot = {
+  intervalMs: number;
+  components: PowerComponent[];
+  samples: PowerSample[];
+  days: DailyRecord[];
+};
+
+const WINDOWS = [
+  { id: "5", label: "5 min", ms: 5 * 60 * 1000 },
+  { id: "15", label: "15 min", ms: 15 * 60 * 1000 },
+  { id: "60", label: "60 min", ms: 60 * 60 * 1000 },
+] as const;
+
+const COLORS = ["#c2410c", "#1d4ed8", "#0f766e", "#7c3aed"];
+
+function formatWatts(watts: number | null): string {
+  if (watts == null || !Number.isFinite(watts)) return "—";
+  return `${watts.toFixed(1)} W`;
+}
+
+function formatClock(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function niceMax(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  const pow = 10 ** Math.floor(Math.log10(value));
+  const scaled = value / pow;
+  const step = scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10;
+  return step * pow;
+}
+
+function formatTick(value: number): string {
+  if (value === 0) return "0";
+  if (value < 0.1) return value.toFixed(3);
+  if (value < 10) return value.toFixed(2);
+  if (value < 100) return value.toFixed(1);
+  return String(Math.round(value));
+}
+
+function formatWh(value: number): string {
+  return `${formatTick(value)} Wh`;
+}
+
+function formatDay(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return iso;
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+const ComputeTab: React.FC = () => {
+  const [snapshot, setSnapshot] = useState<PowerSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [windowId, setWindowId] = useState<(typeof WINDOWS)[number]["id"]>("15");
+
+  useEffect(() => {
+    let stopped = false;
+    const pull = async () => {
+      try {
+        const response = await fetch("/api/compute/power");
+        if (!response.ok) throw new Error(`Power history failed (${response.status})`);
+        const body = (await response.json()) as PowerSnapshot;
+        if (!stopped) {
+          setSnapshot(body);
+          setError(null);
+        }
+      } catch (err: unknown) {
+        if (!stopped) setError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    void pull();
+    const timer = window.setInterval(() => void pull(), 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const windowMs = WINDOWS.find((item) => item.id === windowId)?.ms ?? WINDOWS[1].ms;
+  const components = snapshot?.components ?? [];
+  const samples = useMemo(() => {
+    const all = snapshot?.samples ?? [];
+    if (all.length === 0) return [];
+    const newest = all[all.length - 1].t;
+    return all.filter((sample) => newest - sample.t <= windowMs);
+  }, [snapshot, windowMs]);
+
+  const chart = useMemo(() => buildChart(components, samples), [components, samples]);
+  const days = snapshot?.days ?? [];
+  const bars = useMemo(() => buildBars(components, days), [components, days]);
+
+  return (
+    <div>
+      <div className="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+        <div>
+          <h2 className="h5 mb-1">Power draw</h2>
+          <p className="small text-secondary mb-0">
+            The server samples each readable part every few seconds, including while this tab is closed.
+            These curves are the parts themselves, not the wall socket. The board, memory, disk, fans,
+            and power supply are not in the graph.
+          </p>
+        </div>
+        <div className="btn-group btn-group-sm" role="group" aria-label="Graph window">
+          {WINDOWS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`btn ${windowId === item.id ? "btn-primary" : "btn-outline-primary"}`}
+              onClick={() => setWindowId(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="small text-danger">{error}</p>}
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        {components.map((component, index) => (
+          <div key={component.id} className="border rounded px-3 py-2 bg-white">
+            <div className="small text-secondary d-flex align-items-center gap-2">
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 2,
+                  background: COLORS[index % COLORS.length],
+                  display: "inline-block",
+                }}
+              />
+              {component.label}
+            </div>
+            <div className="fs-5 fw-semibold">{formatWatts(component.watts)}</div>
+            {component.detail && <div className="small text-secondary">{component.detail}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="border rounded bg-white p-2">
+        {chart.empty ? (
+          <p className="small text-secondary mb-0 p-3">Collecting the first samples.</p>
+        ) : (
+          <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label="Power draw over time" width="100%">
+            {chart.grid.map((y) => (
+              <g key={y}>
+                <line x1={chart.left} x2={chart.width - chart.right} y1={y} y2={y} stroke="#e7e5e4" />
+              </g>
+            ))}
+            {chart.yLabels.map((label) => (
+              <text key={label.y} x={chart.left - 8} y={label.y + 4} textAnchor="end" fontSize="12" fill="#78716c">
+                {label.text}
+              </text>
+            ))}
+            {chart.xLabels.map((label) => (
+              <text key={label.x} x={label.x} y={chart.height - 8} textAnchor="middle" fontSize="12" fill="#78716c">
+                {label.text}
+              </text>
+            ))}
+            {chart.lines.map((line) => (
+              <path key={line.id} d={line.d} fill="none" stroke={line.color} strokeWidth="2" />
+            ))}
+          </svg>
+        )}
+      </div>
+      <div className="mt-4">
+        <h2 className="h5 mb-1">Daily energy</h2>
+        <p className="small text-secondary">
+          Each bar is that part’s energy for the local day, in watt-hours. At midnight the day is closed
+          and the next one starts. The totals are kept in save/power-daily.json. Time while the server is
+          stopped is left out.
+        </p>
+        <div className="border rounded bg-white p-2">
+          {bars.empty ? (
+            <p className="small text-secondary mb-0 p-3">Today’s energy will appear after the next samples.</p>
+          ) : (
+            <svg viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Daily energy by component" width="100%">
+              {bars.grid.map((y) => (
+                <line key={y} x1={bars.left} x2={bars.width - bars.right} y1={y} y2={y} stroke="#e7e5e4" />
+              ))}
+              {bars.yLabels.map((label) => (
+                <text key={`${label.y}-${label.text}`} x={bars.left - 8} y={label.y + 4} textAnchor="end" fontSize="12" fill="#78716c">
+                  {label.text}
+                </text>
+              ))}
+              {bars.rects.map((rect) => (
+                <rect key={rect.key} x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={rect.color} />
+              ))}
+              {bars.xLabels.map((label) => (
+                <text key={label.x} x={label.x} y={bars.height - 8} textAnchor="middle" fontSize="12" fill="#78716c">
+                  {label.text}
+                </text>
+              ))}
+            </svg>
+          )}
+        </div>
+        {bars.totals.length > 0 && (
+          <p className="small text-secondary mt-2 mb-0">
+            Today: {bars.totals.map((item) => `${item.label} ${formatWh(item.wh)}`).join(", ")}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+type ChartModel = {
+  empty: boolean;
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  grid: number[];
+  yLabels: Array<{ y: number; text: string }>;
+  xLabels: Array<{ x: number; text: string }>;
+  lines: Array<{ id: string; d: string; color: string }>;
+};
+
+function buildChart(components: PowerComponent[], samples: PowerSample[]): ChartModel {
+  const width = 860;
+  const height = 320;
+  const left = 52;
+  const right = 16;
+  const top = 16;
+  const bottom = 32;
+  const empty: ChartModel = {
+    empty: true,
+    width,
+    height,
+    left,
+    right,
+    grid: [],
+    yLabels: [],
+    xLabels: [],
+    lines: [],
+  };
+  if (samples.length < 2) return empty;
+  let peak = 0;
+  for (const sample of samples) {
+    for (const component of components) {
+      const watts = sample.watts[component.id];
+      if (watts != null && watts > peak) peak = watts;
+    }
+  }
+  const yMax = niceMax(peak * 1.1);
+  const t0 = samples[0].t;
+  const t1 = samples[samples.length - 1].t;
+  const span = Math.max(1, t1 - t0);
+  const xOf = (t: number) => left + ((t - t0) / span) * (width - left - right);
+  const yOf = (watts: number) => top + (1 - watts / yMax) * (height - top - bottom);
+  const ticks = 4;
+  const grid: number[] = [];
+  const yLabels: Array<{ y: number; text: string }> = [];
+  for (let i = 0; i <= ticks; i += 1) {
+    const watts = (yMax * i) / ticks;
+    const y = yOf(watts);
+    grid.push(y);
+    yLabels.push({ y, text: `${Math.round(watts)}` });
+  }
+  const xLabels = [t0, t0 + span / 2, t1].map((t) => ({ x: xOf(t), text: formatClock(t) }));
+  const lines = components.map((component, index) => {
+    let d = "";
+    let drawing = false;
+    for (const sample of samples) {
+      const watts = sample.watts[component.id];
+      if (watts == null || !Number.isFinite(watts)) {
+        drawing = false;
+        continue;
+      }
+      d += `${drawing ? "L" : "M"}${xOf(sample.t).toFixed(1)},${yOf(watts).toFixed(1)} `;
+      drawing = true;
+    }
+    return { id: component.id, d, color: COLORS[index % COLORS.length] };
+  });
+  return { empty: false, width, height, left, right, grid, yLabels, xLabels, lines };
+}
+
+type BarModel = {
+  empty: boolean;
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  grid: number[];
+  yLabels: Array<{ y: number; text: string }>;
+  xLabels: Array<{ x: number; text: string }>;
+  rects: Array<{ key: string; x: number; y: number; w: number; h: number; color: string }>;
+  totals: Array<{ label: string; wh: number }>;
+};
+
+function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel {
+  const width = 860;
+  const height = 280;
+  const left = 64;
+  const right = 16;
+  const top = 16;
+  const bottom = 36;
+  const empty: BarModel = {
+    empty: true,
+    width,
+    height,
+    left,
+    right,
+    grid: [],
+    yLabels: [],
+    xLabels: [],
+    rects: [],
+    totals: [],
+  };
+  const series = componentSeries(components, days);
+  let peak = 0;
+  for (const day of days) {
+    for (const item of series) {
+      const wh = day.components[item.id]?.wh ?? 0;
+      if (wh > peak) peak = wh;
+    }
+  }
+  if (days.length === 0 || peak <= 0) return empty;
+  const yMax = niceMax(peak * 1.15);
+  const plotH = height - top - bottom;
+  const plotW = width - left - right;
+  const slot = plotW / days.length;
+  const barGap = 3;
+  const barW = Math.min(28, Math.max(6, (slot * 0.72 - barGap * (series.length - 1)) / Math.max(1, series.length)));
+  const clusterW = series.length * barW + Math.max(0, series.length - 1) * barGap;
+  const yOf = (wh: number) => top + (1 - wh / yMax) * plotH;
+  const ticks = 4;
+  const grid: number[] = [];
+  const yLabels: Array<{ y: number; text: string }> = [];
+  for (let i = 0; i <= ticks; i += 1) {
+    const wh = (yMax * i) / ticks;
+    const y = yOf(wh);
+    grid.push(y);
+    yLabels.push({ y, text: formatTick(wh) });
+  }
+  const rects: BarModel["rects"] = [];
+  const xLabels: Array<{ x: number; text: string }> = [];
+  const labelEvery = days.length > 16 ? Math.ceil(days.length / 12) : 1;
+  days.forEach((day, dayIndex) => {
+    const slotX = left + dayIndex * slot;
+    const start = slotX + (slot - clusterW) / 2;
+    if (dayIndex % labelEvery === 0 || dayIndex === days.length - 1) {
+      xLabels.push({ x: slotX + slot / 2, text: formatDay(day.date) });
+    }
+    series.forEach((item, seriesIndex) => {
+      const wh = day.components[item.id]?.wh ?? 0;
+      if (wh <= 0) return;
+      const y = yOf(wh);
+      const barH = Math.max(1, top + plotH - y);
+      rects.push({
+        key: `${day.date}-${item.id}`,
+        x: start + seriesIndex * (barW + barGap),
+        y,
+        w: barW,
+        h: barH,
+        color: item.color,
+      });
+    });
+  });
+  const today = days[days.length - 1];
+  const totals = series
+    .map((item) => ({ label: item.label, wh: today.components[item.id]?.wh ?? 0 }))
+    .filter((item) => item.wh > 0);
+  return { empty: false, width, height, left, right, grid, yLabels, xLabels, rects, totals };
+}
+
+function componentSeries(components: PowerComponent[], days: DailyRecord[]): Array<{ id: string; label: string; color: string }> {
+  const ids = components.map((component) => component.id);
+  for (const day of days) {
+    for (const id of Object.keys(day.components)) {
+      if (!ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids.map((id, index) => {
+    const live = components.find((component) => component.id === id);
+    let label = live?.label ?? id;
+    for (let i = days.length - 1; i >= 0; i -= 1) {
+      const stored = days[i].components[id]?.label;
+      if (stored) {
+        label = live?.label ?? stored;
+        break;
+      }
+    }
+    return { id, label, color: COLORS[index % COLORS.length] };
+  });
+}
+
+export default ComputeTab;

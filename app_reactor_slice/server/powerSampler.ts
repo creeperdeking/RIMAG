@@ -1,0 +1,393 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+/** How often the background sampler reads the counters. */
+export const POWER_INTERVAL_MS = 2000;
+/** One hour of samples at the interval above. */
+const HISTORY_CAP = Math.ceil((60 * 60 * 1000) / POWER_INTERVAL_MS);
+
+export type PowerComponent = {
+  id: string;
+  label: string;
+  watts: number | null;
+  available: boolean;
+  /** Why a component has no reading, or a short description when it does. */
+  detail: string | null;
+};
+
+export type PowerSample = {
+  t: number;
+  watts: Record<string, number | null>;
+};
+
+export type DailyComponent = {
+  label: string;
+  /** Energy accumulated for this local day, in watt-hours. */
+  wh: number;
+};
+
+export type DailyRecord = {
+  /** Local calendar day, YYYY-MM-DD. */
+  date: string;
+  components: Record<string, DailyComponent>;
+};
+
+export type PowerSnapshot = {
+  intervalMs: number;
+  components: PowerComponent[];
+  samples: PowerSample[];
+  days: DailyRecord[];
+};
+
+type RaplPackage = {
+  dir: string;
+  maxUj: number;
+  lastUj: number | null;
+  lastMs: number | null;
+};
+
+type GpuReading = {
+  name: string;
+  watts: number | null;
+};
+
+type SamplerState = {
+  timer: ReturnType<typeof setInterval> | null;
+  packages: RaplPackage[];
+  cpuWatts: number | null;
+  cpuDetail: string | null;
+  gpus: GpuReading[];
+  gpuDetail: string | null;
+  history: PowerSample[];
+  sampling: boolean;
+  days: DailyRecord[];
+  /** End time of the previous integrated sample. */
+  lastIntegratedMs: number | null;
+  lastDailyFlush: number;
+};
+
+/** Ignore a gap longer than this so a restart is not counted as continuous draw. */
+const MAX_GAP_MS = 15_000;
+/** Rewrite the daily file at least this often while the current day is growing. */
+const FLUSH_MS = 30_000;
+const DAILY_FILE = path.resolve("save/power-daily.json");
+
+const globalState = globalThis as typeof globalThis & {
+  __rimagPowerSampler?: SamplerState;
+};
+
+function state(): SamplerState {
+  if (!globalState.__rimagPowerSampler) {
+    globalState.__rimagPowerSampler = {
+      timer: null,
+      packages: [],
+      cpuWatts: null,
+      cpuDetail: null,
+      gpus: [],
+      gpuDetail: null,
+      history: [],
+      sampling: false,
+      days: loadDaily(),
+      lastIntegratedMs: null,
+      lastDailyFlush: 0,
+    };
+  }
+  const current = globalState.__rimagPowerSampler;
+  if (!current.days) {
+    current.days = loadDaily();
+    current.lastIntegratedMs = null;
+    current.lastDailyFlush = 0;
+  }
+  return current;
+}
+
+function localDate(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function roundWh(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+function loadDaily(): DailyRecord[] {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DAILY_FILE, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { days?: unknown }).days)) return [];
+    const days: DailyRecord[] = [];
+    for (const entry of (parsed as { days: unknown[] }).days) {
+      if (!entry || typeof entry !== "object") continue;
+      const record = entry as { date?: unknown; components?: unknown };
+      if (typeof record.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) continue;
+      const components: Record<string, DailyComponent> = {};
+      if (record.components && typeof record.components === "object") {
+        for (const [id, value] of Object.entries(record.components)) {
+          if (!value || typeof value !== "object") continue;
+          const item = value as { label?: unknown; wh?: unknown };
+          const wh = Number(item.wh);
+          if (!Number.isFinite(wh) || wh < 0) continue;
+          components[id] = { label: typeof item.label === "string" ? item.label : id, wh };
+        }
+      }
+      days.push({ date: record.date, components });
+    }
+    days.sort((a, b) => a.date.localeCompare(b.date));
+    return days;
+  } catch {
+    return [];
+  }
+}
+
+function saveDaily(days: DailyRecord[]): void {
+  const body = {
+    days: days.map((day) => ({
+      date: day.date,
+      components: Object.fromEntries(
+        Object.entries(day.components).map(([id, component]) => [
+          id,
+          { label: component.label, wh: roundWh(component.wh) },
+        ]),
+      ),
+    })),
+  };
+  fs.mkdirSync(path.dirname(DAILY_FILE), { recursive: true });
+  const tmp = `${DAILY_FILE}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`);
+  fs.renameSync(tmp, DAILY_FILE);
+}
+
+function integrate(now: number, watts: Record<string, number | null>, labels: Record<string, string>): void {
+  const current = state();
+  const previous = current.lastIntegratedMs;
+  current.lastIntegratedMs = now;
+  if (previous == null) return;
+  const dt = now - previous;
+  if (dt <= 0 || dt > MAX_GAP_MS) return;
+  const date = localDate(now);
+  let day = current.days.find((item) => item.date === date);
+  if (!day) {
+    day = { date, components: {} };
+    current.days.push(day);
+    current.days.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  const hours = dt / 3_600_000;
+  let changed = false;
+  for (const [id, value] of Object.entries(watts)) {
+    if (value == null || !Number.isFinite(value) || value < 0) continue;
+    const slot = day.components[id] ?? { label: labels[id] ?? id, wh: 0 };
+    slot.label = labels[id] ?? slot.label;
+    slot.wh += value * hours;
+    day.components[id] = slot;
+    changed = true;
+  }
+  if (!changed) return;
+  const rolled = localDate(previous) !== date;
+  if (rolled || current.lastDailyFlush === 0 || now - current.lastDailyFlush >= FLUSH_MS) {
+    try {
+      saveDaily(current.days);
+      current.lastDailyFlush = now;
+    } catch {
+      // Keep the in-memory day. The next sample tries the file again.
+    }
+  }
+}
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
+function discoverPackages(): RaplPackage[] {
+  const root = "/sys/class/powercap";
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const found: RaplPackage[] = [];
+  for (const entry of names) {
+    // intel-rapl:0 is the package. intel-rapl:0:0 is the cores inside it.
+    if (!/^intel-rapl:\d+$/.test(entry)) continue;
+    const dir = path.join(root, entry);
+    const domain = readText(path.join(dir, "name"));
+    const maxUj = Number(readText(path.join(dir, "max_energy_range_uj")));
+    if (!domain?.startsWith("package") || !Number.isFinite(maxUj) || maxUj <= 0) continue;
+    found.push({ dir, maxUj, lastUj: null, lastMs: null });
+  }
+  return found;
+}
+
+function packageWatts(pkg: RaplPackage, now: number): number | null {
+  const energy = Number(readText(path.join(pkg.dir, "energy_uj")));
+  if (!Number.isFinite(energy)) return null;
+  const previous = pkg.lastUj;
+  const previousMs = pkg.lastMs;
+  pkg.lastUj = energy;
+  pkg.lastMs = now;
+  if (previous == null || previousMs == null) return null;
+  let delta = energy - previous;
+  if (delta < 0) delta += pkg.maxUj;
+  const seconds = (now - previousMs) / 1000;
+  if (seconds < 0.2 || delta < 0) return null;
+  const watts = delta / 1e6 / seconds;
+  if (!Number.isFinite(watts) || watts < 0 || watts > 2000) return null;
+  return watts;
+}
+
+function readProcessor(now: number): void {
+  const current = state();
+  if (current.packages.length === 0) current.packages = discoverPackages();
+  if (current.packages.length === 0) {
+    current.cpuWatts = null;
+    current.cpuDetail = "This machine has no processor energy counter.";
+    return;
+  }
+  const parts: number[] = [];
+  let denied = false;
+  for (const pkg of current.packages) {
+    const probe = readText(path.join(pkg.dir, "energy_uj"));
+    if (probe == null) {
+      denied = true;
+      continue;
+    }
+    const watts = packageWatts(pkg, now);
+    if (watts != null) parts.push(watts);
+  }
+  if (denied && parts.length === 0) {
+    current.cpuWatts = null;
+    current.cpuDetail =
+      "The processor counter is reserved for the administrator, so this account cannot read it.";
+    return;
+  }
+  if (parts.length === 0) {
+    current.cpuWatts = null;
+    current.cpuDetail = "Waiting for a second processor sample.";
+    return;
+  }
+  current.cpuWatts = parts.reduce((sum, value) => sum + value, 0);
+  current.cpuDetail = null;
+}
+
+function readGpus(): Promise<void> {
+  return new Promise((resolve) => {
+    execFile(
+      "nvidia-smi",
+      ["--query-gpu=name,power.draw", "--format=csv,noheader,nounits"],
+      { timeout: 4000 },
+      (error, stdout) => {
+        const current = state();
+        if (error) {
+          current.gpus = [];
+          current.gpuDetail = "No graphics-card power reading.";
+          resolve();
+          return;
+        }
+        const rows: GpuReading[] = [];
+        for (const line of stdout.split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const comma = trimmed.lastIndexOf(",");
+          if (comma < 0) continue;
+          const name = trimmed.slice(0, comma).trim().replace(/^NVIDIA\s+/i, "");
+          const raw = trimmed.slice(comma + 1).trim();
+          const watts = Number(raw);
+          rows.push({ name: name || "Graphics card", watts: Number.isFinite(watts) ? watts : null });
+        }
+        current.gpus = rows;
+        current.gpuDetail = rows.length ? null : "No graphics card reported.";
+        resolve();
+      },
+    );
+  });
+}
+
+function remember(now: number): void {
+  const current = state();
+  const watts: Record<string, number | null> = { cpu: current.cpuWatts };
+  const labels: Record<string, string> = { cpu: "Processor" };
+  current.gpus.forEach((gpu, index) => {
+    watts[`gpu-${index}`] = gpu.watts;
+    labels[`gpu-${index}`] = gpu.name || "Graphics card";
+  });
+  current.history.push({ t: now, watts });
+  if (current.history.length > HISTORY_CAP) {
+    current.history.splice(0, current.history.length - HISTORY_CAP);
+  }
+  integrate(now, watts, labels);
+}
+
+async function sample(): Promise<void> {
+  const current = state();
+  if (current.sampling) return;
+  current.sampling = true;
+  const now = Date.now();
+  try {
+    readProcessor(now);
+    await readGpus();
+    remember(now);
+  } finally {
+    current.sampling = false;
+  }
+}
+
+export function startPowerSampler(): void {
+  const current = state();
+  if (current.timer) clearInterval(current.timer);
+  void sample();
+  current.timer = setInterval(() => {
+    void sample();
+  }, POWER_INTERVAL_MS);
+  current.timer.unref?.();
+}
+
+export function powerSnapshot(): PowerSnapshot {
+  const current = state();
+  const components: PowerComponent[] = [
+    {
+      id: "cpu",
+      label: "Processor",
+      watts: current.cpuWatts,
+      available: current.cpuWatts != null,
+      detail: current.cpuDetail,
+    },
+  ];
+  if (current.gpus.length === 0) {
+    components.push({
+      id: "gpu-0",
+      label: "Graphics card",
+      watts: null,
+      available: false,
+      detail: current.gpuDetail,
+    });
+  } else {
+    current.gpus.forEach((gpu, index) => {
+      components.push({
+        id: `gpu-${index}`,
+        label: gpu.name,
+        watts: gpu.watts,
+        available: gpu.watts != null,
+        detail: gpu.watts == null ? "This card did not report a power draw." : null,
+      });
+    });
+  }
+  return {
+    intervalMs: POWER_INTERVAL_MS,
+    components,
+    samples: current.history,
+    days: current.days.map((day) => ({
+      date: day.date,
+      components: Object.fromEntries(
+        Object.entries(day.components).map(([id, component]) => [
+          id,
+          { label: component.label, wh: roundWh(component.wh) },
+        ]),
+      ),
+    })),
+  };
+}

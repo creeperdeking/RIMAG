@@ -45,6 +45,7 @@ export const TAB_KEYS = [
   "thermodynamic",
   "simulation",
   "visualisation",
+  "compute",
 ] as const;
 export type TabKey = (typeof TAB_KEYS)[number];
 

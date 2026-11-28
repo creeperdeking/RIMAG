@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import CompactSection from "./components/CompactSection";
+import ComputeTab from "./components/ComputeTab";
 import LayerChart from "./components/LayerChart";
 import LayerEditor from "./components/LayerEditor";
 import SimulationTab from "./components/SimulationTab";
@@ -53,6 +54,7 @@ const TAB_LABELS: Record<TabKey, string> = {
   thermodynamic: "Thermodynamics",
   simulation: "Neutronics",
   visualisation: "Visualisation",
+  compute: "Compute",
 };
 
 /** Stable reference so LayerChart's memo does not recompute on every render. */
@@ -417,9 +419,14 @@ const Explorer: React.FC = () => {
   const { specs, mixed } = useMemo(() => materialLibrary(setup.enrichment_pct), [setup.enrichment_pct]);
   const burnup = (setup.enrichment_pct / 100) * 1200;
 
-  const burnupSummary = useMemo((): { time: string; note: string | null } => {
+  const burnupSummary = useMemo((): { residence: string; cycle: string; note: string | null } => {
+    const blank = (note: string): { residence: string; cycle: string; note: string } => ({
+      residence: "—",
+      cycle: "—",
+      note,
+    });
     if (thermalPower === null || layerCm === null) {
-      return { time: "—", note: "Shown once Zones overview has a thermal power." };
+      return blank("Shown once Zones overview has a thermal power.");
     }
     const { massKg, skipped } = uraniumInventoryKg(
       groups.fuel,
@@ -433,10 +440,15 @@ const Explorer: React.FC = () => {
     const extra = skipped.length
       ? ` ${skipped.map((name) => `'${name}'`).join(", ")} ${skipped.length === 1 ? "is" : "are"} left out of the fuel mass.`
       : "";
-    if (massKg <= 0) return { time: "—", note: `This layer has no uranium-bearing material.${extra}` };
-    if (thermalPower <= 0) return { time: "—", note: `Thermal power is zero.${extra}` };
-    const days = burnupDays(massKg, Math.round(burnup), thermalPower) * reloadShare(setup.reload_fraction);
-    return { time: formatBurnupTime(days), note: extra.trim() || null };
+    if (massKg <= 0) return blank(`This layer has no uranium-bearing material.${extra}`);
+    if (thermalPower <= 0) return blank(`Thermal power is zero.${extra}`);
+    const residenceDays = burnupDays(massKg, Math.round(burnup), thermalPower);
+    const cycleDays = residenceDays * reloadShare(setup.reload_fraction);
+    return {
+      residence: formatBurnupTime(residenceDays),
+      cycle: formatBurnupTime(cycleDays),
+      note: extra.trim() || null,
+    };
   }, [thermalPower, layerCm, groups.fuel, layout.fuelArea, columns, setup.stack_m, specs, mixed, burnup, setup.reload_fraction]);
 
   // -- Page address and tab persistence -------------------------------------
@@ -728,18 +740,22 @@ const Explorer: React.FC = () => {
     <Row className="g-4">
       <Col lg={7}>
         <div>
-          {renderSlider("enrichment_pct", "Fuel enrichment", fixed(1, "%"))}
+          {renderSlider("enrichment_pct", "Fresh fuel enrichment", fixed(1, "%"))}
           <div className="my-2">
             <Row className="g-2">
-              <Col xs={6}>
+              <Col md={4}>
                 <Metric label="Burnup" value={`${Math.round(burnup).toLocaleString("en-US")} MWd/kgHM`} />
               </Col>
-              <Col xs={6}>
-                <Metric label="Burnup time" value={burnupSummary.time} />
+              <Col xs={6} md={4}>
+                <Metric label="Total time to burn the fuel" value={burnupSummary.residence} />
+              </Col>
+              <Col xs={6} md={4}>
+                <Metric label="Time between reloads" value={burnupSummary.cycle} />
               </Col>
             </Row>
             <div className="small text-secondary mt-1">
-              {burnupSummary.note ?? "Burnup is the enrichment fraction multiplied by 1200."}
+              {burnupSummary.note ??
+                "Burnup is the fresh-enrichment fraction multiplied by 1200. The time between reloads is that burn time multiplied by the reload fraction."}
             </div>
           </div>
           {renderSlider("packing_pct", "Packing fraction", fixed(0, "%"))}
@@ -948,6 +964,7 @@ const Explorer: React.FC = () => {
     thermodynamic: thermodynamicTab,
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
+    compute: <ComputeTab />,
   };
 
   return (

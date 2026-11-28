@@ -13,6 +13,9 @@
 /public/copybuffer.blend
 /public/copybuffer.blend.tmp
 
+# Daily component energy recorded by the Compute tab.
+/save/power-daily.json
+
 # misc
 .DS_Store
 .env.local

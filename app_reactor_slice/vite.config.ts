@@ -30,6 +30,7 @@ import {
   weightWindowsStatus,
 } from "./server/rimagRunner";
 import { liveSnapshot, startLive, stopLive, subscribeLive, updateLiveControl } from "./server/rimaelLive";
+import { powerSnapshot, startPowerSampler } from "./server/powerSampler";
 import { RimaelBusyError, RimaelRunnerError, runRimaelFuelTemperature, type RimaelRunOptions } from "./server/rimaelRunner";
 
 const SETUPS_FILE = path.resolve("save/setups.json");
@@ -654,8 +655,36 @@ function rimaelApi(): Plugin {
   };
 }
 
+function computeApi(): Plugin {
+  // Sampling continues while this tab is closed, and each local day is written to save/power-daily.json.
+  startPowerSampler();
+  const handle: Connect.NextHandleFunction = (req, res, next) => {
+    const url = req.url?.split("?")[0];
+    if (url !== "/api/compute/power") {
+      next();
+      return;
+    }
+    if (req.method !== "GET") {
+      res.statusCode = 405;
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(powerSnapshot()));
+  };
+  return {
+    name: "reactor-slice-compute",
+    configureServer(server) {
+      server.middlewares.use(handle);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handle);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), setupStore(), blenderClipboard(), simulationApi(), geometryApi(), rimaelApi()],
+  plugins: [react(), setupStore(), blenderClipboard(), simulationApi(), geometryApi(), rimaelApi(), computeApi()],
   server: {
     // Bound locally; Caddy terminates HTTPS on theca.fr and proxies here.
     host: "127.0.0.1",
