@@ -54,7 +54,7 @@ function niceMax(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 1;
   const pow = 10 ** Math.floor(Math.log10(value));
   const scaled = value / pow;
-  const step = scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10;
+  const step = scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 2.5 ? 2.5 : scaled <= 5 ? 5 : 10;
   return step * pow;
 }
 
@@ -189,8 +189,8 @@ const ComputeTab: React.FC = () => {
           <h2 className="h5 mb-1">Power draw</h2>
           <p className="small text-secondary mb-0">
             The server samples each readable part every few seconds, including while this tab is closed.
-            The bands are stacked, so the top of the graph is their sum. The board, memory, disk, fans,
-            and power supply are not in the graph.
+            The bands are stacked, so the top of the graph is their sum. The top band is a flat 85 W
+            estimate for the memory, disk, board, fans, and power-supply loss.
           </p>
         </div>
         <div className="btn-group btn-group-sm" role="group" aria-label="Graph window">
@@ -257,8 +257,9 @@ const ComputeTab: React.FC = () => {
         <h2 className="h5 mb-1">Daily energy</h2>
         <p className="small text-secondary">
           Each day’s bar stacks the parts, so its height is the energy accumulated that day, in
-          kilowatt-hours. At midnight the day is closed and the next one starts. The totals are kept in
-          save/power-daily.json. Time while the server is stopped is left out.
+          kilowatt-hours, including the flat 85 W estimate. At midnight the day is closed and the next
+          one starts. The totals are kept in save/power-daily.json. Time while the server is stopped is
+          left out.
         </p>
         <div className="border rounded bg-white p-2">
           {bars.empty ? (

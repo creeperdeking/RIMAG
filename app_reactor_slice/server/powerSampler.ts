@@ -4,6 +4,14 @@ import path from "node:path";
 
 /** How often the background sampler reads the counters. */
 export const POWER_INTERVAL_MS = 2000;
+/**
+ * Flat allowance for what the two sensors leave out: memory, the spinning disk,
+ * the board and its regulators, the fans, and loss in the power supply.
+ * It is an estimate, not a measurement. 85 W is the middle of that gap at a
+ * typical simulation load.
+ */
+export const OTHER_WATTS = 85;
+const OTHER_ID = "rest";
 /** One hour of samples at the interval above. */
 const HISTORY_CAP = Math.ceil((60 * 60 * 1000) / POWER_INTERVAL_MS);
 
@@ -307,14 +315,34 @@ function readGpus(): Promise<void> {
   });
 }
 
+function backfillOther(current: SamplerState): void {
+  const today = localDate(Date.now());
+  const day = current.days.find((item) => item.date === today);
+  if (!day || day.components[OTHER_ID]) return;
+  const gpu = day.components["gpu-0"];
+  const gpuWatts = current.gpus[0]?.watts;
+  if (!gpu || gpuWatts == null || gpuWatts < 1) return;
+  const hours = gpu.wh / gpuWatts;
+  if (!(hours > 0) || hours > 18) return;
+  day.components[OTHER_ID] = { label: "Other", wh: OTHER_WATTS * hours };
+  try {
+    saveDaily(current.days);
+    current.lastDailyFlush = Date.now();
+  } catch {
+    // The next sample writes the file.
+  }
+}
+
 function remember(now: number): void {
   const current = state();
-  const watts: Record<string, number | null> = { cpu: current.cpuWatts };
-  const labels: Record<string, string> = { cpu: "Processor" };
+  const watts: Record<string, number | null> = { cpu: current.cpuWatts, [OTHER_ID]: OTHER_WATTS };
+  const labels: Record<string, string> = { cpu: "Processor", [OTHER_ID]: "Other" };
   current.gpus.forEach((gpu, index) => {
     watts[`gpu-${index}`] = gpu.watts;
     labels[`gpu-${index}`] = gpu.name || "Graphics card";
   });
+  for (const sample of current.history) sample.watts[OTHER_ID] = OTHER_WATTS;
+  backfillOther(current);
   current.history.push({ t: now, watts });
   if (current.history.length > HISTORY_CAP) {
     current.history.splice(0, current.history.length - HISTORY_CAP);
@@ -376,6 +404,13 @@ export function powerSnapshot(): PowerSnapshot {
       });
     });
   }
+  components.push({
+    id: OTHER_ID,
+    label: "Other",
+    watts: OTHER_WATTS,
+    available: true,
+    detail: `Flat estimate of ${OTHER_WATTS} W for memory, disk, board, fans, and power-supply loss.`,
+  });
   return {
     intervalMs: POWER_INTERVAL_MS,
     components,
