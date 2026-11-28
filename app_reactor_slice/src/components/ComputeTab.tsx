@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Form } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 
 type PowerComponent = {
@@ -38,10 +39,57 @@ const WINDOWS = [
 ] as const;
 
 const COLORS = ["#c2410c", "#1d4ed8", "#0f766e", "#7c3aed"];
+const PRICE_KEY = "rimag.compute.electricityEurPerKwh";
+type UnitMode = "power" | "cost";
+
+function storedPrice(): string {
+  try {
+    const stored = window.localStorage.getItem(PRICE_KEY) ?? "";
+    return /^\d*\.?\d*$/.test(stored) ? stored : "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberPrice(value: string): void {
+  try {
+    if (value === "") window.localStorage.removeItem(PRICE_KEY);
+    else window.localStorage.setItem(PRICE_KEY, value);
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+function pricePerKwh(text: string): number | null {
+  if (text.trim() === "") return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** Continuous draw, priced as energy over a day: W × 24 h / 1000 × €/kWh. */
+function eurosPerDay(watts: number, eurPerKwh: number): number {
+  return (watts * 24 * eurPerKwh) / 1000;
+}
+
+function eurosFromWh(wh: number, eurPerKwh: number): number {
+  return (wh * eurPerKwh) / 1000;
+}
 
 function formatWatts(watts: number | null): string {
   if (watts == null || !Number.isFinite(watts)) return "—";
   return `${watts.toFixed(1)} W`;
+}
+
+function formatMoney(value: number, suffix: string): string {
+  const digits = Math.abs(value) > 0 && Math.abs(value) < 0.1 ? 3 : 2;
+  return `${value.toFixed(digits)} ${suffix}`;
+}
+
+function formatWh(wh: number): string {
+  if (!Number.isFinite(wh)) return "—";
+  if (Math.abs(wh) >= 100) return `${Math.round(wh)} Wh`;
+  if (Math.abs(wh) >= 10) return `${wh.toFixed(1)} Wh`;
+  return `${wh.toFixed(2)} Wh`;
 }
 
 function formatClock(ms: number): string {
@@ -58,24 +106,12 @@ function niceMax(value: number): number {
   return step * pow;
 }
 
-function formatTick(value: number): string {
-  if (value === 0) return "0";
-  if (value < 0.1) return value.toFixed(3);
-  if (value < 10) return value.toFixed(2);
-  if (value < 100) return value.toFixed(1);
-  return String(Math.round(value));
-}
-
-function formatKwhNumber(kwh: number): string {
-  if (kwh === 0) return "0";
-  if (kwh < 1) return kwh.toFixed(3);
-  if (kwh < 10) return kwh.toFixed(2);
-  if (kwh < 100) return kwh.toFixed(1);
-  return String(Math.round(kwh));
-}
-
-function formatKwh(wh: number): string {
-  return `${formatKwhNumber(wh / 1000)} kWh`;
+function formatEnergy(wh: number, money: boolean, eurPerKwh: number | null): string {
+  if (money) {
+    if (eurPerKwh == null) return "—";
+    return formatMoney(eurosFromWh(wh, eurPerKwh), "€");
+  }
+  return formatWh(wh);
 }
 
 function formatDay(iso: string): string {
@@ -88,6 +124,10 @@ const ComputeTab: React.FC = () => {
   const [snapshot, setSnapshot] = useState<PowerSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [windowId, setWindowId] = useState<(typeof WINDOWS)[number]["id"]>("15");
+  const [priceText, setPriceText] = useState(storedPrice);
+  const [unitMode, setUnitMode] = useState<UnitMode>("power");
+  const eurPerKwh = pricePerKwh(priceText);
+  const showCost = unitMode === "cost" && eurPerKwh != null && eurPerKwh > 0;
 
   useEffect(() => {
     let stopped = false;
@@ -121,9 +161,26 @@ const ComputeTab: React.FC = () => {
     return all.filter((sample) => newest - sample.t <= windowMs);
   }, [snapshot, windowMs]);
 
-  const chart = useMemo(() => buildChart(components, samples), [components, samples]);
+  const powerScale = (watts: number) => (showCost && eurPerKwh != null ? eurosPerDay(watts, eurPerKwh) : watts);
+  const energyScale = (wh: number) => (showCost && eurPerKwh != null ? eurosFromWh(wh, eurPerKwh) : wh);
+  const chart = useMemo(
+    () =>
+      buildChart(components, samples, {
+        toDisplay: powerScale,
+        formatY: (value) => (showCost ? formatMoney(value, "€/day") : `${Math.round(value)} W`),
+        left: showCost ? 100 : 56,
+      }),
+    [components, samples, showCost, eurPerKwh],
+  );
   const days = snapshot?.days ?? [];
-  const bars = useMemo(() => buildBars(components, days), [components, days]);
+  const bars = useMemo(
+    () =>
+      buildBars(components, days, {
+        toDisplay: energyScale,
+        formatY: (value) => (showCost ? formatMoney(value, "€") : formatWh(value)),
+      }),
+    [components, days, showCost, eurPerKwh],
+  );
   const readPower = (x: number, y: number): ChartTip | null => {
     if (chart.empty || samples.length < 2) return null;
     const plotRight = chart.width - chart.right;
@@ -141,17 +198,19 @@ const ComputeTab: React.FC = () => {
       return {
         color: COLORS[index % COLORS.length],
         label: component.label,
-        value: watts == null ? "—" : `${watts.toFixed(2)} W`,
+        value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), "€/day") : `${watts.toFixed(2)} W`,
         watts,
       };
     });
     const known = rows.filter((row) => row.watts != null);
     const total = known.reduce((sum, row) => sum + (row.watts ?? 0), 0);
+    const totalText =
+      known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), "€/day") : `${total.toFixed(2)} W`;
     return {
       title: formatClock(time),
       rows: [
         ...rows.map(({ color, label, value }) => ({ color, label, value })),
-        { label: "Total", value: known.length ? `${total.toFixed(2)} W` : "—" },
+        { label: "Total", value: totalText },
       ],
       guideX: x,
       guideTop: chart.top,
@@ -169,21 +228,65 @@ const ComputeTab: React.FC = () => {
     const rows = series.map((item) => ({
       color: item.color,
       label: item.label,
-      value: formatKwh(day.components[item.id]?.wh ?? 0),
+      value: formatEnergy(day.components[item.id]?.wh ?? 0, showCost, eurPerKwh),
       wh: day.components[item.id]?.wh ?? 0,
     }));
     const total = rows.reduce((sum, row) => sum + row.wh, 0);
     return {
       title: formatDay(day.date),
-      rows: [...rows.map(({ color, label, value }) => ({ color, label, value })), { label: "Total", value: formatKwh(total) }],
+      rows: [...rows.map(({ color, label, value }) => ({ color, label, value })), { label: "Total", value: formatEnergy(total, showCost, eurPerKwh) }],
       guideX: x,
       guideTop: bars.top,
       guideBottom: plotBottom,
     };
   };
 
+  const costBlocked = unitMode === "cost" && !showCost;
+  const todayTotal = bars.totals.reduce((sum, item) => sum + item.wh, 0);
+
   return (
     <div>
+      <div className="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+        <Form.Group controlId="electricity-price" className="mb-0">
+          <Form.Label className="small text-secondary mb-1">Electricity price</Form.Label>
+          <div className="d-flex align-items-center gap-2">
+            <Form.Control
+              size="sm"
+              type="number"
+              min={0}
+              step={0.01}
+              inputMode="decimal"
+              value={priceText}
+              placeholder="0.00"
+              aria-label="Electricity price in euros per kilowatt-hour"
+              style={{ width: "7.5rem" }}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (next !== "" && !/^\d*\.?\d*$/.test(next)) return;
+                setPriceText(next);
+                rememberPrice(next);
+              }}
+            />
+            <span className="small text-secondary">€/kWh</span>
+          </div>
+        </Form.Group>
+        <div className="btn-group btn-group-sm" role="group" aria-label="Chart units">
+          <button
+            type="button"
+            className={`btn ${unitMode === "power" ? "btn-primary" : "btn-outline-primary"}`}
+            onClick={() => setUnitMode("power")}
+          >
+            W and Wh
+          </button>
+          <button
+            type="button"
+            className={`btn ${unitMode === "cost" ? "btn-primary" : "btn-outline-primary"}`}
+            onClick={() => setUnitMode("cost")}
+          >
+            €/day and €
+          </button>
+        </div>
+      </div>
       <div className="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
         <div>
           <h2 className="h5 mb-1">Power draw</h2>
@@ -223,13 +326,21 @@ const ComputeTab: React.FC = () => {
               />
               {component.label}
             </div>
-            <div className="fs-5 fw-semibold">{formatWatts(component.watts)}</div>
+            <div className="fs-5 fw-semibold">
+              {costBlocked
+                ? "—"
+                : showCost && eurPerKwh != null && component.watts != null
+                  ? formatMoney(eurosPerDay(component.watts, eurPerKwh), "€/day")
+                  : formatWatts(component.watts)}
+            </div>
             {component.detail && <div className="small text-secondary">{component.detail}</div>}
           </div>
         ))}
       </div>
       <div className="border rounded bg-white p-2">
-        {chart.empty ? (
+        {costBlocked ? (
+          <p className="small text-secondary mb-0 p-3">Enter an electricity price above to show euros.</p>
+        ) : chart.empty ? (
           <p className="small text-secondary mb-0 p-3">Collecting the first samples.</p>
         ) : (
           <ChartHover viewBox={`0 0 ${chart.width} ${chart.height}`} ariaLabel="Stacked power draw over time" read={readPower}>
@@ -257,13 +368,16 @@ const ComputeTab: React.FC = () => {
       <div className="mt-4">
         <h2 className="h5 mb-1">Daily energy</h2>
         <p className="small text-secondary">
-          Each day’s bar stacks the parts, so its height is the energy accumulated that day, in
-          kilowatt-hours. Each part is multiplied by 1.20 for power-supply loss. At midnight the day is closed and the next
+          Each day’s bar stacks the parts, so its height is{" "}
+          {showCost ? "the cost of the energy accumulated that day." : "the energy accumulated that day, in watt-hours."}{" "}
+          Each part is multiplied by 1.20 for power-supply loss. At midnight the day is closed and the next
           one starts. The totals are kept in save/power-daily.json. Time while the server is stopped is
           left out.
         </p>
         <div className="border rounded bg-white p-2">
-          {bars.empty ? (
+          {costBlocked ? (
+            <p className="small text-secondary mb-0 p-3">Enter an electricity price above to show euros.</p>
+          ) : bars.empty ? (
             <p className="small text-secondary mb-0 p-3">Today’s energy will appear after the next samples.</p>
           ) : (
             <ChartHover viewBox={`0 0 ${bars.width} ${bars.height}`} ariaLabel="Stacked daily energy" read={readDaily}>
@@ -288,9 +402,9 @@ const ComputeTab: React.FC = () => {
         </div>
         {bars.totals.length > 0 && (
           <p className="small text-secondary mt-2 mb-0">
-            Today: {formatKwh(bars.totals.reduce((sum, item) => sum + item.wh, 0))}
+            Today: {formatEnergy(todayTotal, showCost, eurPerKwh)}
             {" — "}
-            {bars.totals.map((item) => `${item.label} ${formatKwh(item.wh)}`).join(", ")}
+            {bars.totals.map((item) => `${item.label} ${formatEnergy(item.wh, showCost, eurPerKwh)}`).join(", ")}
           </p>
         )}
       </div>
@@ -315,10 +429,14 @@ type ChartModel = {
   yMax: number;
 };
 
-function buildChart(components: PowerComponent[], samples: PowerSample[]): ChartModel {
+function buildChart(
+  components: PowerComponent[],
+  samples: PowerSample[],
+  scale: { toDisplay: (watts: number) => number; formatY: (value: number) => string; left: number },
+): ChartModel {
   const width = 860;
   const height = 320;
-  const left = 52;
+  const left = scale.left;
   const right = 16;
   const top = 16;
   const bottom = 32;
@@ -344,6 +462,7 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
   for (const sample of samples) {
     let sum = 0;
     for (const id of ids) sum += reading(sample.watts[id]);
+    sum = scale.toDisplay(sum);
     if (sum > peak) peak = sum;
   }
   if (peak <= 0) return empty;
@@ -360,12 +479,12 @@ function buildChart(components: PowerComponent[], samples: PowerSample[]): Chart
     const watts = (yMax * i) / ticks;
     const y = yOf(watts);
     grid.push(y);
-    yLabels.push({ y, text: `${Math.round(watts)}` });
+    yLabels.push({ y, text: scale.formatY(watts) });
   }
   const xLabels = [t0, t0 + span / 2, t1].map((t) => ({ x: xOf(t), text: formatClock(t) }));
   const areas = components.map((component, index) => ({
     id: component.id,
-    d: stackedBand(samples, ids, index, xOf, yOf),
+    d: stackedBand(samples, ids, index, xOf, yOf, scale.toDisplay),
     color: COLORS[index % COLORS.length],
   }));
   return { empty: false, width, height, left, right, top, bottom, grid, yLabels, xLabels, areas, t0, t1, yMax };
@@ -380,7 +499,8 @@ function stackedBand(
   ids: string[],
   index: number,
   xOf: (t: number) => number,
-  yOf: (watts: number) => number,
+  yOf: (value: number) => number,
+  toDisplay: (watts: number) => number,
 ): string {
   const segments: string[] = [];
   let top: Array<{ x: number; y: number }> = [];
@@ -406,8 +526,8 @@ function stackedBand(
     }
     const below = values.slice(0, index).reduce((sum, value) => sum + value, 0);
     const x = xOf(sample.t);
-    bottom.push({ x, y: yOf(below) });
-    top.push({ x, y: yOf(below + values[index]) });
+    bottom.push({ x, y: yOf(toDisplay(below)) });
+    top.push({ x, y: yOf(toDisplay(below + values[index])) });
   }
   flush();
   return segments.join(" ");
@@ -430,7 +550,11 @@ type BarModel = {
   yMax: number;
 };
 
-function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel {
+function buildBars(
+  components: PowerComponent[],
+  days: DailyRecord[],
+  scale: { toDisplay: (wh: number) => number; formatY: (value: number) => string },
+): BarModel {
   const width = 860;
   const height = 280;
   const left = 88;
@@ -454,14 +578,13 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
     yMax: 1,
   };
   const series = componentSeries(components, days);
-  const kwh = (wh: number) => wh / 1000;
   let peak = 0;
   for (const day of days) {
     let sum = 0;
     for (const item of series) sum += day.components[item.id]?.wh ?? 0;
+    sum = scale.toDisplay(sum);
     if (sum > peak) peak = sum;
   }
-  peak = kwh(peak);
   if (days.length === 0 || peak <= 0) return empty;
   const yMax = niceMax(peak * 1.15);
   const plotH = height - top - bottom;
@@ -473,10 +596,10 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
   const grid: number[] = [];
   const yLabels: Array<{ y: number; text: string }> = [];
   for (let i = 0; i <= ticks; i += 1) {
-    const valueKwh = (yMax * i) / ticks;
-    const y = yOf(valueKwh);
+    const value = (yMax * i) / ticks;
+    const y = yOf(value);
     grid.push(y);
-    yLabels.push({ y, text: `${formatKwhNumber(valueKwh)} kWh` });
+    yLabels.push({ y, text: scale.formatY(value) });
   }
   const rects: BarModel["rects"] = [];
   const xLabels: Array<{ x: number; text: string }> = [];
@@ -489,9 +612,9 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
     }
     let baseline = 0;
     for (const item of series) {
-      const valueKwh = kwh(day.components[item.id]?.wh ?? 0);
-      if (valueKwh <= 0) continue;
-      const y = yOf(baseline + valueKwh);
+      const value = scale.toDisplay(day.components[item.id]?.wh ?? 0);
+      if (value <= 0) continue;
+      const y = yOf(baseline + value);
       const barH = Math.max(1, yOf(baseline) - y);
       rects.push({
         key: `${day.date}-${item.id}`,
@@ -501,7 +624,7 @@ function buildBars(components: PowerComponent[], days: DailyRecord[]): BarModel 
         h: barH,
         color: item.color,
       });
-      baseline += valueKwh;
+      baseline += value;
     }
   });
   const today = days[days.length - 1];
