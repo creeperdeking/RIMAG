@@ -65,7 +65,7 @@ type Props = {
   setup: Setup;
   /** Seed form from the live calculator (append) or from a queue item. */
   initialSimulation: SimulationParams & { weight_windows?: WeightWindowsRun | string };
-  /** Disks this run builds. A new append passes 1, even when the geometry slider is 3. */
+  /** Disks this run builds. Append passes the last queued run's count. */
   initialColumns: SimulationColumnCount;
   /** Thermodynamics-tab stack thermal power [MW], shown read-only. */
   defaultThermalPowerMw?: number | null;
@@ -459,7 +459,7 @@ const RunQueueModal: React.FC<Props> = ({
           {draft.run_mode === "slab"
             ? "This item is the 1D slab from Fast simulation. The chord below is the one that will be run."
             : mode === "append"
-              ? `Geometry follows the calculator (${geometryBits}). This run starts at 1 column, even when the geometry slider is on 3.`
+              ? `Geometry follows the calculator (${geometryBits}). Columns start from the last run you appended.`
               : `Geometry follows the calculator (${geometryBits}). Columns below are the disks this run builds.`}
         </p>
         {draft.run_mode === "slab" && (draft.slab_layers?.length ?? 0) > 0 && (
@@ -600,7 +600,7 @@ const RunQueueModal: React.FC<Props> = ({
         {draft.run_mode !== "slab" && (
           <Form.Group className="simulation-field">
             <FieldLabel
-              info="Disks built for this run. 1 is a single disk. 3 is the triangular cluster. The geometry slider does not set this, and a new run starts at 1. Changing it scales the stack power so each disk keeps the same heat."
+              info="Disks built for this run. 1 is a single disk. 3 is the triangular cluster. Append copies the last run you added. With no earlier run, it starts at 1. Changing it scales the stack power so each disk keeps the same heat."
             >
               Columns
             </FieldLabel>
@@ -949,7 +949,7 @@ const RunQueueModal: React.FC<Props> = ({
               <>
                 Whole-stack thermal power for the columns selected above. The run gives
                 the periodic slice its share, period height / stack height, before the
-                source strength and DDD. Append starts from one disk. Clear the field to
+                source strength and DDD. Append copies the last run you added. Clear the field to
                 use the thermodynamics-tab period power for those columns.
               </>
             }

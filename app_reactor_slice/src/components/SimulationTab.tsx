@@ -487,9 +487,11 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             params.thermal_power_mw ??
             (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
         };
-    // The geometry slider can be 3. This run still starts as one disk, with that disk's share of the stack power.
-    const basis = lastAdded ? columnsOfItem(lastAdded) : simulationColumns(setup.columns);
+    // Same as the other fields: copy the last appended run. With no earlier run,
+    // start at one disk and give it that disk's share of the geometry stack.
+    const columns = lastAdded ? columnsOfItem(lastAdded) : 1;
     const inherited = seeded.thermal_power_mw ?? null;
+    const geometryColumns = simulationColumns(setup.columns);
     const matchesGeometryStack =
       !lastAdded &&
       defaultThermalPowerMw != null &&
@@ -498,19 +500,19 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       Math.abs(inherited - defaultThermalPowerMw) <=
         Math.max(1e-9, 1e-3 * defaultThermalPowerMw);
     const thermal = lastAdded
-      ? thermalForOneColumn(inherited, basis)
+      ? inherited
       : inherited == null || matchesGeometryStack
         ? thermalForOneColumn(
             inherited ??
               (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
-            basis,
+            geometryColumns,
           )
         : inherited;
     setQueueModal({
       mode: "append",
       title: "Append run",
       itemId: null,
-      columns: 1,
+      columns,
       simulation: { ...seeded, thermal_power_mw: thermal },
     });
   };
