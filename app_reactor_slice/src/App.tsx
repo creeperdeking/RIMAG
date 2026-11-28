@@ -14,6 +14,8 @@ import {
   LAYER_TITLES,
   NUMERIC_FIELDS,
   RELOAD_FRACTIONS,
+  coreEnrichmentPct,
+  formatEnrichmentPct,
   formatPower,
   normalizeSetup,
   reloadShare,
@@ -416,7 +418,14 @@ const Explorer: React.FC = () => {
   const thermalPower = nSlices === null ? null : sliceThermalKw * nSlices;
 
   // -- Fuel / materials -----------------------------------------------------
-  const { specs, mixed } = useMemo(() => materialLibrary(setup.enrichment_pct), [setup.enrichment_pct]);
+  const [enrichmentAfterReload, enrichmentBeforeReload] = coreEnrichmentPct(
+    setup.enrichment_pct,
+    setup.reload_fraction,
+  );
+  const { specs, mixed } = useMemo(
+    () => materialLibrary(enrichmentAfterReload),
+    [enrichmentAfterReload],
+  );
   const burnup = (setup.enrichment_pct / 100) * 1200;
 
   const burnupSummary = useMemo((): { residence: string; cycle: string; note: string | null } => {
@@ -752,10 +761,22 @@ const Explorer: React.FC = () => {
               <Col xs={6} md={4}>
                 <Metric label="Time between reloads" value={burnupSummary.cycle} />
               </Col>
+              <Col xs={6} md={6}>
+                <Metric
+                  label="Average enrichment just after a reload"
+                  value={formatEnrichmentPct(enrichmentAfterReload)}
+                />
+              </Col>
+              <Col xs={6} md={6}>
+                <Metric
+                  label="Average enrichment just before the next"
+                  value={formatEnrichmentPct(enrichmentBeforeReload)}
+                />
+              </Col>
             </Row>
             <div className="small text-secondary mt-1">
               {burnupSummary.note ??
-                "Burnup is the fresh-enrichment fraction multiplied by 1200. The time between reloads is that burn time multiplied by the reload fraction."}
+                "Burnup is the fresh-enrichment fraction multiplied by 1200. The time between reloads is that burn time multiplied by the reload fraction. With n equal batches, n being one divided by the reload fraction, the average just after a reload is the fresh enrichment times (n + 1) / (2n), and just before the next reload it is the fresh enrichment times (n - 1) / (2n). The fuel composition and the simulations use the enrichment just after a reload."}
             </div>
           </div>
           {renderSlider("packing_pct", "Packing fraction", fixed(0, "%"))}

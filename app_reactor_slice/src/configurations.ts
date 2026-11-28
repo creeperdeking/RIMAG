@@ -373,3 +373,26 @@ export function reloadShare(label: string): number {
   const [numerator, denominator] = label.split("/");
   return Number(numerator) / Number(denominator);
 }
+
+/** Batches held in the core when each reload replaces this fraction. */
+export function reloadBatches(label: string): number {
+  const share = reloadShare(label);
+  return share > 0 ? 1 / share : 1;
+}
+
+/**
+ * Equilibrium U-235 weight percent. Enrichment falls linearly from the fresh
+ * value to zero at discharge, and every batch makes the same power.
+ * The first value is the core average just after a reload. The second is the
+ * core average just before the next reload. Simulations use the first.
+ */
+export function coreEnrichmentPct(freshPct: number, reloadFraction: string): [number, number] {
+  const n = reloadBatches(reloadFraction);
+  return [(freshPct * (n + 1)) / (2 * n), (freshPct * (n - 1)) / (2 * n)];
+}
+
+export function formatEnrichmentPct(pct: number): string {
+  const rounded = Math.round(pct * 1000) / 1000;
+  const text = rounded.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  return `${text}%`;
+}

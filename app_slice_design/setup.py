@@ -97,6 +97,22 @@ class AppSliceRunConfig(BaseModel):
     simulation: AppSliceSimulationParams = Field(default_factory=AppSliceSimulationParams)
 
 
+def equilibrium_enrichment_pct(fresh_pct: float, reload_fraction: str) -> tuple[float, float]:
+    """U-235 weight percent for an n-batch core, linear from fresh to zero.
+
+    ``reload_fraction`` is ``1/n``. Enrichment falls in proportion to burnup
+    and is gone at discharge, and every batch makes the same power. The first
+    value is the core average just after a reload. The second is the core
+    average just before the next reload. Transport uses the first.
+    """
+    numerator, denominator = str(reload_fraction).split("/")
+    n = float(denominator) / float(numerator)
+    fresh = float(fresh_pct)
+    after_reload = fresh * (n + 1.0) / (2.0 * n)
+    before_reload = fresh * (n - 1.0) / (2.0 * n)
+    return after_reload, before_reload
+
+
 def load_app_slice_run_config(path: str | Path) -> AppSliceRunConfig:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return AppSliceRunConfig.model_validate(data)

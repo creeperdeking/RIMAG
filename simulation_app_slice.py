@@ -15,7 +15,7 @@ from app_slice_design.materials_map import (
     resolve_material_name,
 )
 from app_slice_design.plot_defaults import write_plot_defaults
-from app_slice_design.setup import load_app_slice_run_config
+from app_slice_design.setup import equilibrium_enrichment_pct, load_app_slice_run_config
 from common_lib.materials import (
     apply_boron_ppm_to_fuel_graphite,
     apply_boron_ppm_to_shield_graphite,
@@ -78,7 +78,19 @@ def main(argv: list[str] | None = None) -> None:
         )
     )
     print(f"columns: {setup.columns}")
-    print(f"enrichment_pct: {setup.enrichment_pct}")
+    fresh_enrichment = float(setup.enrichment_pct)
+    enrichment_after_reload, enrichment_before_reload = equilibrium_enrichment_pct(
+        fresh_enrichment, setup.reload_fraction
+    )
+    print(f"enrichment_pct: {fresh_enrichment} (fresh)")
+    print(
+        "core enrichment just after a reload: "
+        f"{enrichment_after_reload:.4g}% (used for the fuel)"
+    )
+    print(
+        "core enrichment just before the next reload: "
+        f"{enrichment_before_reload:.4g}%"
+    )
     print(f"fuel_temp_c: {setup.fuel_temp_c}")
     print(f"tpv_density: {setup.tpv_density}")
     print(f"tpv_eff_pct: {setup.tpv_eff_pct}")
@@ -94,8 +106,10 @@ def main(argv: list[str] | None = None) -> None:
     material_choice = material_choice_from_setup(setup, sim.nsm_material)
     inner_catalog = inner_shield_material_name(setup, sim.nsm_material)
     inner_matches_disc = inner_catalog == resolve_material_name(sim.nsm_material)
-    # Equivalent enrichment is applied in the paper script; here use the slider enrichment.
-    u235_enrichment = float(setup.enrichment_pct)
+    # The slider is fresh fuel. The core holds n equal batches, so the fuel
+    # material is the average just after a reload. Discharge burnup stays on
+    # the fresh enrichment: it is the energy in a batch, not the core average.
+    u235_enrichment = enrichment_after_reload
 
     materials_dict, colors, material_choice = make_materials(
         u235_enrichment,
@@ -201,7 +215,7 @@ def main(argv: list[str] | None = None) -> None:
             electric_w=electric_w,
             absorbed_w_per_cm2=setup.tpv_absorbed_w_per_cm2,
             photovoltaic_power_density=setup.tpv_density,
-            fuel_burnup=u235_enrichment * 12.0,
+            fuel_burnup=fresh_enrichment * 12.0,
             fuel_thickness=geom.fuel_thickness_cm,
             vertical_core_height=geom.vertical_core_height_cm,
             rotary_axle_radius=geom.rotary_axle_radius_cm,
