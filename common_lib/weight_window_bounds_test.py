@@ -6,6 +6,7 @@ from common_lib.weight_window_bounds import (
     clamp_weight_window_span,
     extend_weight_window_frontier,
     followable_decades,
+    walkable_spatial_mask,
 )
 
 
@@ -21,16 +22,18 @@ class WeightWindowBoundsTest(unittest.TestCase):
     def test_budget_leaves_two_splits_for_the_frontier(self):
         self.assertEqual(followable_decades(100, 10, 2), 8)
 
-    def test_clamp_raises_only_the_deep_tail_and_keeps_the_window_width(self):
+    def test_one_step_spends_the_decade_budget_and_unifies_groups(self):
+        # One mesh step can host the whole budget, so the far cell sits on
+        # the last decade. Both energy groups take that cell's window.
         lo, up = _pair([[0.5, 1e-4], [1e-18, 1e-16]])
-        out_lo, out_up, raised = clamp_weight_window_span(lo, up)
+        out_lo, out_up, moved = clamp_weight_window_span(lo, up)
         floor = 0.5 / 1e8
-        self.assertEqual(raised, 2)
+        self.assertEqual(moved, 3)
+        self.assertAlmostEqual(out_lo[0, 0], 0.5)
+        self.assertAlmostEqual(out_lo[0, 1], 0.5)
         self.assertAlmostEqual(out_lo[1, 0], floor)
         self.assertAlmostEqual(out_lo[1, 1], floor)
         self.assertAlmostEqual(out_up[1, 0] / out_lo[1, 0], 3.0)
-        self.assertAlmostEqual(out_lo[0, 0], 0.5)
-        self.assertAlmostEqual(out_lo[0, 1], 1e-4)
 
     def test_clamp_is_idempotent(self):
         lo, up = _pair([0.5, 1e-12, 1e-18])
@@ -98,13 +101,83 @@ class WeightWindowBoundsTest(unittest.TestCase):
         self.assertAlmostEqual(again_lo[2, 0], 0.005)
 
     def test_saving_a_deep_lip_would_count_it_as_scored(self):
+        # The lip is one cell past the floor. Spreading keeps it scored, so
+        # the next transport call walks another cell without a new tally.
         lo, up = _pair([0.5, 0.5 / 1e8, 0.0])
         lip_lo, lip_up, added = extend_weight_window_frontier(lo, up)
         self.assertEqual(added, 1)
         self.assertAlmostEqual(lip_lo[2, 0], 0.5 / 1e9)
-        kept_lo, _, raised = clamp_weight_window_span(lip_lo, lip_up)
-        self.assertEqual(raised, 1)
+        kept_lo, _, moved = clamp_weight_window_span(lip_lo, lip_up)
+        self.assertGreater(moved, 0)
+        self.assertAlmostEqual(kept_lo[1, 0], 0.5 / 1e4)
         self.assertAlmostEqual(kept_lo[2, 0], 0.5 / 1e8)
+
+    def test_flat_tail_keeps_a_drop_at_every_cell(self):
+        # Eight decades fall in the first eight cells, then twenty cells share
+        # the floor. That is the shield map that scored zero: positive windows
+        # the history cannot walk. The spread puts the same decades across
+        # the whole chain.
+        n = 21
+        raw = np.zeros(n)
+        for i in range(n):
+            raw[i] = 0.5 / 10 ** min(i, 8)
+        lo, up = _pair(raw)
+        before = walkable_spatial_mask(lo)
+        # The mask is spatial: the energy axis is reduced.
+        self.assertEqual(before.shape, (n,))
+        self.assertTrue(bool(before[0]))
+        self.assertTrue(bool(before[8]))
+        self.assertFalse(bool(before[9]))
+        self.assertFalse(bool(before[-1]))
+        out_lo, out_up, moved = clamp_weight_window_span(lo, up)
+        self.assertGreater(moved, 0)
+        self.assertAlmostEqual(out_lo[0, 0], 0.5)
+        self.assertAlmostEqual(out_lo[-1, 0], 0.5 / 1e8)
+        for i in range(n - 1):
+            self.assertGreater(out_lo[i, 0], out_lo[i + 1, 0])
+        self.assertTrue(np.all(walkable_spatial_mask(out_lo)))
+        self.assertTrue(np.allclose(out_up / out_lo, 3.0))
+        again_lo, again_up, again = clamp_weight_window_span(out_lo, out_up)
+        self.assertEqual(again, 0)
+        self.assertTrue(np.allclose(again_lo, out_lo))
+        self.assertTrue(np.allclose(again_up, out_up))
+
+    def test_quiet_group_is_lifted_when_the_slope_already_fits(self):
+        lo, up = _pair([[0.5, 1e-6], [1e-2, 1e-2]])
+        out_lo, _, moved = clamp_weight_window_span(lo, up)
+        self.assertGreater(moved, 0)
+        self.assertAlmostEqual(out_lo[0, 0], 0.5)
+        self.assertAlmostEqual(out_lo[0, 1], 0.5)
+        self.assertAlmostEqual(out_lo[1, 0], 1e-2)
+        self.assertAlmostEqual(out_lo[1, 1], 1e-2)
+        _, _, again = clamp_weight_window_span(out_lo, out_lo * 3.0)
+        self.assertEqual(again, 0)
+
+    def test_chain_longer_than_the_budget_keeps_a_floor(self):
+        # Forty hops of a factor-of-two drop spend the 80-count budget. Cells
+        # past that share the last window and a history cannot enter them.
+        n = 45
+        lo, up = _pair([0.5 if i == 0 else 1e-30 for i in range(n)])
+        out_lo, out_up, moved = clamp_weight_window_span(lo, up)
+        self.assertGreater(moved, 0)
+        floor = 0.5 / 1e8
+        self.assertAlmostEqual(out_lo[0, 0], 0.5)
+        self.assertAlmostEqual(out_lo[40, 0], floor)
+        self.assertAlmostEqual(out_lo[-1, 0], floor)
+        for i in range(40):
+            self.assertGreater(out_lo[i, 0], out_lo[i + 1, 0])
+        for i in range(40, n - 1):
+            self.assertAlmostEqual(out_lo[i, 0], out_lo[i + 1, 0])
+        walkable = walkable_spatial_mask(out_lo)
+        self.assertTrue(bool(walkable[0]))
+        self.assertTrue(bool(walkable[40]))
+        self.assertFalse(bool(walkable[41]))
+        self.assertFalse(bool(walkable[-1]))
+        self.assertTrue(np.allclose(out_up / out_lo, 3.0))
+        again_lo, again_up, again = clamp_weight_window_span(out_lo, out_up)
+        self.assertEqual(again, 0)
+        self.assertTrue(np.allclose(again_lo, out_lo))
+        self.assertTrue(np.allclose(again_up, out_up))
 
 
 if __name__ == "__main__":

@@ -10,19 +10,29 @@ max_lower_bound_ratio does not cap a single bin. The first window more than
 that ratio below the particle sets one scale, and every later window is
 multiplied by it, so the history stops splitting. Leave the ratio at 1.
 
-A saved map deeper than the budget spends every split before the frontier.
-The bins past that stay empty, and the next pass redraws the same cliff.
-Clamp the saved bounds so a history can follow them and still have splits
-left. When the map is loaded for transport, give each empty face-neighbor of the
-deep edge a window one split below that edge. The history then splits
-once into that cell, MAGIC can score it, and the frontier moves one mesh cell.
-Do not write that lip back to disk: clamping it on the next save would treat
-it as scored and walk another cell without any new tallies. Do not paste the
-previous pass's bounds into empty bins either; those belong to a different
-flux map.
+Those decades have to be spent along the whole scored mesh. A single floor
+past the budget stops the splits in the near shield, and every cell beyond
+that floor is the same window, so a history cannot split its way to the
+sheets. Spread the same decades from the peak out to the farthest scored
+cell: the bound drops at every mesh step, and the far cell still sits on the
+last decade the budget can pay for. Cells past that last step stay on the
+floor and do not count as reached.
+
+A quiet energy group in a cell is raised to that cell's window. A scatter
+would otherwise spend the budget inside one cell.
+
+When the map is loaded for transport, give each empty face-neighbor of the
+deep edge a window one split below that edge. The history then splits once
+into that cell, MAGIC can score it, and the frontier moves one mesh cell.
+Do not write that lip back to disk: the next spread would treat it as scored
+and walk another cell without new tallies. Do not paste the previous pass's
+bounds into empty bins either; those belong to a different flux map.
 """
 
 from __future__ import annotations
+
+import heapq
+import math
 
 import numpy as np
 
@@ -62,6 +72,244 @@ def _valid_windows(lo: np.ndarray, up: np.ndarray) -> np.ndarray:
     return valid
 
 
+def _split_cost(rho: float, factor: int) -> int:
+    """Split-counter cost of falling by ``rho``, in events of at most ``factor``.
+
+    One event divides the weight by ``n_split`` (at least 2, at most
+    ``factor``) and adds ``n_split`` to the history counter. A step that does
+    not get lighter costs nothing.
+    """
+    factor = max(2, int(factor))
+    if not math.isfinite(rho) or rho <= 1.0 + 1e-9:
+        return 0
+    cost = 0
+    remaining = float(rho)
+    for _ in range(100000):
+        if remaining <= 1.0 + 1e-6:
+            break
+        if remaining > factor:
+            step = factor
+        else:
+            step = max(2, int(math.ceil(remaining - 1e-9)))
+        cost += step
+        remaining /= float(step)
+        if cost > 10_000_000:
+            break
+    return cost
+
+
+def _spatial_lower(lo: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per-cell window from the easiest energy group, and which cells are scored."""
+    positive = np.isfinite(lo) & (lo > 0.0)
+    spatial = np.max(np.where(positive, lo, 0.0), axis=-1)
+    scored = np.any(positive, axis=-1)
+    return spatial, scored
+
+
+def _neighbors(idx: tuple[int, ...], shape: tuple[int, ...]):
+    for axis in range(len(idx)):
+        for delta in (-1, 1):
+            nxt = list(idx)
+            nxt[axis] += delta
+            if nxt[axis] < 0 or nxt[axis] >= shape[axis]:
+                continue
+            yield tuple(nxt)
+
+
+def _peak_mask(spatial: np.ndarray, scored: np.ndarray) -> np.ndarray:
+    peak = float(spatial[scored].max())
+    return scored & np.isclose(spatial, peak, rtol=1e-7, atol=0.0)
+
+
+def _hop_distances(scored: np.ndarray, sources: np.ndarray) -> np.ndarray:
+    """Face-neighbor distance through scored cells. -1 if the peak cannot reach."""
+    from collections import deque
+
+    hops = np.full(scored.shape, -1, dtype=np.int32)
+    queue: deque[tuple[int, ...]] = deque()
+    for index in np.argwhere(sources):
+        idx = tuple(int(v) for v in index)
+        hops[idx] = 0
+        queue.append(idx)
+    while queue:
+        idx = queue.popleft()
+        for nidx in _neighbors(idx, scored.shape):
+            if not scored[nidx] or hops[nidx] >= 0:
+                continue
+            hops[nidx] = hops[idx] + 1
+            queue.append(nidx)
+    return hops
+
+
+def _descent_costs(
+    spatial: np.ndarray,
+    scored: np.ndarray,
+    factor: int,
+    available: int,
+) -> np.ndarray:
+    """Split counts to reach each cell by only stepping into a lighter window.
+
+    -1 means no such path fits in ``available``. Equal windows are not a step:
+    a flat floor does not carry a history any further.
+    """
+    cost = np.full(scored.shape, -1, dtype=np.int32)
+    if not np.any(scored):
+        return cost
+    heap: list[tuple[int, tuple[int, ...]]] = []
+    for index in np.argwhere(_peak_mask(spatial, scored)):
+        idx = tuple(int(v) for v in index)
+        cost[idx] = 0
+        heapq.heappush(heap, (0, idx))
+    while heap:
+        spent, idx = heapq.heappop(heap)
+        if spent != int(cost[idx]):
+            continue
+        src = float(spatial[idx])
+        for nidx in _neighbors(idx, spatial.shape):
+            if not scored[nidx]:
+                continue
+            dst = float(spatial[nidx])
+            if dst <= 0.0 or src <= dst * (1.0 + 1e-9):
+                continue
+            step = _split_cost(src / dst, factor)
+            if step <= 0:
+                continue
+            nxt_cost = spent + step
+            if nxt_cost > available:
+                continue
+            if cost[nidx] >= 0 and nxt_cost >= int(cost[nidx]):
+                continue
+            cost[nidx] = nxt_cost
+            heapq.heappush(heap, (nxt_cost, nidx))
+    return cost
+
+
+def _budget_counts(
+    history_splits: int,
+    factor: int,
+    reserve: int,
+) -> tuple[int, int]:
+    decades = followable_decades(history_splits, factor, reserve)
+    return decades, decades * factor
+
+
+def _groups_fit(lo: np.ndarray, valid: np.ndarray, factor: int) -> bool:
+    """True when every cell's energy groups sit within one split of each other."""
+    if not np.any(valid):
+        return True
+    # Walk cells. A full python loop is fine: the mesh is a few hundred cells.
+    for index in np.ndindex(lo.shape[:-1]):
+        groups = lo[index][valid[index]]
+        if groups.size <= 1:
+            continue
+        rho = float(groups.max() / groups.min())
+        if _split_cost(rho, factor) > factor:
+            return False
+    return True
+
+
+def _spatial_is_followable(
+    spatial: np.ndarray,
+    scored: np.ndarray,
+    factor: int,
+    available: int,
+) -> bool:
+    if not np.any(scored):
+        return True
+    cost = _descent_costs(spatial, scored, factor, available)
+    return bool(np.all(cost[scored] >= 0))
+
+
+def walkable_spatial_mask(
+    lower,
+    *,
+    history_splits: int = DEFAULT_HISTORY_SPLITS,
+    max_split: int = DEFAULT_MAX_SPLIT,
+    reserve: int = DEFAULT_RESERVE_SPLITS,
+) -> np.ndarray:
+    """Cells a history can enter by splitting along a strictly falling slope.
+
+    The last axis of ``lower`` is energy. A cell on a flat floor is left out,
+    even when its lower bound is positive: the splits have already stopped.
+    """
+    lo = np.array(lower, dtype=float, copy=False)
+    if lo.ndim < 2:
+        raise ValueError("lower bounds must have a spatial axis and an energy axis")
+    factor = max(2, int(max_split))
+    _, available = _budget_counts(history_splits, factor, reserve)
+    spatial, scored = _spatial_lower(lo)
+    if not np.any(scored):
+        return np.zeros(spatial.shape, dtype=bool)
+    cost = _descent_costs(spatial, scored, factor, available)
+    return cost >= 0
+
+
+def _window_ratio(lo: np.ndarray, up: np.ndarray, valid: np.ndarray) -> float:
+    ratios = up[valid] / lo[valid]
+    ratios = ratios[np.isfinite(ratios) & (ratios > 1.0)]
+    if ratios.size == 0:
+        return 3.0
+    return float(np.median(ratios))
+
+
+def _unify_groups(lo: np.ndarray, up: np.ndarray, ratio: float) -> None:
+    """Give every energy group in a scored cell that cell's easiest window."""
+    spatial, scored = _spatial_lower(lo)
+    for index in np.ndindex(scored.shape):
+        if not scored[index]:
+            continue
+        value = float(spatial[index])
+        lo[index] = value
+        up[index] = value * ratio
+
+
+def _spread_along_hops(
+    lo: np.ndarray,
+    up: np.ndarray,
+    *,
+    factor: int,
+    decades: int,
+    available: int,
+    ratio: float,
+) -> None:
+    """Drop the window by the same factor at every hop out from the peak.
+
+    The product of the hops is the full decade budget, so the farthest scored
+    cell the budget can still step into sits on the last decade. Farther
+    scored cells share that last window and form a floor.
+    """
+    spatial, scored = _spatial_lower(lo)
+    sources = _peak_mask(spatial, scored)
+    hops = _hop_distances(scored, sources)
+    reached = scored & (hops >= 0)
+    if not np.any(reached):
+        return
+    d_max = int(hops[reached].max())
+    # One budget event divides the weight by `factor`. The default factor is
+    # 10, so `decades` events are the eight decades the history can pay for.
+    base = float(factor)
+    d_walk = d_max
+    while d_walk > 0:
+        rho = base ** (decades / d_walk)
+        if _split_cost(rho, factor) * d_walk <= available:
+            break
+        d_walk -= 1
+    if d_max > 0 and d_walk <= 0:
+        d_walk = 1
+    peak = float(spatial[sources].max()) if np.any(sources) else float(spatial[reached].max())
+    for index in np.ndindex(scored.shape):
+        if not reached[index]:
+            continue
+        hop = int(hops[index])
+        if hop <= 0:
+            value = peak
+        else:
+            used = min(hop, d_walk)
+            value = peak / (base ** (decades * used / d_walk))
+        lo[index] = value
+        up[index] = value * ratio
+
+
 def clamp_weight_window_span(
     lower,
     upper,
@@ -70,30 +318,42 @@ def clamp_weight_window_span(
     max_split: int = DEFAULT_MAX_SPLIT,
     reserve: int = DEFAULT_RESERVE_SPLITS,
 ) -> tuple[np.ndarray, np.ndarray, int]:
-    """Raise bounds that are deeper than the split budget.
+    """Spend the split budget along the scored mesh instead of on one floor.
 
-    The floor is one global value, the peak lower bound divided by
-    ``max_split ** followable_decades``. A neutron can change energy group
-    along a flight, so a quiet group is not allowed to sit decades below the
-    rest of the map. Upper bounds scale with the lower bounds, which keeps
-    each window's width. Returns the new arrays and how many bins were raised.
-    Applying this twice changes nothing.
+    A map a history can already walk is returned unchanged. A quiet energy
+    group is lifted to its cell's window. A map that flattens before the
+    farthest scored cell is redrawn so the bound drops at every hop and the
+    full decade budget lands on the farthest hop the counter can pay for.
+    Empty cells stay empty. Upper bounds keep the map's window width.
+    Applying this twice changes nothing. Returns the new arrays and how many
+    lower bounds moved.
     """
     lo, up = _bounds(lower, upper)
-    factor = max(2, int(max_split))
-    decades = followable_decades(history_splits, factor, reserve)
     valid = _valid_windows(lo, up)
     if not np.any(valid):
         return lo, up, 0
-    peak = float(lo[valid].max())
-    floor = peak / float(factor) ** decades
-    deep = valid & (lo < floor)
-    raised = int(np.count_nonzero(deep))
-    if raised:
-        scale = floor / lo[deep]
-        lo[deep] = floor
-        up[deep] = up[deep] * scale
-    return lo, up, raised
+    factor = max(2, int(max_split))
+    decades, available = _budget_counts(history_splits, factor, reserve)
+    ratio = _window_ratio(lo, up, valid)
+    spatial, scored = _spatial_lower(lo)
+    spatial_ok = _spatial_is_followable(spatial, scored, factor, available)
+    groups_ok = _groups_fit(lo, valid, factor)
+    if spatial_ok and groups_ok:
+        return lo, up, 0
+    original = lo.copy()
+    if spatial_ok:
+        _unify_groups(lo, up, ratio)
+    else:
+        _spread_along_hops(
+            lo,
+            up,
+            factor=factor,
+            decades=decades,
+            available=available,
+            ratio=ratio,
+        )
+    changed = int(np.count_nonzero(~np.isclose(lo, original, rtol=1e-8, atol=0.0)))
+    return lo, up, changed
 
 
 def _frontier_bins(lo_e: np.ndarray, scored: np.ndarray) -> np.ndarray:

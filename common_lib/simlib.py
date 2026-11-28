@@ -21,9 +21,11 @@ from common_lib.depletion_lifetime import (
 from common_lib.materials import MonitoredNuclide
 from common_lib.weight_window_bounds import (
     DEFAULT_HISTORY_SPLITS,
+    DEFAULT_MAX_SPLIT,
     clamp_weight_window_span,
     extend_weight_window_frontier,
     followable_decades,
+    walkable_spatial_mask,
 )
 import numpy as np
 import h5py
@@ -389,7 +391,7 @@ def _lower_bound_decades(lower) -> float | None:
 
 
 def limit_saved_weight_windows(ww_path: str | Path = WW_FILE) -> int:
-    """Raise bounds the split budget cannot follow, and keep only the latest set.
+    """Redraw the scored mesh onto a slope the split budget can walk, and keep only the latest set.
 
     The one-split lip is not written. Saving it would make the next clamp
     treat those bins as scored and walk the frontier without new tallies.
@@ -414,11 +416,11 @@ def limit_saved_weight_windows(ww_path: str | Path = WW_FILE) -> int:
             print(f"Weight windows: pruned {len(wws)} sets → 1 (kept latest)")
     if raised:
         decades = _lower_bound_decades(lower)
-        span = f" ({decades:.2f} decades)" if decades is not None else ""
+        span = f" ({decades:.2f} decades end to end)" if decades is not None else ""
         print(
-            f"Weight windows: raised {raised} bins so the saved map stays within "
-            f"{followable_decades(DEFAULT_HISTORY_SPLITS, factor)} splits of its peak"
-            f"{span}."
+            f"Weight windows: moved {raised} bins onto a slope that spends "
+            f"{followable_decades(DEFAULT_HISTORY_SPLITS, factor)} decades "
+            f"across the scored mesh{span}."
         )
     return raised
 
@@ -443,10 +445,10 @@ def prepare_weight_windows_for_transport(ww):
     ww.upper_ww_bounds = upper
     span = f", span {decades:.2f} decades" if decades is not None else ""
     print(
-        "Weight windows: kept the map within "
-        f"{followable_decades(DEFAULT_HISTORY_SPLITS, factor)} "
-        f"factor-of-{factor} splits of its peak "
-        f"(raised {raised} bins{span}) and added a one-split lip on "
+        "Weight windows: slope spends "
+        f"{followable_decades(DEFAULT_HISTORY_SPLITS, factor)} decades "
+        f"across the scored mesh "
+        f"(moved {raised} bins{span}) and added a one-split lip on "
         f"{added} empty neighbor bins."
     )
     return ww
@@ -604,12 +606,14 @@ def summarize_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
 
 
 def summarize_ingaas_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
-    """How many WW mesh voxels overlap InGaAs sheets, and how many have windows.
+    """How many WW mesh voxels overlap InGaAs, and how many a history can enter.
 
-    Mesh centers miss the 0.02 cm sheets, so each voxel is sampled on a small
-    xy stencil and a dense z ladder inside the period. Uses a temp cwd with a
-    minimal settings.xml so a leftover refine settings (WW generators on) cannot
-    break openmc.lib.init after the transport run.
+    A positive lower bound on the flat floor does not count. The slope has to
+    reach that voxel within the split budget. Mesh centers miss the 0.02 cm
+    sheets, so each voxel is sampled on a small xy stencil and a dense z
+    ladder inside the period. Uses a temp cwd with a minimal settings.xml so a
+    leftover refine settings (WW generators on) cannot break openmc.lib.init
+    after the transport run.
     """
     import shutil
     import tempfile
@@ -628,6 +632,13 @@ def summarize_ingaas_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
     if lo.ndim != 4:
         lo = lo.reshape(nx, ny, nz, -1)
     n_e = int(lo.shape[3])
+    # A positive floor is not coverage. Only cells the split budget can walk
+    # into count, which is what the 80% autorefine stop compares.
+    try:
+        mesh_split = max(2, int(ww.max_split))
+    except (TypeError, ValueError):
+        mesh_split = DEFAULT_MAX_SPLIT
+    walkable = walkable_spatial_mask(lo, max_split=mesh_split)
     dx = (ur[0] - ll[0]) / nx
     dy = (ur[1] - ll[1]) / ny
     dz = (ur[2] - ll[2]) / nz
@@ -707,6 +718,8 @@ def summarize_ingaas_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
                         if not hit:
                             continue
                         total += 1
+                        if not bool(walkable[ix, iy, iz]):
+                            continue
                         cell_vals = lo[ix, iy, iz, :]
                         pos = cell_vals[
                             np.isfinite(cell_vals) & (cell_vals > 0.0)
