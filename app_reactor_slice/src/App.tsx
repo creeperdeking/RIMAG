@@ -39,6 +39,13 @@ import {
 import { isGraphiteLike, materialLibrary, materialLines } from "./materials";
 import { airbridgeOperatingPoint } from "./data/tpvEmpiricalLimits";
 import { chooseSetupToOpen, readStoredSetup, usesSavedFile, writeStoredSetup } from "./openSetup";
+import {
+  chooseBlenderFolder,
+  downloadBlend,
+  FolderPickerMissing,
+  PasteCancelled,
+  writeBlendFile,
+} from "./blenderPaste";
 
 const TAB_STORAGE_KEY = "reactor-slice-active-tab";
 const SETUPS_URL = "/api/setups";
@@ -554,10 +561,37 @@ const Explorer: React.FC = () => {
     setNotice({ kind: "success", text: `Loaded ${name}.` });
   };
 
+  const onChooseBlenderFolder = async () => {
+    setCopyNote(null);
+    try {
+      await chooseBlenderFolder(true);
+      setCopyNote({
+        kind: "success",
+        text: "Blender's temporary folder is set. Copy the model, then paste in the 3D View with Ctrl+V.",
+      });
+    } catch (error) {
+      if (error instanceof PasteCancelled) {
+        setCopyNote({ kind: "danger", text: error.message });
+        return;
+      }
+      setCopyNote({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const onCopyBlender = async () => {
     setCopying(true);
     setCopyNote(null);
     try {
+      let folder: FileSystemDirectoryHandle | null = null;
+      try {
+        folder = await chooseBlenderFolder(false);
+      } catch (error) {
+        if (error instanceof PasteCancelled) {
+          setCopyNote({ kind: "danger", text: error.message });
+          return;
+        }
+        if (!(error instanceof FolderPickerMissing)) throw error;
+      }
       const centers = columnPoses(columns, layout.rOuter).map(([x, y]) => [x, y]);
       const response = await fetch("/api/blender-clipboard", {
         method: "POST",
@@ -566,11 +600,25 @@ const Explorer: React.FC = () => {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(payload.error || "Could not copy the 3D model.");
+      const file = await fetch(`/copybuffer.blend?t=${Date.now()}`, { cache: "no-store" });
+      if (!file.ok) throw new Error("The model file was not published.");
+      const bytes = await file.arrayBuffer();
+      const header = new TextDecoder().decode(bytes.slice(0, 7));
+      if (header !== "BLENDER") throw new Error("Blender did not write a model file.");
       const noun = columns === 1 ? "cylinder" : "cylinders";
-      setCopyNote({
-        kind: "success",
-        text: `Copied ${columns} ${noun}. Paste in Blender's 3D View with Ctrl+V.`,
-      });
+      if (folder) {
+        await writeBlendFile(folder, bytes);
+        setCopyNote({
+          kind: "success",
+          text: `Copied ${columns} ${noun} into Blender's temporary folder on this computer. Paste in the 3D View with Ctrl+V.`,
+        });
+      } else {
+        downloadBlend(bytes);
+        setCopyNote({
+          kind: "success",
+          text: `Downloaded copybuffer.blend (${columns} ${noun}). Save it into Blender's temporary folder (Preferences → File Paths → Temporary Files), then paste in the 3D View with Ctrl+V.`,
+        });
+      }
     } catch (error) {
       setCopyNote({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -698,8 +746,12 @@ const Explorer: React.FC = () => {
             {copying ? "Copying…" : "Copy 3D model"}
           </Button>
           <div className="small text-secondary mt-2">
-            64 side faces, one cylinder per column. Paste in Blender's 3D View with Ctrl+V.
+            64 side faces, one cylinder per column. The first time, choose the temporary folder from
+            Blender's Preferences → File Paths. Paste in the 3D View with Ctrl+V.
           </div>
+          <Button variant="link" className="px-0 small" disabled={copying} onClick={() => void onChooseBlenderFolder()}>
+            Change Blender folder
+          </Button>
           {copyNote && (
             <Alert
               variant={copyNote.kind}

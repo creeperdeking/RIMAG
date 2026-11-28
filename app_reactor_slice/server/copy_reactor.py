@@ -6,6 +6,7 @@ Blender's 3D View paste (Ctrl+V) appends every object in copybuffer.blend.
 import json
 import math
 import os
+import shutil
 import sys
 import traceback
 
@@ -20,6 +21,17 @@ def arguments():
     if len(args) != 2:
         raise RuntimeError("expected a spec path and a result path")
     return args[0], args[1]
+
+
+def browser_copy():
+    """A copy the remote page can download.
+
+    The Blender paste file has to land on the computer where Ctrl+V is pressed.
+    theca.fr only has the server's temp directory, so the page fetches this file
+    and writes it into the visitor's own Blender temporary folder.
+    """
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, "public", "copybuffer.blend")
 
 
 def copybuffer_destination():
@@ -142,6 +154,11 @@ def main():
                 raise RuntimeError(f"{obj.name} is not sitting on the ground plane")
             report.append(item)
         os.replace(staging, dest)
+        published = browser_copy()
+        os.makedirs(os.path.dirname(published), exist_ok=True)
+        temporary = published + ".tmp"
+        shutil.copyfile(dest, temporary)
+        os.replace(temporary, published)
     finally:
         if os.path.exists(staging):
             os.remove(staging)

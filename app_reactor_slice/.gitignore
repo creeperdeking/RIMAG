@@ -9,6 +9,10 @@
 # production
 /build
 
+# Last model published for a remote browser to save into Blender's temp folder.
+/public/copybuffer.blend
+/public/copybuffer.blend.tmp
+
 # misc
 .DS_Store
 .env.local
