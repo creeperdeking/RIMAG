@@ -25,11 +25,25 @@ type DailyRecord = {
   components: Record<string, DailyComponent>;
 };
 
+type ProcessorUsage = {
+  id: string;
+  label: string;
+  percent: number | null;
+};
+
+type MemoryUsage = {
+  usedBytes: number;
+  totalBytes: number;
+  percent: number;
+};
+
 type PowerSnapshot = {
   intervalMs: number;
   components: PowerComponent[];
   samples: PowerSample[];
   days: DailyRecord[];
+  processors?: ProcessorUsage[];
+  memory?: MemoryUsage | null;
 };
 
 const WINDOWS = [
@@ -73,6 +87,15 @@ function eurosPerDay(watts: number, eurPerKwh: number): number {
 
 function eurosFromWh(wh: number, eurPerKwh: number): number {
   return (wh * eurPerKwh) / 1000;
+}
+
+function formatPercent(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(value < 10 && value > 0 ? 1 : 0)}%`;
+}
+
+function formatGigabytes(bytes: number): string {
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
 function formatWatts(watts: number | null): string {
@@ -243,9 +266,28 @@ const ComputeTab: React.FC = () => {
 
   const costBlocked = unitMode === "cost" && !showCost;
   const todayTotal = bars.totals.reduce((sum, item) => sum + item.wh, 0);
+  const processors = snapshot?.processors ?? [];
+  const memory = snapshot?.memory ?? null;
 
   return (
     <div>
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        {processors.map((processor) => (
+          <div key={processor.id} className="border rounded px-3 py-2 bg-white">
+            <div className="small text-secondary">{processor.label}</div>
+            <div className="fs-5 fw-semibold">{formatPercent(processor.percent)}</div>
+          </div>
+        ))}
+        <div className="border rounded px-3 py-2 bg-white">
+          <div className="small text-secondary">Memory</div>
+          <div className="fs-5 fw-semibold">{memory ? formatPercent(memory.percent) : "—"}</div>
+          {memory && (
+            <div className="small text-secondary">
+              {formatGigabytes(memory.usedBytes)} / {formatGigabytes(memory.totalBytes)}
+            </div>
+          )}
+        </div>
+      </div>
       <div className="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
         <Form.Group controlId="electricity-price" className="mb-0">
           <Form.Label className="small text-secondary mb-1">Electricity price</Form.Label>

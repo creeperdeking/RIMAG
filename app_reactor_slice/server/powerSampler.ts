@@ -46,11 +46,26 @@ export type DailyRecord = {
   components: Record<string, DailyComponent>;
 };
 
+export type ProcessorUsage = {
+  id: string;
+  label: string;
+  /** Busy share since the previous sample. Null until a second reading exists. */
+  percent: number | null;
+};
+
+export type MemoryUsage = {
+  usedBytes: number;
+  totalBytes: number;
+  percent: number;
+};
+
 export type PowerSnapshot = {
   intervalMs: number;
   components: PowerComponent[];
   samples: PowerSample[];
   days: DailyRecord[];
+  processors: ProcessorUsage[];
+  memory: MemoryUsage | null;
 };
 
 type RaplPackage = {
@@ -65,6 +80,11 @@ type GpuReading = {
   watts: number | null;
 };
 
+type CpuTicks = {
+  idle: number;
+  total: number;
+};
+
 type SamplerState = {
   timer: ReturnType<typeof setInterval> | null;
   packages: RaplPackage[];
@@ -72,6 +92,9 @@ type SamplerState = {
   cpuDetail: string | null;
   gpus: GpuReading[];
   gpuDetail: string | null;
+  cpuTicks: CpuTicks[] | null;
+  processors: ProcessorUsage[];
+  memory: MemoryUsage | null;
   history: PowerSample[];
   sampling: boolean;
   days: DailyRecord[];
@@ -101,6 +124,9 @@ function state(): SamplerState {
       cpuDetail: null,
       gpus: [],
       gpuDetail: null,
+      cpuTicks: null,
+      processors: [],
+      memory: null,
       history: [],
       sampling: false,
       days: [],
@@ -287,6 +313,70 @@ function packageWatts(pkg: RaplPackage, now: number): number | null {
   return watts;
 }
 
+function readCpuTicks(): CpuTicks[] | null {
+  let text: string;
+  try {
+    text = fs.readFileSync("/proc/stat", "utf8");
+  } catch {
+    return null;
+  }
+  const ticks: CpuTicks[] = [];
+  for (const line of text.split("\n")) {
+    if (!/^cpu\d+\s/.test(line)) continue;
+    const parts = line.trim().split(/\s+/).slice(1).map(Number);
+    if (parts.length < 4 || parts.some((value) => !Number.isFinite(value))) continue;
+    const idle = (parts[3] ?? 0) + (parts[4] ?? 0);
+    const total = parts.slice(0, 8).reduce((sum, value) => sum + (value || 0), 0);
+    ticks.push({ idle, total });
+  }
+  return ticks.length ? ticks : null;
+}
+
+function readMemory(): MemoryUsage | null {
+  let text: string;
+  try {
+    text = fs.readFileSync("/proc/meminfo", "utf8");
+  } catch {
+    return null;
+  }
+  const kib = (key: string) => {
+    const match = text.match(new RegExp(`^${key}:\\s+(\\d+)`, "m"));
+    return match ? Number(match[1]) * 1024 : null;
+  };
+  const total = kib("MemTotal");
+  const available = kib("MemAvailable");
+  if (total == null || available == null || !(total > 0)) return null;
+  const used = Math.max(0, total - available);
+  return { usedBytes: used, totalBytes: total, percent: (100 * used) / total };
+}
+
+function roundPercent(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** Busy share of each logical processor, plus memory in use, since the last sample. */
+function readHostUsage(): void {
+  const current = state();
+  const ticks = readCpuTicks();
+  const previous = current.cpuTicks ?? null;
+  current.cpuTicks = ticks;
+  current.memory = readMemory();
+  if (!ticks) {
+    current.processors = [];
+    return;
+  }
+  current.processors = ticks.map((tick, index) => {
+    const prior = previous?.[index];
+    let percent: number | null = null;
+    if (prior) {
+      const span = tick.total - prior.total;
+      const idle = tick.idle - prior.idle;
+      if (span > 0) percent = roundPercent(Math.min(100, Math.max(0, (100 * (span - idle)) / span)));
+    }
+    return { id: `cpu-${index}`, label: `CPU ${index}`, percent };
+  });
+}
+
 function readProcessor(now: number): void {
   const current = state();
   if (current.packages.length === 0) current.packages = discoverPackages();
@@ -396,6 +486,7 @@ async function sample(): Promise<void> {
   const now = Date.now();
   try {
     readProcessor(now);
+    readHostUsage();
     await readGpus();
     remember(now);
   } finally {
@@ -466,5 +557,13 @@ export function powerSnapshot(): PowerSnapshot {
         ]),
       ),
     })),
+    processors: current.processors ?? [],
+    memory: current.memory
+      ? {
+          usedBytes: current.memory.usedBytes,
+          totalBytes: current.memory.totalBytes,
+          percent: roundPercent(current.memory.percent),
+        }
+      : null,
   };
 }
