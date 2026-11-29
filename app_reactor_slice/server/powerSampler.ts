@@ -5,10 +5,16 @@ import path from "node:path";
 /** How often the background sampler reads the counters. */
 export const POWER_INTERVAL_MS = 2000;
 /**
- * Flat allowance for what the two sensors leave out, before the power supply:
- * memory, the spinning disk, the board and its regulators, and the fans.
+ * Flat DC allowance for this machine, before the power supply.
+ * Two 8 GB DDR3 modules are about 4 W, the spinning 1 TB disk about 6 W,
+ * the X79-UD3 rev 1.0 and its extra controllers about 10 W, the processor
+ * regulator about 11 W, and the fans about 4 W.
  */
-export const OTHER_WATTS = 50;
+export const OTHER_WATTS = 35;
+/** The allowance stored in the daily file before this hardware check. */
+const PREVIOUS_OTHER_WATTS = 50;
+/** Increment when OTHER_WATTS changes so the daily file is rescaled once. */
+const OTHER_REVISION = 2;
 /**
  * The supply delivers about 20% less than it draws, the middle of a 15–25% loss.
  * Applied to the processor, the graphics card, and the flat allowance.
@@ -103,6 +109,10 @@ type SamplerState = {
   lastDailyFlush: number;
   /** The daily file stores sensor watts. The supply factor is applied when reading. */
   supplySplit: boolean;
+  /** Watts per hour the stored "Other" energy was integrated at. */
+  otherBase: number | null;
+  /** Bumps when that allowance changes, so stored energy is rescaled once. */
+  otherRevision: number;
 };
 
 /** Ignore a gap longer than this so a restart is not counted as continuous draw. */
@@ -133,32 +143,54 @@ function state(): SamplerState {
       lastIntegratedMs: null,
       lastDailyFlush: 0,
       supplySplit: false,
+      otherBase: null,
+      otherRevision: 0,
     };
     const loaded = loadDaily();
     globalState.__rimagPowerSampler.days = loaded.days;
     globalState.__rimagPowerSampler.supplySplit = loaded.supplySplit;
+    globalState.__rimagPowerSampler.otherBase = loaded.otherWatts;
+    globalState.__rimagPowerSampler.otherRevision = loaded.otherRevision;
   }
   const current = globalState.__rimagPowerSampler;
   if (!current.days) {
     const loaded = loadDaily();
     current.days = loaded.days;
     current.supplySplit = loaded.supplySplit;
+    current.otherBase = loaded.otherWatts;
+    current.otherRevision = loaded.otherRevision;
     current.lastIntegratedMs = null;
     current.lastDailyFlush = 0;
   }
-  splitSupplyLoss(current);
+  reconcileOther(current);
   return current;
 }
 
-/** Move the supply loss out of the flat allowance. Sensor totals stay unscaled in the file. */
-function splitSupplyLoss(current: SamplerState): void {
-  if (current.supplySplit) return;
+function scaleRest(current: SamplerState, factor: number): void {
+  if (factor === 1) return;
   for (const day of current.days) {
     const rest = day.components[OTHER_ID];
-    if (!rest) continue;
-    rest.wh *= OTHER_WATTS / OLD_OTHER_WATTS;
+    if (rest) rest.wh *= factor;
   }
-  current.supplySplit = true;
+}
+
+/** Bring stored "Other" energy onto the current flat allowance. Runs once per change. */
+function reconcileOther(current: SamplerState): void {
+  let changed = false;
+  if (!current.supplySplit) {
+    scaleRest(current, OTHER_WATTS / OLD_OTHER_WATTS);
+    current.supplySplit = true;
+    current.otherBase = OTHER_WATTS;
+    current.otherRevision = OTHER_REVISION;
+    changed = true;
+  } else if ((current.otherRevision ?? 0) < OTHER_REVISION || current.otherBase !== OTHER_WATTS) {
+    const from = current.otherBase ?? PREVIOUS_OTHER_WATTS;
+    if (from > 0 && from !== OTHER_WATTS) scaleRest(current, OTHER_WATTS / from);
+    current.otherBase = OTHER_WATTS;
+    current.otherRevision = OTHER_REVISION;
+    changed = true;
+  }
+  if (!changed) return;
   try {
     saveDaily(current.days);
     current.lastDailyFlush = Date.now();
@@ -182,11 +214,11 @@ function roundWh(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
-function loadDaily(): { days: DailyRecord[]; supplySplit: boolean } {
+function loadDaily(): { days: DailyRecord[]; supplySplit: boolean; otherWatts: number | null; otherRevision: number } {
   try {
     const parsed = JSON.parse(fs.readFileSync(DAILY_FILE, "utf8")) as unknown;
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { days?: unknown }).days)) {
-      return { days: [], supplySplit: true };
+      return { days: [], supplySplit: true, otherWatts: OTHER_WATTS, otherRevision: OTHER_REVISION };
     }
     const days: DailyRecord[] = [];
     for (const entry of (parsed as { days: unknown[] }).days) {
@@ -206,15 +238,24 @@ function loadDaily(): { days: DailyRecord[]; supplySplit: boolean } {
       days.push({ date: record.date, components });
     }
     days.sort((a, b) => a.date.localeCompare(b.date));
-    return { days, supplySplit: (parsed as { supply?: unknown }).supply === "split" };
+    const storedOther = Number((parsed as { otherWatts?: unknown }).otherWatts);
+    const storedRevision = Number((parsed as { otherRevision?: unknown }).otherRevision);
+    return {
+      days,
+      supplySplit: (parsed as { supply?: unknown }).supply === "split",
+      otherWatts: Number.isFinite(storedOther) && storedOther > 0 ? storedOther : null,
+      otherRevision: Number.isFinite(storedRevision) && storedRevision > 0 ? storedRevision : 0,
+    };
   } catch {
-    return { days: [], supplySplit: true };
+    return { days: [], supplySplit: true, otherWatts: OTHER_WATTS, otherRevision: OTHER_REVISION };
   }
 }
 
 function saveDaily(days: DailyRecord[]): void {
   const body = {
     supply: "split",
+    otherWatts: OTHER_WATTS,
+    otherRevision: OTHER_REVISION,
     days: days.map((day) => ({
       date: day.date,
       components: Object.fromEntries(
