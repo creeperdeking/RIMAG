@@ -10,13 +10,14 @@ max_lower_bound_ratio does not cap a single bin. The first window more than
 that ratio below the particle sets one scale, and every later window is
 multiplied by it, so the history stops splitting. Leave the ratio at 1.
 
-Those decades have to be spent along the whole scored mesh. A single floor
-past the budget stops the splits in the near shield, and every cell beyond
-that floor is the same window, so a history cannot split its way to the
-sheets. Spread the same decades from the peak out to the farthest scored
-cell: the bound drops at every mesh step, and the far cell still sits on the
-last decade the budget can pay for. Cells past that last step stay on the
-floor and do not count as reached.
+Those decades are a ceiling, not a slope to paint across the core. The fuel
+is a plateau: cells within one split of the peak stay there, so a neutron
+born at weight 1 does not split just to reach its own window. A step steeper
+than one split is raised until a single split enters the next cell. A flat
+floor below that plateau is tilted by the minimum split so the history can
+keep walking, and it stops at the decade ceiling. A map that already spends
+the whole ceiling on a one-cell peak is put back on the plateau; that slope
+is the split cascade that overflows the secondary bank.
 
 A quiet energy group in a cell is raised to that cell's window. A scatter
 would otherwise spend the budget inside one cell.
@@ -142,20 +143,30 @@ def _hop_distances(scored: np.ndarray, sources: np.ndarray) -> np.ndarray:
     return hops
 
 
+def _plateau_level(spatial: np.ndarray, scored: np.ndarray, factor: int) -> float:
+    """Lowest window that still belongs to the source plateau."""
+    peak = float(spatial[scored].max())
+    return peak / float(max(2, int(factor)))
+
+
 def _descent_costs(
     spatial: np.ndarray,
     scored: np.ndarray,
     factor: int,
     available: int,
 ) -> np.ndarray:
-    """Split counts to reach each cell by only stepping into a lighter window.
+    """Split counts to reach each cell.
 
-    -1 means no such path fits in ``available``. Equal windows are not a step:
-    a flat floor does not carry a history any further.
+    -1 means no such path fits in ``available``. The source plateau, every
+    cell within one split of the peak, is free to cross: fission neutrons are
+    born there and must not split just to stand on their window. A deeper
+    step costs its splits, and a step steeper than one split is not a path.
+    Equal windows below the plateau are not a step.
     """
     cost = np.full(scored.shape, -1, dtype=np.int32)
     if not np.any(scored):
         return cost
+    plateau = _plateau_level(spatial, scored, factor)
     heap: list[tuple[int, tuple[int, ...]]] = []
     for index in np.argwhere(_peak_mask(spatial, scored)):
         idx = tuple(int(v) for v in index)
@@ -170,12 +181,17 @@ def _descent_costs(
             if not scored[nidx]:
                 continue
             dst = float(spatial[nidx])
-            if dst <= 0.0 or src <= dst * (1.0 + 1e-9):
+            if dst <= 0.0:
                 continue
-            step = _split_cost(src / dst, factor)
-            if step <= 0:
+            if dst >= plateau * (1.0 - 1e-9) and dst + 1e-30 >= src * (1.0 - 1e-9):
+                nxt_cost = spent
+            elif src <= dst * (1.0 + 1e-9):
                 continue
-            nxt_cost = spent + step
+            else:
+                step = _split_cost(src / dst, factor)
+                if step <= 0 or step > factor:
+                    continue
+                nxt_cost = spent + step
             if nxt_cost > available:
                 continue
             if cost[nidx] >= 0 and nxt_cost >= int(cost[nidx]):
@@ -264,49 +280,100 @@ def _unify_groups(lo: np.ndarray, up: np.ndarray, ratio: float) -> None:
         up[index] = value * ratio
 
 
-def _spread_along_hops(
-    lo: np.ndarray,
-    up: np.ndarray,
-    *,
+def _full_budget_slope(
+    spatial: np.ndarray,
+    scored: np.ndarray,
+    factor: int,
+) -> bool:
+    """True when one peak cell carries the whole decade ceiling across the mesh.
+
+    That is the map written by spending every decade on the core. Hop 1 is
+    still close to the peak, so a per-step check does not see it, but a
+    neutron born a few cells away is already several splits below weight 1.
+    """
+    total = int(np.count_nonzero(scored))
+    if total < 8:
+        return False
+    peak = float(spatial[scored].max())
+    if peak <= 0.0:
+        return False
+    near_level = _plateau_level(spatial, scored, factor)
+    near = int(np.count_nonzero(scored & (spatial >= near_level * (1.0 - 1e-9))))
+    if near >= 8:
+        return False
+    # Three splits below the peak is already enough to fill the secondary bank
+    # when the source plateau is only a cell or two.
+    return float(spatial[scored].min()) < peak / float(factor) ** 3
+
+
+def _reshape_spatial(
+    spatial: np.ndarray,
+    scored: np.ndarray,
     factor: int,
     decades: int,
-    available: int,
+) -> np.ndarray:
+    """Keep the source plateau and make every deeper step one split.
+
+    A full-budget slope is returned to the peak. Anywhere else, a cliff is
+    raised to one split below its parent and a flat floor below the plateau
+    is tilted by two so the walk continues. Nothing goes below the decade
+    ceiling.
+    """
+    out = np.array(spatial, copy=True)
+    if not np.any(scored):
+        return out
+    peak = float(spatial[scored].max())
+    if _full_budget_slope(spatial, scored, factor):
+        out[scored] = peak
+        return out
+
+    factor_f = float(max(2, int(factor)))
+    floor = peak / factor_f ** int(decades)
+    plateau = scored & (spatial >= peak / factor_f * (1.0 - 1e-9))
+    assigned = np.array(plateau, copy=True)
+    heap: list[tuple[float, tuple[int, ...]]] = []
+    for index in np.argwhere(plateau):
+        idx = tuple(int(v) for v in index)
+        heapq.heappush(heap, (-float(out[idx]), idx))
+    while heap:
+        neg, idx = heapq.heappop(heap)
+        parent = float(out[idx])
+        if -neg < parent * (1.0 - 1e-9):
+            continue
+        for nidx in _neighbors(idx, spatial.shape):
+            if not scored[nidx] or plateau[nidx]:
+                continue
+            current = float(spatial[nidx])
+            lowest = max(parent / factor_f, floor)
+            if lowest >= parent * (1.0 - 1e-12):
+                proposed = parent
+            elif current < parent and current >= lowest * (1.0 - 1e-9):
+                proposed = current
+            elif current >= parent:
+                proposed = max(parent / 2.0, lowest)
+                if proposed >= parent:
+                    proposed = lowest
+            else:
+                proposed = lowest
+            if assigned[nidx] and proposed <= float(out[nidx]) * (1.0 + 1e-9):
+                continue
+            out[nidx] = proposed
+            assigned[nidx] = True
+            heapq.heappush(heap, (-proposed, nidx))
+    return out
+
+
+def _write_spatial(
+    lo: np.ndarray,
+    up: np.ndarray,
+    spatial: np.ndarray,
+    scored: np.ndarray,
     ratio: float,
 ) -> None:
-    """Drop the window by the same factor at every hop out from the peak.
-
-    The product of the hops is the full decade budget, so the farthest scored
-    cell the budget can still step into sits on the last decade. Farther
-    scored cells share that last window and form a floor.
-    """
-    spatial, scored = _spatial_lower(lo)
-    sources = _peak_mask(spatial, scored)
-    hops = _hop_distances(scored, sources)
-    reached = scored & (hops >= 0)
-    if not np.any(reached):
-        return
-    d_max = int(hops[reached].max())
-    # One budget event divides the weight by `factor`. The default factor is
-    # 10, so `decades` events are the 23 decades the history can pay for.
-    base = float(factor)
-    d_walk = d_max
-    while d_walk > 0:
-        rho = base ** (decades / d_walk)
-        if _split_cost(rho, factor) * d_walk <= available:
-            break
-        d_walk -= 1
-    if d_max > 0 and d_walk <= 0:
-        d_walk = 1
-    peak = float(spatial[sources].max()) if np.any(sources) else float(spatial[reached].max())
     for index in np.ndindex(scored.shape):
-        if not reached[index]:
+        if not scored[index]:
             continue
-        hop = int(hops[index])
-        if hop <= 0:
-            value = peak
-        else:
-            used = min(hop, d_walk)
-            value = peak / (base ** (decades * used / d_walk))
+        value = float(spatial[index])
         lo[index] = value
         up[index] = value * ratio
 
@@ -319,15 +386,14 @@ def clamp_weight_window_span(
     max_split: int = DEFAULT_MAX_SPLIT,
     reserve: int = DEFAULT_RESERVE_SPLITS,
 ) -> tuple[np.ndarray, np.ndarray, int]:
-    """Spend the split budget along the scored mesh instead of on one floor.
+    """Keep the source plateau and limit every deeper step to one split.
 
     A map a history can already walk is returned unchanged. A quiet energy
-    group is lifted to its cell's window. A map that flattens before the
-    farthest scored cell is redrawn so the bound drops at every hop and the
-    full decade budget lands on the farthest hop the counter can pay for.
-    Empty cells stay empty. Upper bounds keep the map's window width.
-    Applying this twice changes nothing. Returns the new arrays and how many
-    lower bounds moved.
+    group is lifted to its cell's window. A cliff is raised to one split
+    below the cell it is entered from. A slope that spends the whole decade
+    ceiling on a one-cell peak is put back on that peak. Empty cells stay
+    empty. Upper bounds keep the map's window width. Applying this twice
+    changes nothing. Returns the new arrays and how many lower bounds moved.
     """
     lo, up = _bounds(lower, upper)
     valid = _valid_windows(lo, up)
@@ -337,22 +403,24 @@ def clamp_weight_window_span(
     decades, available = _budget_counts(history_splits, factor, reserve)
     ratio = _window_ratio(lo, up, valid)
     spatial, scored = _spatial_lower(lo)
-    spatial_ok = _spatial_is_followable(spatial, scored, factor, available)
-    groups_ok = _groups_fit(lo, valid, factor)
-    if spatial_ok and groups_ok:
-        return lo, up, 0
     original = lo.copy()
-    if spatial_ok:
-        _unify_groups(lo, up, ratio)
+    if _full_budget_slope(spatial, scored, factor):
+        _write_spatial(lo, up, _reshape_spatial(spatial, scored, factor, decades), scored, ratio)
     else:
-        _spread_along_hops(
-            lo,
-            up,
-            factor=factor,
-            decades=decades,
-            available=available,
-            ratio=ratio,
-        )
+        spatial_ok = _spatial_is_followable(spatial, scored, factor, available)
+        groups_ok = _groups_fit(lo, valid, factor)
+        if spatial_ok and groups_ok:
+            return lo, up, 0
+        if spatial_ok:
+            _unify_groups(lo, up, ratio)
+        else:
+            _write_spatial(
+                lo,
+                up,
+                _reshape_spatial(spatial, scored, factor, decades),
+                scored,
+                ratio,
+            )
     changed = int(np.count_nonzero(~np.isclose(lo, original, rtol=1e-8, atol=0.0)))
     return lo, up, changed
 
