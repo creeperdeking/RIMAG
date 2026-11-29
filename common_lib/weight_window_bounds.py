@@ -3,8 +3,8 @@
 OpenMC adds the split factor (between 2 and max_split) to a counter on the
 particle and refuses another split once that counter reaches
 max_history_splits. Daughters inherit the counter, so the whole family shares
-one budget. With max_split 10 and a cap of 100 that budget is about ten
-factor-of-ten splits.
+one budget. With max_split 10 and a cap of 250 that budget is 23
+factor-of-ten splits, after holding two back for the lip.
 
 max_lower_bound_ratio does not cap a single bin. The first window more than
 that ratio below the particle sets one scale, and every later window is
@@ -37,7 +37,8 @@ import math
 import numpy as np
 
 # Matches the cap written to settings.xml for seed, refine, and use.
-DEFAULT_HISTORY_SPLITS = 100
+# 250 // max_split 10, minus the two splits reserved for the lip, is 23 decades.
+DEFAULT_HISTORY_SPLITS = 250
 DEFAULT_MAX_SPLIT = 10
 # Held back from the saved map so transport can still pay for the lip.
 DEFAULT_RESERVE_SPLITS = 2
@@ -286,7 +287,7 @@ def _spread_along_hops(
         return
     d_max = int(hops[reached].max())
     # One budget event divides the weight by `factor`. The default factor is
-    # 10, so `decades` events are the eight decades the history can pay for.
+    # 10, so `decades` events are the 23 decades the history can pay for.
     base = float(factor)
     d_walk = d_max
     while d_walk > 0:

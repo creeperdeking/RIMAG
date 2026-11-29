@@ -120,7 +120,7 @@ let launchChain: Promise<void> = Promise.resolve();
 let endedLaunchGen = -1;
 
 const AUTOREFINE_TARGET = 0.8;
-const AUTOREFINE_MAX_PASSES = 50;
+const AUTOREFINE_MAX_PASSES = 70;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

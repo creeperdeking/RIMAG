@@ -153,7 +153,7 @@ export const DEFAULT_SIMULATION_PARAMS: SimulationParams = {
   boron_concentration_ppm: 0,
   shield_boron_ppm: 0,
   ddd_tallies_only: true,
-  ww_mesh_cm: 40,
+  ww_mesh_cm: 15,
   ww_energy_groups: 10,
   thermal_power_mw: null,
 };

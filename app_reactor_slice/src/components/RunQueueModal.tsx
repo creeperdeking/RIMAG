@@ -785,7 +785,7 @@ const RunQueueModal: React.FC<Props> = ({
             className="small mb-1 fw-semibold"
             info={
               <>
-                For deep shields (~10 orders of magnitude to the InGaAs), seed once, then refine (or use{" "}
+                For deep shields (~15 orders of magnitude to the InGaAs), seed once, then refine (or use{" "}
                 <em>autorefine</em> to loop until ~80% of InGaAs mesh cells are reached) before the next queue
                 step. Then set tally mode to <em>use</em> for a tally run.
               </>
@@ -871,7 +871,7 @@ const RunQueueModal: React.FC<Props> = ({
                 {draft.weight_windows === "autorefine" && (
                   <>
                     {" "}
-                    Repeats refine until InGaAs coverage reaches 80% (or 50 passes), then the queue continues.
+                    Repeats refine until InGaAs coverage reaches 80% (or 70 passes), then the queue continues.
                     If a refine pass crashes (non-zero exit), the queue pauses so the next run does not start
                     with incomplete windows.
                   </>
@@ -887,7 +887,7 @@ const RunQueueModal: React.FC<Props> = ({
             )}
           </Form.Group>
           <Form.Group className="simulation-field">
-            <FieldLabel info="Start coarse (40 cm). Finer cells resolve the shield better but make seed/refine much slower.">
+            <FieldLabel info="15 cm cells. One cell of this shield is then about one split. A coarser mesh is faster and the neutron dies inside the cell.">
               Mesh cell (cm)
             </FieldLabel>
             <Form.Control

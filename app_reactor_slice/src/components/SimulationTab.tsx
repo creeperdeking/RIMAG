@@ -487,6 +487,11 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             params.thermal_power_mw ??
             (defaultThermalPowerMw != null && defaultThermalPowerMw > 0 ? defaultThermalPowerMw : null),
         };
+    // The mesh default is 15 cm. Saved setups and earlier queue items still say 40.
+    const meshCm =
+      !Number.isFinite(Number(seeded.ww_mesh_cm)) || Number(seeded.ww_mesh_cm) === 40
+        ? DEFAULT_SIMULATION_PARAMS.ww_mesh_cm
+        : seeded.ww_mesh_cm;
     // Same as the other fields: copy the last appended run. With no earlier run,
     // start at one disk and give it that disk's share of the geometry stack.
     const columns = lastAdded ? columnsOfItem(lastAdded) : 1;
@@ -513,7 +518,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       title: "Append run",
       itemId: null,
       columns,
-      simulation: { ...seeded, thermal_power_mw: thermal },
+      simulation: { ...seeded, thermal_power_mw: thermal, ww_mesh_cm: meshCm },
     });
   };
 

@@ -79,7 +79,7 @@ class AppSliceSimulationParams(BaseModel):
     # When true, keff tallies are only the photovoltaic SR-NIEL DDD flux tally.
     ddd_tallies_only: bool = True
     # MAGIC weight-window mesh / groups for seed and refine passes.
-    ww_mesh_cm: float = Field(default=40.0, gt=0)
+    ww_mesh_cm: float = Field(default=15.0, gt=0)
     ww_energy_groups: int = Field(default=10, ge=1, le=200)
     # Whole-stack thermal power [MW]. When set, the modeled period uses its
     # height share of this value instead of the thermodynamics-tab period heat,
