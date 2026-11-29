@@ -53,6 +53,21 @@ const WINDOWS = [
 ] as const;
 
 const COLORS = ["#c2410c", "#1d4ed8", "#0f766e", "#7c3aed"];
+const OTHER_ID = "rest";
+
+/** Other sits on the baseline, the graphics card above it, and the processor on top. */
+function graphRank(id: string): number {
+  if (id === OTHER_ID) return 0;
+  if (id.startsWith("gpu")) return 1;
+  return 2;
+}
+
+function graphOrder<T extends { id: string }>(items: T[]): T[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => graphRank(a.item.id) - graphRank(b.item.id) || a.index - b.index)
+    .map((entry) => entry.item);
+}
 const PRICE_KEY = "rimag.compute.electricityEurPerKwh";
 type UnitMode = "power" | "cost";
 
@@ -212,14 +227,15 @@ const ComputeTab: React.FC = () => {
     const span = Math.max(1, chart.t1 - chart.t0);
     const time = chart.t0 + ((x - chart.left) / (plotRight - chart.left)) * span;
     const times = samples.map((sample) => sample.t);
-    const rows = components.map((component, index) => {
+    const rows = graphOrder(components).map((component) => {
       const watts = interpolateSeries(
         times,
         samples.map((sample) => sample.watts[component.id]),
         time,
       );
+      const colorIndex = components.findIndex((item) => item.id === component.id);
       return {
-        color: COLORS[index % COLORS.length],
+        color: COLORS[(colorIndex >= 0 ? colorIndex : 0) % COLORS.length],
         label: component.label,
         value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), "€/day") : `${watts.toFixed(2)} W`,
         watts,
@@ -499,7 +515,8 @@ function buildChart(
     yMax: 1,
   };
   if (samples.length < 2) return empty;
-  const ids = components.map((component) => component.id);
+  const ordered = graphOrder(components);
+  const ids = ordered.map((component) => component.id);
   let peak = 0;
   for (const sample of samples) {
     let sum = 0;
@@ -524,11 +541,14 @@ function buildChart(
     yLabels.push({ y, text: scale.formatY(watts) });
   }
   const xLabels = [t0, t0 + span / 2, t1].map((t) => ({ x: xOf(t), text: formatClock(t) }));
-  const areas = components.map((component, index) => ({
-    id: component.id,
-    d: stackedBand(samples, ids, index, xOf, yOf, scale.toDisplay),
-    color: COLORS[index % COLORS.length],
-  }));
+  const areas = ordered.map((component, index) => {
+    const colorIndex = components.findIndex((item) => item.id === component.id);
+    return {
+      id: component.id,
+      d: stackedBand(samples, ids, index, xOf, yOf, scale.toDisplay),
+      color: COLORS[(colorIndex >= 0 ? colorIndex : index) % COLORS.length],
+    };
+  });
   return { empty: false, width, height, left, right, top, bottom, grid, yLabels, xLabels, areas, t0, t1, yMax };
 }
 
@@ -683,7 +703,7 @@ function componentSeries(components: PowerComponent[], days: DailyRecord[]): Arr
       if (!ids.includes(id)) ids.push(id);
     }
   }
-  return ids.map((id, index) => {
+  const series = ids.map((id, index) => {
     const live = components.find((component) => component.id === id);
     let label = live?.label ?? id;
     for (let i = days.length - 1; i >= 0; i -= 1) {
@@ -695,6 +715,7 @@ function componentSeries(components: PowerComponent[], days: DailyRecord[]): Arr
     }
     return { id, label, color: COLORS[index % COLORS.length] };
   });
+  return graphOrder(series);
 }
 
 export default ComputeTab;
