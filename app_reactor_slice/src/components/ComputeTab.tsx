@@ -351,8 +351,8 @@ const ComputeTab: React.FC = () => {
           <p className="small text-secondary mb-0">
             The server samples each readable part every few seconds, including while this tab is closed.
             The bands are stacked, so the top of the graph is their sum. Each band is multiplied by
-            1.20 for power-supply loss. The top band starts from a flat 35 W for the memory, disk, board,
-            and fans.
+            1.20 for power-supply loss. The top band starts from a flat 32 W for the memory, disk, board,
+            and the processor fan.
           </p>
         </div>
         <div className="btn-group btn-group-sm" role="group" aria-label="Graph window">

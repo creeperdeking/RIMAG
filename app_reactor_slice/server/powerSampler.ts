@@ -8,13 +8,13 @@ export const POWER_INTERVAL_MS = 2000;
  * Flat DC allowance for this machine, before the power supply.
  * Two 8 GB DDR3 modules are about 4 W, the spinning 1 TB disk about 6 W,
  * the X79-UD3 rev 1.0 and its extra controllers about 10 W, the processor
- * regulator about 11 W, and the fans about 4 W.
+ * regulator about 11 W, and the single Noctua processor fan about 1 W.
  */
-export const OTHER_WATTS = 35;
+export const OTHER_WATTS = 32;
 /** The allowance stored in the daily file before this hardware check. */
 const PREVIOUS_OTHER_WATTS = 50;
 /** Increment when OTHER_WATTS changes so the daily file is rescaled once. */
-const OTHER_REVISION = 2;
+const OTHER_REVISION = 3;
 /**
  * The supply delivers about 20% less than it draws, the middle of a 15–25% loss.
  * Applied to the processor, the graphics card, and the flat allowance.
