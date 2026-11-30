@@ -137,6 +137,10 @@ h1, h2, .fw-semibold {
   display: inline-block;
 }
 
+.powerplant-swatch-heat {
+  background: #d97706;
+}
+
 .powerplant-swatch-kept {
   background: #0f766e;
 }
@@ -201,14 +205,13 @@ h1, h2, .fw-semibold {
   overflow: hidden;
 }
 
-.powerplant-bar-fuel,
+.powerplant-bar-heat,
 .powerplant-bar-kept,
 .powerplant-bar-loss {
   height: 100%;
 }
 
-.powerplant-bar-fuel {
-  width: 100%;
+.powerplant-bar-heat {
   background: #d97706;
 }
 
