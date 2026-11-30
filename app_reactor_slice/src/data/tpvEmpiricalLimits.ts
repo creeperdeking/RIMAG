@@ -36,12 +36,16 @@ export const AIRBRIDGE_CELL_TEMPERATURE_C = table.cell_temperature_K - 273.15;
 
 /**
  * Relative efficiency change of an InGaAs air-bridge cell, per kelvin.
- * Roy-Layinde et al., Sol. Energy Mater. Sol. Cells 236, 111523 (2022), Table 1:
- * β = −0.177 %/K at an emitter temperature of 1160 °C, normalized to a 20 °C cell.
- * The fit covers cell temperatures from 20 °C to 75 °C. The paper notes that the
- * coefficient itself depends on the emitter temperature.
+ * Roy-Layinde et al., Sol. Energy Mater. Sol. Cells 236, 111523 (2022), Table 1,
+ * at an emitter temperature of 1160 °C, normalized to a 20 °C cell:
+ *   SE·IQE +0.012 %/K, voltage factor −0.326 %/K, fill factor −0.177 %/K,
+ *   efficiency −0.462 %/K.
+ * The fit covers cell temperatures from 20 °C to 75 °C. The same paper notes that
+ * the coefficient depends on the emitter temperature. The efficiency coefficient
+ * matches the −0.467 %/K power coefficient of a 0.75 eV InGaAs cell under a 1500 K
+ * blackbody (Wilt et al., AIP Conf. Proc. 321, 210, 1995; NASA N95-20537).
  */
-export const INGAAS_CELL_EFFICIENCY_COEFF_PER_K = -0.00177;
+export const INGAAS_CELL_EFFICIENCY_COEFF_PER_K = -0.00462;
 export const INGAAS_CELL_EFFICIENCY_REFERENCE_C = 20;
 export const INGAAS_CELL_TEMP_MIN_C = 20;
 export const INGAAS_CELL_TEMP_MAX_C = 75;

@@ -125,10 +125,12 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
         </div>
         <p className="small text-secondary mb-0">
           The model is Roy-Layinde et al., Joule 8, 2135 (2024), solved at {modelTempC} °C. Moving the
-          cell temperature uses the measured relative coefficient of −0.177 %/K for the InGaAs air-bridge
-          cell, normalized to 20 °C, from Roy-Layinde et al., Solar Energy Materials and Solar Cells 236,
-          111523 (2022). That fit is for cells from 20 °C to 75 °C with the emitter at 1160 °C, and the
-          paper notes that the coefficient depends on the emitter temperature.
+          cell temperature uses their measured relative efficiency coefficient of −0.462 %/K, normalized
+          to 20 °C (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). In that table
+          −0.177 %/K is the fill factor, not the efficiency. The fit is for cells from 20 °C to 75 °C with
+          the emitter at 1160 °C, and the coefficient depends on the emitter temperature. It matches the
+          −0.467 %/K power coefficient of a 0.75 eV InGaAs cell under a 1500 K blackbody (Wilt et al.,
+          AIP Conf. Proc. 321, 210, 1995).
         </p>
       </div>
       <div className="border rounded p-3 bg-white mb-3">
