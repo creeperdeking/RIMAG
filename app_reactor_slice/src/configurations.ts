@@ -16,7 +16,7 @@ export type { WeightWindowsRun } from "./constants";
 
 export const NUMERIC_FIELDS = {
   a: [1.0, 4.0, 0.1, 2.0],
-  abs: [0.01, 0.5, 0.01, 0.01],
+  abs: [0, 0.5, 0.01, 0.01],
   refl: [0.1, 1.0, 0.1, 0.5],
   b_pct: [1.0, 100.0, 1.0, 100.0],
   w: [0.3, 3.0, 0.1, 1.0],

@@ -190,7 +190,8 @@ def _zone_phi_spans(layout: ZoneLayout) -> Dict[str, List[Tuple[float, float]]]:
     if layout.gap_angle > 1e-12:
         spans["shield_moderator"].append(take_right(layout.gap_angle))
         spans["shield_moderator"].append(take_left(layout.gap_angle))
-    if layout.absorber_angle > 1e-12:
+    # Zero thickness removes the wedge. The TPV sector then meets the shield moderator.
+    if layout.absorber > 1e-12 and layout.absorber_angle > 1e-12:
         spans["shield_absorber"].append(take_right(layout.absorber_angle))
         spans["shield_absorber"].append(take_left(layout.absorber_angle))
 
@@ -431,7 +432,8 @@ def _build_hole_cells(
     absorber_cm = layout.absorber * 100.0
 
     used = inside
-    if absorber_cm > 1e-9 and layout.absorber_angle + layout.opposite_angle > 1e-12:
+    # Zero thickness removes the curved absorber that lines the inner hole.
+    if layout.absorber > 1e-12 and absorber_cm > 1e-9 and layout.absorber_angle + layout.opposite_angle > 1e-12:
         abs_phi0 = tpv_phi0 - layout.absorber_angle
         abs_phi1 = tpv_phi1 + layout.absorber_angle
         abs_ring = _annulus(max(0.0, r_in_cm - absorber_cm), r_in_cm) & _angular_sector(
