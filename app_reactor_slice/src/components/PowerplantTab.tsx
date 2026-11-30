@@ -88,12 +88,122 @@ const Bar: React.FC<{ remaining: number; loss: number; carries: Stage["carries"]
   </div>
 );
 
+/** Specific heat of liquid water [kJ/kg·K]. One litre per second is one kilogram per second. */
+const WATER_KJ_PER_KG_K = 4.186;
+
+type CoolingInputs = {
+  wetBulbC: number;
+  towerApproachC: number;
+  hxApproachC: number;
+  flowLps: number;
+  insulationCPerMw: number;
+};
+
+type CoolingResult = {
+  towerOutC: number;
+  supplyC: number;
+  returnC: number;
+  waterAvgC: number;
+  insulationRiseC: number;
+  cellTempC: number;
+  /** Cell temperature passed to the measured efficiency coefficient, limited to 20–75 °C. */
+  efficiencyTempC: number;
+  wasteKw: number;
+  efficiencyPct: number;
+};
+
+/**
+ * Tower water leaves at wet bulb plus the tower approach. The plate exchanger
+ * delivers cell-loop water warmer than that by its own approach. The cell-loop
+ * flow turns the waste heat into a rise, and the average of supply and return
+ * is the water in front of the cell. Insulation adds Q times its rise per MW.
+ * Waste heat depends on cell efficiency, so the two are solved together.
+ */
+function solveCooling(
+  thermalKw: number | null,
+  modelEfficiencyPct: number,
+  inputs: CoolingInputs,
+): CoolingResult {
+  const towerOutC = inputs.wetBulbC + inputs.towerApproachC;
+  const supplyC = towerOutC + inputs.hxApproachC;
+  let efficiencyPct = modelEfficiencyPct;
+  let wasteKw = 0;
+  let returnC = supplyC;
+  let waterAvgC = supplyC;
+  let insulationRiseC = 0;
+  let cellTempC = supplyC;
+  let efficiencyTempC = supplyC;
+  for (let pass = 0; pass < 16; pass += 1) {
+    const heatToCellsKw = thermalKw == null ? 0 : thermalKw * (1 - THERMAL_LOSS);
+    wasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
+    const riseC = inputs.flowLps > 0 ? wasteKw / (inputs.flowLps * WATER_KJ_PER_KG_K) : 0;
+    returnC = supplyC + riseC;
+    waterAvgC = supplyC + riseC / 2;
+    insulationRiseC = (wasteKw / 1000) * inputs.insulationCPerMw;
+    cellTempC = waterAvgC + insulationRiseC;
+    efficiencyTempC = Math.min(INGAAS_CELL_TEMP_MAX_C, Math.max(INGAAS_CELL_TEMP_MIN_C, cellTempC));
+    efficiencyPct = ingaasEfficiencyAtCellTemp(modelEfficiencyPct, efficiencyTempC);
+  }
+  return {
+    towerOutC,
+    supplyC,
+    returnC,
+    waterAvgC,
+    insulationRiseC,
+    cellTempC,
+    efficiencyTempC,
+    wasteKw,
+    efficiencyPct,
+  };
+}
+
+const degrees = (value: number): string => `${value.toFixed(1)} °C`;
+
+const Knob: React.FC<{
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  unit: string;
+  digits?: number;
+  onChange: (value: number) => void;
+}> = ({ id, label, min, max, step, value, unit, digits = 1, onChange }) => (
+  <div className="powerplant-knob">
+    <div className="d-flex justify-content-between gap-2">
+      <label className="mb-0" htmlFor={id}>{label}</label>
+      <span className="fw-semibold">{value.toFixed(digits)} {unit}</span>
+    </div>
+    <Form.Range
+      id={id}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(event) => onChange(Number(event.target.value))}
+    />
+  </div>
+);
+
 export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct }) => {
-  const [cellTempC, setCellTempC] = useState(25);
-  const efficiencyPct = ingaasEfficiencyAtCellTemp(cellEfficiencyPct, cellTempC);
+  const [wetBulbC, setWetBulbC] = useState(12);
+  const [towerApproachC, setTowerApproachC] = useState(4);
+  const [hxApproachC, setHxApproachC] = useState(2);
+  const [flowLps, setFlowLps] = useState(110);
+  const [insulationCPerMw, setInsulationCPerMw] = useState(0.5);
+  const cooling = solveCooling(thermalKw, cellEfficiencyPct, {
+    wetBulbC,
+    towerApproachC,
+    hxApproachC,
+    flowLps,
+    insulationCPerMw,
+  });
+  const cellTempC = cooling.cellTempC;
+  const efficiencyPct = cooling.efficiencyPct;
   const steps = stepsFrom(efficiencyPct).map((step) =>
     step.title.startsWith("TPV cells")
-      ? { ...step, title: `TPV cells · ${cellTempC} °C · 1500 V` }
+      ? { ...step, title: `TPV cells · ${cellTempC.toFixed(1)} °C · 1500 V` }
       : step,
   );
   const grid = steps[steps.length - 1];
@@ -102,35 +212,119 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
   return (
     <div className="powerplant">
       <div className="border rounded p-3 bg-white mb-3">
-        <div className="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
-          <label className="fw-semibold mb-0" htmlFor="powerplant-cell-temp">
-            InGaAs cell temperature
-          </label>
-          <span className="fw-semibold">{cellTempC} °C</span>
-        </div>
-        <Form.Range
-          id="powerplant-cell-temp"
-          min={INGAAS_CELL_TEMP_MIN_C}
-          max={INGAAS_CELL_TEMP_MAX_C}
-          step={1}
-          value={cellTempC}
-          onChange={(event) => setCellTempC(Number(event.target.value))}
-        />
-        <div className="small mb-2">
+        <h2 className="h6 mb-1">Cell cooling</h2>
+        <p className="small text-secondary mb-3">
+          The cooling tower sets the cold water. The plate exchanger lifts the cell-loop supply above
+          that water, and the cell-loop flow spreads the waste heat between supply and return. Their
+          average is the water in front of the cell. The insulation then adds its own rise, and that is
+          the cell temperature. The waste heat is the heat that reaches the cells and is not converted
+          to electricity, so it is solved together with the cell efficiency.
+        </p>
+        <ol className="powerplant-chain">
+          <li className="powerplant-step">
+            <div className="powerplant-step-head">
+              <strong>Cooling tower</strong>
+              <span className="ms-auto">Cold water <strong>{degrees(cooling.towerOutC)}</strong></span>
+            </div>
+            <Knob
+              id="powerplant-wet-bulb"
+              label="Wet bulb"
+              min={0}
+              max={35}
+              step={0.5}
+              value={wetBulbC}
+              unit="°C"
+              onChange={setWetBulbC}
+            />
+            <Knob
+              id="powerplant-tower-approach"
+              label="Approach above the wet bulb"
+              min={1}
+              max={12}
+              step={0.5}
+              value={towerApproachC}
+              unit="°C"
+              onChange={setTowerApproachC}
+            />
+          </li>
+          <li className="powerplant-step">
+            <div className="powerplant-step-head">
+              <strong>Water–water plate heat exchanger</strong>
+              <span className="ms-auto">Supply <strong>{degrees(cooling.supplyC)}</strong></span>
+            </div>
+            <Knob
+              id="powerplant-hx-approach"
+              label="Approach above the tower water"
+              min={0.5}
+              max={10}
+              step={0.5}
+              value={hxApproachC}
+              unit="°C"
+              onChange={setHxApproachC}
+            />
+            <Knob
+              id="powerplant-cell-flow"
+              label="Cell-loop flow"
+              min={20}
+              max={800}
+              step={10}
+              value={flowLps}
+              unit="L/s"
+              digits={0}
+              onChange={setFlowLps}
+            />
+            <div className="powerplant-figures">
+              <span>Return <strong>{degrees(cooling.returnC)}</strong></span>
+              <span className="text-secondary">Waste heat {powerOf(cooling.wasteKw, 1)}</span>
+            </div>
+          </li>
+          <li className="powerplant-step">
+            <div className="powerplant-step-head">
+              <strong>Water in front of the cell</strong>
+              <span className="ms-auto">Average <strong>{degrees(cooling.waterAvgC)}</strong></span>
+            </div>
+            <div className="small text-secondary mb-0">
+              Average of the supply, {degrees(cooling.supplyC)}, and the return, {degrees(cooling.returnC)}.
+            </div>
+          </li>
+          <li className="powerplant-step">
+            <div className="powerplant-step-head">
+              <strong>Cell insulation</strong>
+              <span className="ms-auto">Cell <strong>{degrees(cellTempC)}</strong></span>
+            </div>
+            <Knob
+              id="powerplant-insulation"
+              label="Rise per MW of waste heat"
+              min={0}
+              max={15}
+              step={0.1}
+              value={insulationCPerMw}
+              unit="°C/MW"
+              onChange={setInsulationCPerMw}
+            />
+            <div className="small text-secondary">
+              Rise across the insulation <strong>{degrees(cooling.insulationRiseC)}</strong>
+              <span> above the water average.</span>
+            </div>
+          </li>
+        </ol>
+        <div className="small mt-3 mb-2">
           Cell efficiency <strong>{percent(efficiencyPct / 100)}</strong>
           <span className="text-secondary">
+            {" "}
+            at {degrees(cellTempC)}
+            {cooling.efficiencyTempC !== cellTempC
+              ? `, with the coefficient applied at ${degrees(cooling.efficiencyTempC)}`
+              : ""}
             {" "}
             · the air-bridge model gives {percent(cellEfficiencyPct / 100)} at {modelTempC} °C
           </span>
         </div>
         <p className="small text-secondary mb-0">
-          The model is Roy-Layinde et al., Joule 8, 2135 (2024), solved at {modelTempC} °C. Moving the
-          cell temperature uses their measured relative efficiency coefficient of −0.462 %/K, normalized
-          to 20 °C (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). In that table
-          −0.177 %/K is the fill factor, not the efficiency. The fit is for cells from 20 °C to 75 °C with
-          the emitter at 1160 °C, and the coefficient depends on the emitter temperature. It matches the
-          −0.467 %/K power coefficient of a 0.75 eV InGaAs cell under a 1500 K blackbody (Wilt et al.,
-          AIP Conf. Proc. 321, 210, 1995).
+          The model is Roy-Layinde et al., Joule 8, 2135 (2024), solved at {modelTempC} °C. The cell
+          temperature uses their measured relative efficiency coefficient of −0.462 %/K, normalized to
+          20 °C (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). That fit covers
+          20 °C to 75 °C with the emitter at 1160 °C.
         </p>
       </div>
       <div className="border rounded p-3 bg-white mb-3">
@@ -139,7 +333,7 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
             <h2 className="h6 mb-1">Fuel to the 150 kV grid</h2>
             <p className="small text-secondary mb-0">
               The original energy is the fuel heat. A thermal loss of 1.5% leaves before the cells, and the
-              cell step converts the heat that remains at the efficiency for the cell temperature set above.
+              cell step converts the heat that remains at the efficiency for the cell temperature from the cooling chain.
               The inverter and both transformers use typical rated efficiencies for a 1500 V plant: 98.8%,
               99.2%, and 99.6%.
             </p>

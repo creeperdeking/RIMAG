@@ -232,6 +232,14 @@ h1, h2, .fw-semibold {
   font-size: 0.875rem;
 }
 
+.powerplant-knob + .powerplant-knob {
+  margin-top: 0.35rem;
+}
+
+.powerplant-knob label {
+  font-size: 0.875rem;
+}
+
 .form-range {
   height: 1rem;
 }
