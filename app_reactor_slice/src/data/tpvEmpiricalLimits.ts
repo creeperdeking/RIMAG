@@ -30,6 +30,34 @@ type AirbridgeCell = {
 const TEMPS_C = table.temps_C;
 const CELLS = table.cells as AirbridgeCell[];
 const THERMAL_VOLTAGE_V = 8.617330350e-5 * table.cell_temperature_K;
+
+/** Cell temperature of the Roy-Layinde Joule 2024 air-bridge solution [°C]. */
+export const AIRBRIDGE_CELL_TEMPERATURE_C = table.cell_temperature_K - 273.15;
+
+/**
+ * Relative efficiency change of an InGaAs air-bridge cell, per kelvin.
+ * Roy-Layinde et al., Sol. Energy Mater. Sol. Cells 236, 111523 (2022), Table 1:
+ * β = −0.177 %/K at an emitter temperature of 1160 °C, normalized to a 20 °C cell.
+ * The fit covers cell temperatures from 20 °C to 75 °C. The paper notes that the
+ * coefficient itself depends on the emitter temperature.
+ */
+export const INGAAS_CELL_EFFICIENCY_COEFF_PER_K = -0.00177;
+export const INGAAS_CELL_EFFICIENCY_REFERENCE_C = 20;
+export const INGAAS_CELL_TEMP_MIN_C = 20;
+export const INGAAS_CELL_TEMP_MAX_C = 75;
+
+/**
+ * Air-bridge efficiency moved from the model cell temperature to `cellTempC`.
+ * η(T) / η(20 °C) = 1 + β (T − 20 °C), with β from the 2022 air-bridge measurement.
+ */
+export function ingaasEfficiencyAtCellTemp(modelEfficiencyPct: number, cellTempC: number): number {
+  const beta = INGAAS_CELL_EFFICIENCY_COEFF_PER_K;
+  const reference = INGAAS_CELL_EFFICIENCY_REFERENCE_C;
+  const modelFactor = 1 + beta * (AIRBRIDGE_CELL_TEMPERATURE_C - reference);
+  const askedFactor = 1 + beta * (cellTempC - reference);
+  if (!(modelFactor > 0)) return 0;
+  return Math.max(0, modelEfficiencyPct * (askedFactor / modelFactor));
+}
 const IQE = table.iqe;
 
 /** Closed-gap weight. A black shell returns the FTIR absorptance. */

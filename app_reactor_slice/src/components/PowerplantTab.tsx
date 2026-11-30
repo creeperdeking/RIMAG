@@ -1,6 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
+import { Form } from "react-bootstrap";
 
 import { formatPower } from "../configurations";
+import {
+  AIRBRIDGE_CELL_TEMPERATURE_C,
+  INGAAS_CELL_TEMP_MAX_C,
+  INGAAS_CELL_TEMP_MIN_C,
+  ingaasEfficiencyAtCellTemp,
+} from "../data/tpvEmpiricalLimits";
 
 /**
  * Rated efficiencies of the electrical plant after the cells.
@@ -34,7 +41,7 @@ type Step = Stage & {
 type Props = {
   /** Stack heat absorbed by the cells, in kW. Null when the layer pitch is undefined. */
   thermalKw: number | null;
-  /** Cell efficiency: electricity divided by heat absorbed by the cells, in percent. */
+  /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
 };
 
@@ -82,18 +89,55 @@ const Bar: React.FC<{ remaining: number; loss: number; carries: Stage["carries"]
 );
 
 export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct }) => {
-  const steps = stepsFrom(cellEfficiencyPct);
+  const [cellTempC, setCellTempC] = useState(25);
+  const efficiencyPct = ingaasEfficiencyAtCellTemp(cellEfficiencyPct, cellTempC);
+  const steps = stepsFrom(efficiencyPct).map((step) =>
+    step.title.startsWith("TPV cells")
+      ? { ...step, title: `TPV cells · ${cellTempC} °C · 1500 V` }
+      : step,
+  );
   const grid = steps[steps.length - 1];
+  const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
 
   return (
     <div className="powerplant">
+      <div className="border rounded p-3 bg-white mb-3">
+        <div className="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+          <label className="fw-semibold mb-0" htmlFor="powerplant-cell-temp">
+            InGaAs cell temperature
+          </label>
+          <span className="fw-semibold">{cellTempC} °C</span>
+        </div>
+        <Form.Range
+          id="powerplant-cell-temp"
+          min={INGAAS_CELL_TEMP_MIN_C}
+          max={INGAAS_CELL_TEMP_MAX_C}
+          step={1}
+          value={cellTempC}
+          onChange={(event) => setCellTempC(Number(event.target.value))}
+        />
+        <div className="small mb-2">
+          Cell efficiency <strong>{percent(efficiencyPct / 100)}</strong>
+          <span className="text-secondary">
+            {" "}
+            · the air-bridge model gives {percent(cellEfficiencyPct / 100)} at {modelTempC} °C
+          </span>
+        </div>
+        <p className="small text-secondary mb-0">
+          The model is Roy-Layinde et al., Joule 8, 2135 (2024), solved at {modelTempC} °C. Moving the
+          cell temperature uses the measured relative coefficient of −0.177 %/K for the InGaAs air-bridge
+          cell, normalized to 20 °C, from Roy-Layinde et al., Solar Energy Materials and Solar Cells 236,
+          111523 (2022). That fit is for cells from 20 °C to 75 °C with the emitter at 1160 °C, and the
+          paper notes that the coefficient depends on the emitter temperature.
+        </p>
+      </div>
       <div className="border rounded p-3 bg-white mb-3">
         <div className="d-flex flex-wrap justify-content-between gap-3">
           <div>
             <h2 className="h6 mb-1">Fuel to the 150 kV grid</h2>
             <p className="small text-secondary mb-0">
               The original energy is the fuel heat. A thermal loss of 1.5% leaves before the cells, and the
-              cell step converts the heat that remains, using the efficiency from the thermophotovoltaics tab.
+              cell step converts the heat that remains at the efficiency for the cell temperature set above.
               The inverter and both transformers use typical rated efficiencies for a 1500 V plant: 98.8%,
               99.2%, and 99.6%.
             </p>
