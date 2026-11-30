@@ -43,6 +43,7 @@ export const TAB_KEYS = [
   "designer",
   "thermophotovoltaics",
   "thermodynamic",
+  "powerplant",
   "simulation",
   "visualisation",
   "compute",

@@ -6,6 +6,7 @@ import ComputeTab from "./components/ComputeTab";
 import LayerChart from "./components/LayerChart";
 import LayerEditor from "./components/LayerEditor";
 import SimulationTab from "./components/SimulationTab";
+import { PowerplantTab } from "./components/PowerplantTab";
 import ThermodynamicTab, { ThermophotovoltaicsTab } from "./components/ThermodynamicTab";
 import VisualisationTab from "./components/VisualisationTab";
 import ZoneChart, { columnPoses } from "./components/ZoneChart";
@@ -54,6 +55,7 @@ const TAB_LABELS: Record<TabKey, string> = {
   designer: "Layer designer",
   thermophotovoltaics: "Thermophotovoltaics",
   thermodynamic: "Thermodynamics",
+  powerplant: "Powerplant",
   simulation: "Neutronics",
   visualisation: "Visualisation",
   compute: "Compute",
@@ -984,6 +986,9 @@ const Explorer: React.FC = () => {
     designer: designerTab,
     thermophotovoltaics: thermophotovoltaicsTab,
     thermodynamic: thermodynamicTab,
+    powerplant: (
+      <PowerplantTab thermalKw={thermalPower} cellEfficiencyPct={operatingPoint.efficiencyPct} />
+    ),
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
     compute: <ComputeTab />,
