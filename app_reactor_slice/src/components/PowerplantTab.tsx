@@ -90,21 +90,25 @@ const Bar: React.FC<{ remaining: number; loss: number; carries: Stage["carries"]
 
 /** Specific heat of liquid water [kJ/kg·K]. One litre per second is one kilogram per second. */
 const WATER_KJ_PER_KG_K = 4.186;
+/** Both sides of the plate exchanger are sized for this water rise. */
+const HX_RISE_K = 5;
 
 type CoolingInputs = {
   wetBulbC: number;
   towerApproachC: number;
   hxApproachC: number;
-  flowLps: number;
-  insulationCPerMw: number;
+  /** TPV-side thermal resistance between the water and the cell [°C/MW of waste heat]. */
+  tpvResistanceCPerMw: number;
 };
 
 type CoolingResult = {
   towerOutC: number;
+  towerReturnC: number;
   supplyC: number;
   returnC: number;
   waterAvgC: number;
-  insulationRiseC: number;
+  flowLps: number;
+  tpvRiseC: number;
   cellTempC: number;
   /** Cell temperature passed to the measured efficiency coefficient, limited to 20–75 °C. */
   efficiencyTempC: number;
@@ -113,11 +117,13 @@ type CoolingResult = {
 };
 
 /**
- * Tower water leaves at wet bulb plus the tower approach. The plate exchanger
- * delivers cell-loop water warmer than that by its own approach. The cell-loop
- * flow turns the waste heat into a rise, and the average of supply and return
- * is the water in front of the cell. Insulation adds Q times its rise per MW.
- * Waste heat depends on cell efficiency, so the two are solved together.
+ * The plate exchanger is balanced: each side carries the same flow, sized so
+ * the waste heat raises that water by 5 K. Tower water leaves the tower at the
+ * wet bulb plus the tower approach and returns 5 K warmer. Cell-loop supply is
+ * the tower water plus the exchanger approach, and the water in front of the
+ * cell is the average of that supply and the 5 K warmer return. The TPV-side
+ * resistance adds a small rise from that average to the cell. Waste heat
+ * depends on cell efficiency, so the two are solved together.
  */
 function solveCooling(
   thermalKw: number | null,
@@ -128,28 +134,31 @@ function solveCooling(
   const supplyC = towerOutC + inputs.hxApproachC;
   let efficiencyPct = modelEfficiencyPct;
   let wasteKw = 0;
+  let flowLps = 0;
   let returnC = supplyC;
   let waterAvgC = supplyC;
-  let insulationRiseC = 0;
+  let tpvRiseC = 0;
   let cellTempC = supplyC;
   let efficiencyTempC = supplyC;
   for (let pass = 0; pass < 16; pass += 1) {
     const heatToCellsKw = thermalKw == null ? 0 : thermalKw * (1 - THERMAL_LOSS);
     wasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
-    const riseC = inputs.flowLps > 0 ? wasteKw / (inputs.flowLps * WATER_KJ_PER_KG_K) : 0;
-    returnC = supplyC + riseC;
-    waterAvgC = supplyC + riseC / 2;
-    insulationRiseC = (wasteKw / 1000) * inputs.insulationCPerMw;
-    cellTempC = waterAvgC + insulationRiseC;
+    flowLps = wasteKw > 0 ? wasteKw / (WATER_KJ_PER_KG_K * HX_RISE_K) : 0;
+    returnC = supplyC + (wasteKw > 0 ? HX_RISE_K : 0);
+    waterAvgC = supplyC + (wasteKw > 0 ? HX_RISE_K / 2 : 0);
+    tpvRiseC = (wasteKw / 1000) * inputs.tpvResistanceCPerMw;
+    cellTempC = waterAvgC + tpvRiseC;
     efficiencyTempC = Math.min(INGAAS_CELL_TEMP_MAX_C, Math.max(INGAAS_CELL_TEMP_MIN_C, cellTempC));
     efficiencyPct = ingaasEfficiencyAtCellTemp(modelEfficiencyPct, efficiencyTempC);
   }
   return {
     towerOutC,
+    towerReturnC: towerOutC + (wasteKw > 0 ? HX_RISE_K : 0),
     supplyC,
     returnC,
     waterAvgC,
-    insulationRiseC,
+    flowLps,
+    tpvRiseC,
     cellTempC,
     efficiencyTempC,
     wasteKw,
@@ -187,17 +196,15 @@ const Knob: React.FC<{
 );
 
 export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct }) => {
-  const [wetBulbC, setWetBulbC] = useState(12);
+  const [wetBulbC, setWetBulbC] = useState(16);
   const [towerApproachC, setTowerApproachC] = useState(4);
-  const [hxApproachC, setHxApproachC] = useState(2);
-  const [flowLps, setFlowLps] = useState(110);
-  const [insulationCPerMw, setInsulationCPerMw] = useState(0.5);
+  const [hxApproachC, setHxApproachC] = useState(1.5);
+  const [tpvResistanceCPerMw, setTpvResistanceCPerMw] = useState(0.22);
   const cooling = solveCooling(thermalKw, cellEfficiencyPct, {
     wetBulbC,
     towerApproachC,
     hxApproachC,
-    flowLps,
-    insulationCPerMw,
+    tpvResistanceCPerMw,
   });
   const cellTempC = cooling.cellTempC;
   const efficiencyPct = cooling.efficiencyPct;
@@ -214,17 +221,20 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
       <div className="border rounded p-3 bg-white mb-3">
         <h2 className="h6 mb-1">Cell cooling</h2>
         <p className="small text-secondary mb-3">
-          The cooling tower sets the cold water. The plate exchanger lifts the cell-loop supply above
-          that water, and the cell-loop flow spreads the waste heat between supply and return. Their
-          average is the water in front of the cell. The insulation then adds its own rise, and that is
-          the cell temperature. The waste heat is the heat that reaches the cells and is not converted
-          to electricity, so it is solved together with the cell efficiency.
+          Both sides of the plate exchanger carry the same water flow, sized so the waste heat raises
+          that water by only 5 K. The water in front of the cell is the average of the cell-loop supply
+          and return. A low thermal resistance on the TPV side then lifts the cell to 25 °C. The waste
+          heat is whatever reaches the cells and is not converted to electricity, so the flow and the
+          cell temperature are solved together with the cell efficiency.
         </p>
         <ol className="powerplant-chain">
           <li className="powerplant-step">
             <div className="powerplant-step-head">
               <strong>Cooling tower</strong>
               <span className="ms-auto">Cold water <strong>{degrees(cooling.towerOutC)}</strong></span>
+            </div>
+            <div className="small text-secondary mb-2">
+              The same flow returns to the tower at {degrees(cooling.towerReturnC)}, a 5 K rise.
             </div>
             <Knob
               id="powerplant-wet-bulb"
@@ -262,17 +272,10 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
               unit="°C"
               onChange={setHxApproachC}
             />
-            <Knob
-              id="powerplant-cell-flow"
-              label="Cell-loop flow"
-              min={20}
-              max={800}
-              step={10}
-              value={flowLps}
-              unit="L/s"
-              digits={0}
-              onChange={setFlowLps}
-            />
+            <div className="powerplant-figures">
+              <span>Rise <strong>5.0 K</strong></span>
+              <span>Flow each side <strong>{cooling.flowLps.toFixed(0)} L/s</strong></span>
+            </div>
             <div className="powerplant-figures">
               <span>Return <strong>{degrees(cooling.returnC)}</strong></span>
               <span className="text-secondary">Waste heat {powerOf(cooling.wasteKw, 1)}</span>
@@ -289,22 +292,22 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
           </li>
           <li className="powerplant-step">
             <div className="powerplant-step-head">
-              <strong>Cell insulation</strong>
+              <strong>TPV side</strong>
               <span className="ms-auto">Cell <strong>{degrees(cellTempC)}</strong></span>
             </div>
             <Knob
-              id="powerplant-insulation"
-              label="Rise per MW of waste heat"
+              id="powerplant-tpv-resistance"
+              label="Thermal resistance"
               min={0}
-              max={15}
-              step={0.1}
-              value={insulationCPerMw}
+              max={2}
+              step={0.01}
+              value={tpvResistanceCPerMw}
               unit="°C/MW"
-              onChange={setInsulationCPerMw}
+              digits={2}
+              onChange={setTpvResistanceCPerMw}
             />
             <div className="small text-secondary">
-              Rise across the insulation <strong>{degrees(cooling.insulationRiseC)}</strong>
-              <span> above the water average.</span>
+              Rise from the water to the cell <strong>{degrees(cooling.tpvRiseC)}</strong>.
             </div>
           </li>
         </ol>
