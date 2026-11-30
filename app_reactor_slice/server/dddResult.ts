@@ -4,6 +4,13 @@ export type DisplacementDamage = {
   dddYears: number | null;
 };
 
+export type IngaasScoreScale = {
+  ingaasScoreScale: number;
+  ingaasReached: number | null;
+  ingaasVoxels: number | null;
+  ingaasReachFraction: number | null;
+};
+
 export type IngaasPmax = {
   pmaxRemaining: number;
   pmaxCi95Pct: number | null;
@@ -23,10 +30,54 @@ const PMAX_SENSITIVITY = new RegExp(
   String.raw`InGaAs Pmax sensitivity:\s*fast-fluence\s+(${NUMBER}),\s*truncated spectrum\s+(${NUMBER})`,
   "i",
 );
+const SCORE_SCALE_LINE = new RegExp(
+  String.raw`InGaAs score scale:\s*(${NUMBER})(?:\s+\((\d+)\/(\d+)\s+mesh cells\))?`,
+  "i",
+);
 const LINE = new RegExp(
   String.raw`Displacement damage:\s*(${NUMBER})\s*MeV/g\s+over\s+(${NUMBER})\s+years\s+\((?:±|\+/-)\s*(${NUMBER}|nan)%\s*,\s*95%\s*CI\)`,
   "i",
 );
+
+/** The tally printer's mesh-coverage correction. Scale is voxels/reached, above 1. */
+export function parseIngaasScoreScaleLine(line: string): IngaasScoreScale | null {
+  const match = line.match(SCORE_SCALE_LINE);
+  if (!match) return null;
+  const ingaasScoreScale = Number(match[1]);
+  if (!Number.isFinite(ingaasScoreScale) || ingaasScoreScale <= 1) return null;
+  const ingaasReached = match[2] != null ? Number(match[2]) : null;
+  const ingaasVoxels = match[3] != null ? Number(match[3]) : null;
+  const counts =
+    ingaasReached != null &&
+    ingaasVoxels != null &&
+    Number.isFinite(ingaasReached) &&
+    Number.isFinite(ingaasVoxels) &&
+    ingaasVoxels > 0;
+  return {
+    ingaasScoreScale,
+    ingaasReached: counts ? ingaasReached : null,
+    ingaasVoxels: counts ? ingaasVoxels : null,
+    ingaasReachFraction: counts ? ingaasReached / ingaasVoxels : null,
+  };
+}
+
+/**
+ * `ingaas_score_scale` written next to a DDD or gamma resultsim.
+ * Absent on older files, which were not raised.
+ */
+export function scoreScaleFromResultsim(record: Record<string, unknown>): IngaasScoreScale | null {
+  const ingaasScoreScale = Number(record.ingaas_score_scale);
+  if (!Number.isFinite(ingaasScoreScale) || ingaasScoreScale <= 1) return null;
+  const ingaasReached = finiteOrNull(record.ingaas_reached);
+  const ingaasVoxels = finiteOrNull(record.ingaas_voxels);
+  const counts = ingaasReached != null && ingaasVoxels != null && ingaasVoxels > 0;
+  return {
+    ingaasScoreScale,
+    ingaasReached: counts ? ingaasReached : null,
+    ingaasVoxels: counts ? ingaasVoxels : null,
+    ingaasReachFraction: counts ? ingaasReached / ingaasVoxels : null,
+  };
+}
 
 /** The tally printer's "Displacement damage" line. The CI is already a percent. */
 export function parseDisplacementDamageLine(line: string): DisplacementDamage | null {

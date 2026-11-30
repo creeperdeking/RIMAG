@@ -759,11 +759,17 @@ def print_weight_windows_depth_summary(stats: dict, ingaas: dict | None = None) 
             f"InGaAs WW coverage: {hit}/{voxels} mesh cells "
             f"({frac:.1f}%); energy groups when reached {efrac:.1f}%"
         )
-        if hit < voxels:
+        if hit <= 0:
+            print(
+                "No InGaAs mesh cell has a window. "
+                "A tally run leaves that dose as scored. "
+                "Refine until cells are reached, then run keff with weight_windows=use."
+            )
+        elif hit < voxels:
             print(
                 "Empty InGaAs mesh cells score no neutrons. "
-                "DDD and gamma dose divide by the full InGaAs volume, "
-                "so those cells bias the result down. "
+                "A tally run multiplies the InGaAs dose by "
+                f"{voxels}/{hit} so the scored cells stand in for the whole sheet. "
                 "Refine until they are reached, then run keff with weight_windows=use."
             )
         else:
@@ -1519,6 +1525,7 @@ def run_sim_with_tallies(
             int(settings.batches),
             dose_time,
             gamma_dose_only=True,
+            weight_windows_on=bool(getattr(settings, "weight_windows_on", False)),
         )
         return
 
@@ -1633,6 +1640,7 @@ def run_sim_with_tallies(
         batches,
         dose_time,
         ddd_tallies_only=ddd_tallies_only,
+        weight_windows_on=bool(getattr(settings, "weight_windows_on", False)),
     )
 
     # clean_directory()

@@ -5,7 +5,9 @@ import {
   parseDisplacementDamageLine,
   parseIngaasPmaxLine,
   parseIngaasPmaxSensitivityLine,
-  pmaxFromResultsim,} from "./dddResult.ts";
+  parseIngaasScoreScaleLine,
+  pmaxFromResultsim,
+  scoreScaleFromResultsim,} from "./dddResult.ts";
 
 const LINE =
   "Displacement damage: 3.1619e+09 MeV/g over 10 years (± 29.03%, 95% CI)";
@@ -81,6 +83,33 @@ test("reads the two calibration sensitivities", () => {
   assert.ok(parsed);
   assert.equal(parsed.pmaxFastRemaining, 8.51e-1);
   assert.equal(parsed.pmaxTruncatedRemaining, 8.46e-1);
+});
+
+test("reads the mesh-cell scale that raised the InGaAs dose", () => {
+  const parsed = parseIngaasScoreScaleLine(
+    "InGaAs score scale: 1.15008 (633/728 mesh cells)",
+  );
+  assert.ok(parsed);
+  assert.ok(Math.abs(parsed.ingaasScoreScale - 728 / 633) < 1e-4);
+  assert.equal(parsed.ingaasReached, 633);
+  assert.equal(parsed.ingaasVoxels, 728);
+  assert.ok(parsed.ingaasReachFraction != null && Math.abs(parsed.ingaasReachFraction - 633 / 728) < 1e-9);
+  assert.equal(parseIngaasScoreScaleLine("InGaAs score scale: 1"), null);
+  assert.equal(parseIngaasScoreScaleLine("Displacement damage: 1 MeV/g"), null);
+});
+
+test("reads a scale stored beside ddd in resultsim.json", () => {
+  const parsed = scoreScaleFromResultsim({
+    ddd: [1],
+    ingaas_score_scale: 728 / 633,
+    ingaas_reached: 633,
+    ingaas_voxels: 728,
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.ingaasReached, 633);
+  assert.equal(parsed.ingaasVoxels, 728);
+  assert.equal(scoreScaleFromResultsim({ ddd: [1] }), null);
+  assert.equal(scoreScaleFromResultsim({ ingaas_score_scale: 1 }), null);
 });
 
 test("reads pmax fields stored beside ddd in resultsim.json", () => {

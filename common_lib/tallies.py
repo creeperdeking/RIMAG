@@ -7,6 +7,12 @@ from common_lib.ingaas_pmax import (
     model_ingaas_atoms,
     pmax_from_damage,
 )
+from common_lib.ingaas_score import (
+    UNKNOWN,
+    IngaasScoreCorrection,
+    correction_from_meta,
+    format_score_scale_line,
+)
 from common_lib.materials import MonitoredNuclide
 import numpy as np
 
@@ -662,6 +668,7 @@ def _write_ddd_resultsim(
     yearly_ddd_photovoltaic_ci95_pct: float,
     batches: int,
     pmax: Optional[dict] = None,
+    score: IngaasScoreCorrection = UNKNOWN,
 ) -> None:
     ddd_ci95p = (
         yearly_ddd_photovoltaic_ci95_pct / 100
@@ -693,6 +700,11 @@ def _write_ddd_resultsim(
             f.write(
                 f'  "pmax_truncated": [{_json_sci(pmax["truncated_remaining"])}],\n'
             )
+        if score.applied:
+            f.write(f'  "ingaas_score_scale": {score.factor:.6g},\n')
+            if score.reached is not None and score.voxels is not None:
+                f.write(f'  "ingaas_reached": {score.reached},\n')
+                f.write(f'  "ingaas_voxels": {score.voxels},\n')
         f.write(f'  "n_batches": {batches}\n')
         f.write("}\n")
 
@@ -702,6 +714,7 @@ def _write_gamma_resultsim(
     gamma_ci95_pct: float,
     dose_years: float,
     batches: int,
+    score: IngaasScoreCorrection = UNKNOWN,
 ) -> None:
     ci = gamma_ci95_pct / 100 if np.isfinite(gamma_ci95_pct) else None
     payload = {
@@ -711,33 +724,55 @@ def _write_gamma_resultsim(
         "gamma_years": None if not np.isfinite(dose_years) else float(f"{dose_years:.6g}"),
         "n_batches": int(batches),
     }
+    if score.applied:
+        payload["ingaas_score_scale"] = float(f"{score.factor:.6g}")
+        if score.reached is not None and score.voxels is not None:
+            payload["ingaas_reached"] = score.reached
+            payload["ingaas_voxels"] = score.voxels
     with open("resultsim.json", "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2)
         handle.write("\n")
 
 
-def _print_incomplete_ingaas_window_bias() -> None:
-    """Warn when empty InGaAs weight-window cells can only pull a dose down.
+def _load_ingaas_score_correction(weight_windows_on: bool) -> IngaasScoreCorrection:
+    """The mesh correction for this tally. Analog runs stay at 1.
 
-    Unscored cells add nothing to the tally and still sit in the InGaAs volume
-    the dose divides by.
+    ``weight_windows_meta.json`` is left on disk by the last build. A run
+    that did not apply those windows still transports the whole sheet, so
+    the missed-cell fraction must not raise that dose.
     """
-    fraction = None
+    if not weight_windows_on:
+        return UNKNOWN
     try:
         with open("weight_windows_meta.json", encoding="utf-8") as handle:
             meta = json.load(handle)
-        raw = meta.get("ingaas_reach_fraction")
-        if isinstance(raw, (int, float)):
-            fraction = float(raw)
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
-        fraction = None
-    if fraction is not None and fraction >= 1.0:
+        return UNKNOWN
+    return correction_from_meta(meta)
+
+
+def _print_ingaas_score_note(
+    score: IngaasScoreCorrection,
+    weight_windows_on: bool,
+) -> None:
+    """Say how empty mesh cells were handled for the dose just printed."""
+    if not weight_windows_on:
         return
-    if fraction is not None:
+    line = format_score_scale_line(score)
+    if line is not None:
+        print(line)
         print(
-            f"InGaAs weight-window coverage is {100 * fraction:.0f}%. "
-            "Empty cells score no neutrons. This dose divides by the full "
-            "InGaAs volume, so it is biased down."
+            "Empty InGaAs mesh cells scored nothing. "
+            f"This dose is multiplied by {score.factor:.4g} "
+            "so the scored cells stand in for the whole sheet."
+        )
+        return
+    if score.status == "complete":
+        return
+    if score.status == "empty":
+        print(
+            "No InGaAs mesh cell was reached. "
+            "The dose is left as scored."
         )
         return
     print(
@@ -753,6 +788,8 @@ def _print_photovoltaic_gamma_dose(
     photovoltaic_density,
     dose_time,
     batches,
+    score: IngaasScoreCorrection = UNKNOWN,
+    weight_windows_on: bool = False,
 ) -> None:
     tally = sp.get_tally(name="photovoltaic_gamma_dose")
     heating_ev, heating_sd = _tally_scalar_mean_sd(tally, ["heating"])
@@ -763,7 +800,7 @@ def _print_photovoltaic_gamma_dose(
             "The InGaAs cells have no volume."
         )
     ev_per_joule = float(cst.value("joule-electron volt relationship"))
-    kgy = cumulative_kgy(
+    kgy = score.factor * cumulative_kgy(
         heating_ev, ev_per_joule, mass_g, float(source_strength), float(dose_time)
     )
     dose_years = dose_time / (365 * 24 * 60 * 60) if dose_time else float("nan")
@@ -784,9 +821,9 @@ def _print_photovoltaic_gamma_dose(
         f"over {dose_years:g} years "
         f"(± {ci_text}%, 95% CI)"
     )
-    _print_incomplete_ingaas_window_bias()
+    _print_ingaas_score_note(score, weight_windows_on)
     print("--------------------------------")
-    _write_gamma_resultsim(kgy, ci95_pct, dose_years, batches)
+    _write_gamma_resultsim(kgy, ci95_pct, dose_years, batches, score)
 
 
 def _photovoltaic_pmax_report(
@@ -795,6 +832,7 @@ def _photovoltaic_pmax_report(
     photovoltaic_slice_volume,
     photovoltaic_density,
     dose_time,
+    score: IngaasScoreCorrection = UNKNOWN,
 ):
     """Wang remaining Pmax from the InGaAs damage-energy tally, or None."""
     try:
@@ -804,6 +842,10 @@ def _photovoltaic_pmax_report(
     except Exception:
         return None
     td, td_sd = _tally_scalar_mean_sd(tally, ["damage-energy"])
+    # Same mesh correction as the SR-NIEL dose. Mean and error scale together,
+    # then the Wang curve is evaluated at the corrected fluence.
+    td *= score.factor
+    td_sd *= score.factor
     n_atoms = model_ingaas_atoms(
         float(photovoltaic_slice_volume), float(photovoltaic_density)
     )
@@ -835,6 +877,8 @@ def _print_photovoltaic_ddd(
     photovoltaic_density,
     dose_time,
     batches,
+    score: IngaasScoreCorrection = UNKNOWN,
+    weight_windows_on: bool = False,
 ) -> None:
     ddd_photovoltaic = sp.get_tally(name="photovoltaic_ddd")
     normalized_ddd_photovoltaic, normalized_ddd_photovoltaic_sd = _tally_scalar_mean_sd(
@@ -842,9 +886,12 @@ def _print_photovoltaic_ddd(
     )
     # EnergyFunctionFilter × flux → (MeV/g)·cm³ per source particle; /V → MeV/g/s.
     # Empty InGaAs weight-window cells add nothing here and still sit in
-    # photovoltaic_slice_volume, so incomplete coverage biases this down.
+    # photovoltaic_slice_volume. score.factor puts the scored cells in their place.
     absolute_ddd_photovoltaic = (
-        normalized_ddd_photovoltaic * source_strength / photovoltaic_slice_volume
+        normalized_ddd_photovoltaic
+        * source_strength
+        / photovoltaic_slice_volume
+        * score.factor
     )  # MeV/g/s
     # dose_time is exposure length in seconds (e.g. 10 y → 10·365·86400 s).
     # Product is cumulative DDD over that exposure, not a per-year rate.
@@ -872,13 +919,14 @@ def _print_photovoltaic_ddd(
             photovoltaic_slice_volume,
             photovoltaic_density,
             dose_time,
+            score,
         ),
         dose_years,
     )
-    _print_incomplete_ingaas_window_bias()
+    _print_ingaas_score_note(score, weight_windows_on)
     print("--------------------------------")
     _write_ddd_resultsim(
-        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax
+        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax, score
     )
 
 
@@ -893,9 +941,11 @@ def print_tallies(
     dose_time,
     ddd_tallies_only: bool = False,
     gamma_dose_only: bool = False,
+    weight_windows_on: bool = False,
 ):
     sp = openmc.StatePoint(f"statepoint.{batches}.h5")
     k_eff = sp.keff  # keff (mean)
+    score = _load_ingaas_score_correction(weight_windows_on)
 
     if gamma_dose_only:
         _print_photovoltaic_gamma_dose(
@@ -905,6 +955,8 @@ def print_tallies(
             photovoltaic_density,
             dose_time,
             batches,
+            score,
+            weight_windows_on,
         )
         return
 
@@ -916,6 +968,8 @@ def print_tallies(
             photovoltaic_density,
             dose_time,
             batches,
+            score,
+            weight_windows_on,
         )
         return
 
@@ -1003,12 +1057,15 @@ def print_tallies(
         heating_photovoltaic * source_strength / mass_photovoltaic
     )  # kGy/s
     yearly_heating_rate_photovoltaic = (
-        heating_rate_photovoltaic * dose_time
+        heating_rate_photovoltaic * dose_time * score.factor
     )  # kGy/year
 
     # EnergyFunctionFilter × flux → (MeV/g)·cm³ per source; /V → MeV/g/s.
     absolute_ddd_photovoltaic = (
-        normalized_ddd_photovoltaic * source_strength / photovoltaic_slice_volume  # MeV/g/s
+        normalized_ddd_photovoltaic
+        * source_strength
+        / photovoltaic_slice_volume
+        * score.factor  # MeV/g/s
     )
     # dose_time is exposure in seconds → cumulative MeV/g over that period.
     ddd_over_dose_time = absolute_ddd_photovoltaic * dose_time
@@ -1020,7 +1077,10 @@ def print_tallies(
     )
 
     absorption_photovoltaic = (
-        normalized_absorption_photovoltaic * source_strength / photovoltaic_slice_volume
+        normalized_absorption_photovoltaic
+        * source_strength
+        / photovoltaic_slice_volume
+        * score.factor
     )
     absorption_emitter = (
         normalized_absorption_emitter * source_strength / emitter_slice_volume
@@ -1055,10 +1115,11 @@ def print_tallies(
             photovoltaic_slice_volume,
             photovoltaic_density,
             dose_time,
+            score,
         ),
         dose_years,
     )
-    _print_incomplete_ingaas_window_bias()
+    _print_ingaas_score_note(score, weight_windows_on)
     print(
         f"Absorption: {absorption_photovoltaic * dose_time:.4e} neutrons/cm3 "
         f"over {dose_years:g} years"
@@ -1081,5 +1142,5 @@ def print_tallies(
     print("--------------------------------")
 
     _write_ddd_resultsim(
-        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax
+        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax, score
     )

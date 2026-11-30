@@ -14,9 +14,12 @@ import {
   parseDisplacementDamageLine,
   parseIngaasPmaxLine,
   parseIngaasPmaxSensitivityLine,
+  parseIngaasScoreScaleLine,
   pmaxFromResultsim,
+  scoreScaleFromResultsim,
   type DisplacementDamage,
   type IngaasPmax,
+  type IngaasScoreScale,
 } from "./dddResult";
 import { parseDepletionLine } from "./depletionResult";
 import {
@@ -1009,6 +1012,27 @@ function pmaxFromStoredFile(item: QueueItem): IngaasPmax | null {
   return pmaxFromResultsim(record, doseYearsFromPayload(item.payload));
 }
 
+function scoreScaleFromLogs(): IngaasScoreScale | null {
+  for (let i = job.lastLines.length - 1; i >= 0; i -= 1) {
+    const parsed = parseIngaasScoreScaleLine(job.lastLines[i].line);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+function attachStoredScoreScale(
+  result: QueueItemResult,
+  item: QueueItem | null | undefined,
+): QueueItemResult {
+  const fromLogs = scoreScaleFromLogs();
+  if (fromLogs) return { ...result, ...fromLogs };
+  if (!item || result.ingaasScoreScale != null) return result;
+  const record = resultsimRecord(item);
+  if (!record) return result;
+  const fromFile = scoreScaleFromResultsim(record);
+  return fromFile ? { ...result, ...fromFile } : result;
+}
+
 function attachStoredPmax(result: QueueItemResult, item: QueueItem | null | undefined): QueueItemResult {
   const fromLogs = pmaxFromLogs();
   if (fromLogs) {
@@ -1218,7 +1242,7 @@ function onJobEnded(code: number, endedGen?: number) {
     );
 
     if (frac != null && frac >= AUTOREFINE_TARGET) {
-      const base = attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload);
+      const base = attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload), item);
       finishQueueItem(
         itemId,
         0,
@@ -1233,7 +1257,7 @@ function onJobEnded(code: number, endedGen?: number) {
     }
 
     if (job.autoRefinePass >= AUTOREFINE_MAX_PASSES) {
-      const base = attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload);
+      const base = attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload), item);
       finishQueueItem(
         itemId,
         0,
@@ -1261,7 +1285,7 @@ function onJobEnded(code: number, endedGen?: number) {
   const status = stopped ? "cancelled" : effectiveCode === 0 ? "done" : "failed";
   let result: QueueItemResult | null = stopped
     ? { summary: "Stopped by user" }
-    : attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item?.payload);
+    : attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item?.payload), item);
   // Autorefine must reach InGaAs coverage (or hit max passes as "done") before the
   // next queue item. A crashed/killed refine (e.g. exit 137) used to mark failed
   // and still advance — hold the queue instead.
@@ -1767,9 +1791,29 @@ function backfillDdd(item: QueueItem): QueueItem {
   return state.items[index];
 }
 
+function backfillScoreScale(item: QueueItem): QueueItem {
+  if (item.status !== "done") return item;
+  if (item.result?.ingaasScoreScale != null) return item;
+  const record = resultsimRecord(item);
+  if (!record) return item;
+  const scale = scoreScaleFromResultsim(record);
+  if (!scale) return item;
+  const state = queueSnapshot();
+  const index = state.items.findIndex((entry) => entry.id === item.id);
+  if (index < 0) return { ...item, result: { ...(item.result ?? {}), ...scale } };
+  const current = state.items[index];
+  if (current.result?.ingaasScoreScale != null) return current;
+  const result = { ...(current.result ?? {}), ...scale };
+  state.items[index] = { ...current, result };
+  saveQueue(state);
+  return state.items[index];
+}
+
 export function readQueueItem(id: string): QueueItem | null {
   const item = getQueueItem(id);
-  return item ? backfillPmax(backfillDdd(backfillGamma(backfillWwCoverage(item)))) : null;
+  return item
+    ? backfillScoreScale(backfillPmax(backfillDdd(backfillGamma(backfillWwCoverage(item)))))
+    : null;
 }
 
 // A reload has an empty memory. Attach to a container that is still

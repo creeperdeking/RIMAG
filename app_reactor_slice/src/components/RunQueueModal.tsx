@@ -52,7 +52,9 @@ type QueueResult = {
   pmaxFluenceM2?: number | null;
   pmaxOutsideRange?: boolean | null;
   pmaxFastRemaining?: number | null;
-  pmaxTruncatedRemaining?: number | null;  depletionYears?: number | null;
+  pmaxTruncatedRemaining?: number | null;
+  ingaasScoreScale?: number | null;
+  depletionYears?: number | null;
   depletionDays?: number | null;
   depletionBurnup?: number | null;
   depletionBelowOne?: boolean | null;
@@ -347,8 +349,8 @@ function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
       <div className="small text-secondary mb-2">The mark is the 80% target.</div>
       {ingaas < 1 && (
         <Alert variant="warning" className="py-2 px-3 small mb-2">
-          Empty InGaAs cells score no neutrons. A later DDD or gamma dose divides by the
-          full InGaAs volume, so those cells bias it down.
+          Empty InGaAs cells score no neutrons. A tally run multiplies the InGaAs dose by
+          mesh cells over reached cells, so the scored cells stand in for the whole sheet.
         </Alert>
       )}
       {status.ingaasEnergyFraction != null && (
@@ -539,6 +541,18 @@ const RunQueueModal: React.FC<Props> = ({
                 </div>
               </div>
             )}            {(result?.dddMeVPerG != null || result?.gammaKGy != null) &&
+              result?.ingaasScoreScale != null &&
+              result.ingaasScoreScale > 1 && (
+                <Alert variant="secondary" className="py-2 px-3 small mt-2 mb-0">
+                  InGaAs dose raised ×{result.ingaasScoreScale.toFixed(3)}. Empty mesh cells
+                  scored nothing, so the scored cells stand in for the whole sheet
+                  {result.ingaasReached != null && result.ingaasVoxels != null
+                    ? ` (${result.ingaasReached}/${result.ingaasVoxels}).`
+                    : "."}
+                </Alert>
+              )}
+            {(result?.dddMeVPerG != null || result?.gammaKGy != null) &&
+              !(result?.ingaasScoreScale != null && result.ingaasScoreScale > 1) &&
               !(result?.ingaasReachFraction != null && result.ingaasReachFraction >= 1) && (
                 <Alert variant="warning" className="py-2 px-3 small mt-2 mb-0">
                   Empty InGaAs weight-window cells score no neutrons. This dose divides by
@@ -577,8 +591,8 @@ const RunQueueModal: React.FC<Props> = ({
               result.gammaKGy == null && (
                 <Alert variant="warning" className="py-2 px-3 small mt-2 mb-0">
                   Empty InGaAs cells score no neutrons. A tally run with these windows
-                  divides the dose by the full InGaAs volume, so those cells bias the DDD
-                  and the gamma dose down.
+                  multiplies the DDD, Pmax, and gamma dose by mesh cells over reached cells,
+                  so the scored cells stand in for the whole sheet.
                 </Alert>
               )}
             {result?.ingaasEnergyFraction != null && (
@@ -1006,7 +1020,7 @@ const RunQueueModal: React.FC<Props> = ({
           label={
             <span className="d-inline-flex align-items-center gap-1">
               Photovoltaic DDD tallies only
-              <InfoTip text="When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. Empty InGaAs weight-window cells score no neutrons and bias this dose down, because it still divides by the full InGaAs volume. Turn off for heating, tritium, C-14, IFP, and the rest." />            </span>
+              <InfoTip text="When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. Empty InGaAs weight-window cells score no neutrons; the dose is multiplied by mesh cells over reached cells so the scored cells stand in for the whole sheet. Turn off for heating, tritium, C-14, IFP, and the rest." />            </span>
           }
           checked={draft.ddd_tallies_only}
           disabled={fieldDisabled}
