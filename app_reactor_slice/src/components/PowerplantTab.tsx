@@ -18,6 +18,8 @@ import {
 const INVERTER_EFFICIENCY = 0.988;
 const MV_TRANSFORMER_EFFICIENCY = 0.992;
 const HV_TRANSFORMER_EFFICIENCY = 0.996;
+/** Share of the generated electricity used inside the plant. */
+const SELF_CONSUMPTION = 0.01;
 /** Heat lost between the fuel and the cells, as a share of the heat that enters. */
 const THERMAL_LOSS = 0.015;
 
@@ -62,6 +64,7 @@ const stepsFrom = (cellEfficiencyPct: number): Step[] => {
     { title: "DC to AC · 1500 V", efficiency: INVERTER_EFFICIENCY, carries: "electricity" },
     { title: "Transformer · 1500 V to 32 kV", efficiency: MV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
     { title: "Transformer · 32 kV to 150 kV", efficiency: HV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
+    { title: "Plant self consumption", efficiency: 1 - SELF_CONSUMPTION, carries: "electricity" },
   ];
   let entered = 1;
   let electricity = 0;
@@ -338,7 +341,7 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
               The original energy is the fuel heat. A thermal loss of 1.5% leaves before the cells, and the
               cell step converts the heat that remains at the efficiency for the cell temperature from the cooling chain.
               The inverter and both transformers use typical rated efficiencies for a 1500 V plant: 98.8%,
-              99.2%, and 99.6%.
+              99.2%, and 99.6%. The plant then uses 1% of the remaining electricity itself.
             </p>
           </div>
           <div className="powerplant-grid">
