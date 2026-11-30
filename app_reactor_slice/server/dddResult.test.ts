@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   displacementDamageFromResultsim,
   parseDisplacementDamageLine,
+  parseIngaasGammaDoseLine,
   parseIngaasPmaxLine,
   parseIngaasPmaxSensitivityLine,
   parseIngaasScoreScaleLine,
@@ -18,6 +19,23 @@ test("reads the InGaAs displacement-damage line", () => {
   assert.equal(parsed.dddMeVPerG, 3.1619e9);
   assert.equal(parsed.dddYears, 10);
   assert.equal(parsed.dddCi95Pct, 29.03);
+});
+
+test("reads a photon dose in Gy and an older line in kGy", () => {
+  const gy = parseIngaasGammaDoseLine(
+    "InGaAs dose: 1.2000e+04 Gy over 20 years (± 4.00%, 95% CI)",
+  );
+  assert.ok(gy);
+  assert.equal(gy.gammaKGy, 12);
+  assert.equal(gy.gammaYears, 20);
+  assert.equal(gy.gammaCi95Pct, 4);
+  const kgy = parseIngaasGammaDoseLine(
+    "InGaAs gamma dose: 1.2e+01 kGy over 10 years (± 4.00%, 95% CI)",
+  );
+  assert.ok(kgy);
+  assert.equal(kgy.gammaKGy, 12);
+  assert.equal(kgy.gammaYears, 10);
+  assert.equal(parseIngaasGammaDoseLine("Displacement damage: 1 MeV/g over 10 years (± 1%, 95% CI)"), null);
 });
 
 test("ignores other tally lines", () => {

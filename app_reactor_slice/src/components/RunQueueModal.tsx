@@ -502,7 +502,7 @@ const RunQueueModal: React.FC<Props> = ({
             )}
             {result?.gammaKGy != null && (
               <div className="font-monospace mt-1">
-                InGaAs gamma dose {formatSci(result.gammaKGy)} kGy
+                InGaAs dose {formatSci(result.gammaKGy * 1000)} Gy
                 {result.gammaYears != null ? ` over ${formatDoseYears(result.gammaYears)} years` : ""}
                 {result.gammaCi95Pct != null ? ` (± ${result.gammaCi95Pct.toFixed(2)}%, 95% CI)` : ""}
               </div>
@@ -651,8 +651,8 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
         {draft.run_mode === "keff_gamma_dose" && (
           <p className="small text-secondary mb-3">
-            Coupled neutron–photon keff. Photon heating in every InGaAs sheet is summed into one kGy
-            over the dose time, scaled by this item’s slice of the stack thermal power. Neutron weight
+            Coupled neutron–photon keff. Photon heating in every InGaAs sheet is summed into one dose
+            in Gy over the dose time, scaled by this item’s slice of the stack thermal power. Neutron weight
             windows apply. The photons stay analog.
           </p>
         )}

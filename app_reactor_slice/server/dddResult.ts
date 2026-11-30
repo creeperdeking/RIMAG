@@ -4,6 +4,13 @@ export type DisplacementDamage = {
   dddYears: number | null;
 };
 
+export type IngaasGammaDose = {
+  /** Stored in kGy so older results keep their meaning. The panel shows Gy. */
+  gammaKGy: number;
+  gammaCi95Pct: number | null;
+  gammaYears: number | null;
+};
+
 export type IngaasScoreScale = {
   ingaasScoreScale: number;
   ingaasReached: number | null;
@@ -30,6 +37,10 @@ const PMAX_SENSITIVITY = new RegExp(
   String.raw`InGaAs Pmax sensitivity:\s*fast-fluence\s+(${NUMBER}),\s*truncated spectrum\s+(${NUMBER})`,
   "i",
 );
+const GAMMA_DOSE_LINE = new RegExp(
+  String.raw`InGaAs (?:gamma )?dose:\s*(${NUMBER})\s*(kGy|Gy)\s+over\s+(${NUMBER})\s+years\s+\((?:±|\+/-)\s*(${NUMBER}|nan)%\s*,\s*95%\s*CI\)`,
+  "i",
+);
 const SCORE_SCALE_LINE = new RegExp(
   String.raw`InGaAs score scale:\s*(${NUMBER})(?:\s+\((\d+)\/(\d+)\s+mesh cells\))?`,
   "i",
@@ -38,6 +49,22 @@ const LINE = new RegExp(
   String.raw`Displacement damage:\s*(${NUMBER})\s*MeV/g\s+over\s+(${NUMBER})\s+years\s+\((?:±|\+/-)\s*(${NUMBER}|nan)%\s*,\s*95%\s*CI\)`,
   "i",
 );
+
+/** Photon heating in the InGaAs. `Gy` is converted to the stored kGy field. */
+export function parseIngaasGammaDoseLine(line: string): IngaasGammaDose | null {
+  const match = line.match(GAMMA_DOSE_LINE);
+  if (!match) return null;
+  const magnitude = Number(match[1]);
+  const gammaYears = Number(match[3]);
+  if (!Number.isFinite(magnitude) || !Number.isFinite(gammaYears)) return null;
+  const gammaKGy = match[2].toLowerCase() === "gy" ? magnitude / 1000 : magnitude;
+  const ci = match[4].toLowerCase() === "nan" ? null : Number(match[4]);
+  return {
+    gammaKGy,
+    gammaYears,
+    gammaCi95Pct: ci != null && Number.isFinite(ci) ? ci : null,
+  };
+}
 
 /** The tally printer's mesh-coverage correction. Scale is voxels/reached, above 1. */
 export function parseIngaasScoreScaleLine(line: string): IngaasScoreScale | null {

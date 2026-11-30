@@ -816,8 +816,16 @@ def _print_photovoltaic_gamma_dose(
         f"(photon heating summed over every sheet)"
     )
     print("--------------------------------")
+    # 1 kGy = 1000 Gy. The Gy line is what the result panel shows.
+    # The kGy line stays so an older reader of this log still finds the dose.
+    gy = kgy * 1000.0
     print(
         f"InGaAs gamma dose: {kgy:.4e} kGy "
+        f"over {dose_years:g} years "
+        f"(± {ci_text}%, 95% CI)"
+    )
+    print(
+        f"InGaAs dose: {gy:.4e} Gy "
         f"over {dose_years:g} years "
         f"(± {ci_text}%, 95% CI)"
     )

@@ -1529,6 +1529,33 @@ def run_sim_with_tallies(
         )
         return
 
+    # A photon keff with "DDD tallies only" has no neutron damage score.
+    # Heating in the InGaAs sheets is the absorbed dose, reported in Gy.
+    if ddd_tallies_only and particle_type == "photon":
+        if not photovoltaic_cells:
+            raise SystemExit("InGaAs photon dose found no InGaAs cells.")
+        print(
+            "Tallies: InGaAs photon heating "
+            "(absorbed dose in Gy, both sheets summed)."
+        )
+        tallies = openmc.Tallies(
+            [create_photovoltaic_gamma_heating_tally(photovoltaic_cells)]
+        )
+        run_sim(geometry, settings, materials_dict, tallies, quiet=True)
+        print_tallies(
+            source_strength,
+            emitter_cells,
+            sum(cell.volume for cell in photovoltaic_cells),
+            photovoltaic_density,
+            sum(cell.volume for cell in emitter_cells),
+            electric_power,
+            int(settings.batches),
+            dose_time,
+            gamma_dose_only=True,
+            weight_windows_on=bool(getattr(settings, "weight_windows_on", False)),
+        )
+        return
+
     photovoltaic_flux_tally = create_photovoltaic_flux_tally(
         photovoltaic_cells, particle_type
     )

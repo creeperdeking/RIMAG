@@ -12,6 +12,7 @@ import {
 import {
   displacementDamageFromResultsim,
   parseDisplacementDamageLine,
+  parseIngaasGammaDoseLine,
   parseIngaasPmaxLine,
   parseIngaasPmaxSensitivityLine,
   parseIngaasScoreScaleLine,
@@ -873,22 +874,16 @@ function payloadForRunner(payload: unknown): unknown {
 }
 
 function gammaFromLogs(): Pick<QueueItemResult, "gammaKGy" | "gammaCi95Pct" | "gammaYears"> | null {
-  const lineRe =
-    /InGaAs gamma dose:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*kGy\s+over\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s+years\s+\((?:±|\+\/-)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan)%\s*,\s*95%\s*CI\)/i;
   for (let i = job.lastLines.length - 1; i >= 0; i -= 1) {
-    const match = job.lastLines[i].line.match(lineRe);
-    if (!match) continue;
-    const gammaKGy = Number(match[1]);
-    const gammaYears = Number(match[2]);
-    const gammaCi95Pct = match[3].toLowerCase() === "nan" ? null : Number(match[3]);
-    if (!Number.isFinite(gammaKGy) || !Number.isFinite(gammaYears)) continue;
-    return {
-      gammaKGy,
-      gammaYears,
-      gammaCi95Pct: gammaCi95Pct != null && Number.isFinite(gammaCi95Pct) ? gammaCi95Pct : null,
-    };
+    const parsed = parseIngaasGammaDoseLine(job.lastLines[i].line);
+    if (parsed) return parsed;
   }
   return null;
+}
+
+function payloadCarriesPhotonDose(payload: unknown): boolean {
+  const simulation = simulationRecordFromPayload(payload);
+  return simulation.run_mode === "keff_gamma_dose" || simulation.particle_type === "photon";
 }
 
 function runModeFromPayload(payload: unknown): string {
@@ -931,7 +926,7 @@ function gammaFromResultsim(
 function attachStoredGamma(result: QueueItemResult, item: QueueItem | null | undefined): QueueItemResult {
   const fromLogs = gammaFromLogs();
   if (fromLogs) return { ...result, ...fromLogs };
-  if (!item || runModeFromPayload(item.payload) !== "keff_gamma_dose") return result;
+  if (!item || !payloadCarriesPhotonDose(item.payload)) return result;
   if (result.gammaKGy != null) return result;
   const fromFile = gammaFromResultsim(item);
   return fromFile ? { ...result, ...fromFile } : result;
@@ -1745,7 +1740,7 @@ function backfillWwCoverage(item: QueueItem): QueueItem {
 
 function backfillGamma(item: QueueItem): QueueItem {
   if (item.status !== "done") return item;
-  if (runModeFromPayload(item.payload) !== "keff_gamma_dose") return item;
+  if (!payloadCarriesPhotonDose(item.payload)) return item;
   if (item.result?.gammaKGy != null) return item;
   const gamma = gammaFromResultsim(item);
   if (!gamma) return item;
