@@ -18,8 +18,14 @@ import {
 const INVERTER_EFFICIENCY = 0.988;
 const MV_TRANSFORMER_EFFICIENCY = 0.992;
 const HV_TRANSFORMER_EFFICIENCY = 0.996;
-/** Share of the generated electricity used inside the plant. */
+/** Share of the electricity after the fans that the rest of the plant uses. */
 const SELF_CONSUMPTION = 0.01;
+/**
+ * Induced-draft fan power per unit of heat rejected.
+ * About 10–15 kW per MW for a counterflow mechanical-draft tower at a 4 °C
+ * approach and a 5 K range; 12 kW/MW is the middle of that range.
+ */
+const FAN_KW_PER_WASTE_KW = 0.012;
 /** Heat lost between the fuel and the cells, as a share of the heat that enters. */
 const THERMAL_LOSS = 0.015;
 
@@ -29,6 +35,8 @@ type Stage = {
   efficiency: number;
   /** What the energy leaving this stage is. */
   carries: "heat" | "electricity";
+  /** When set, this stage removes this share of the original fuel heat. */
+  fuelShareLoss?: number;
 };
 
 type Step = Stage & {
@@ -57,23 +65,25 @@ const percent = (fraction: number): string => {
 const powerOf = (thermalKw: number | null, fraction: number): string =>
   thermalKw === null ? "—" : formatPower(thermalKw * fraction);
 
-const stepsFrom = (cellEfficiencyPct: number): Step[] => {
+const stepsFrom = (cellEfficiencyPct: number, fanShareOfFuel: number): Step[] => {
   const stages: Stage[] = [
     { title: "Thermal loss", efficiency: 1 - THERMAL_LOSS, carries: "heat" },
     { title: "TPV cells · 25 °C · 1500 V", efficiency: cellEfficiencyPct / 100, carries: "electricity" },
     { title: "DC to AC · 1500 V", efficiency: INVERTER_EFFICIENCY, carries: "electricity" },
     { title: "Transformer · 1500 V to 32 kV", efficiency: MV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
     { title: "Transformer · 32 kV to 150 kV", efficiency: HV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
+    { title: "Mechanical draft fans", efficiency: 1, carries: "electricity", fuelShareLoss: fanShareOfFuel },
     { title: "Plant self consumption", efficiency: 1 - SELF_CONSUMPTION, carries: "electricity" },
   ];
   let entered = 1;
   let electricity = 0;
   return stages.map((stage) => {
-    const remaining = entered * stage.efficiency;
-    const loss = entered - remaining;
+    const loss = stage.fuelShareLoss == null ? entered * (1 - stage.efficiency) : Math.min(entered, stage.fuelShareLoss);
+    const remaining = entered - loss;
+    const efficiency = entered > 0 ? remaining / entered : 1;
     entered = remaining;
     electricity = stage.carries === "electricity" ? remaining : 0;
-    return { ...stage, remaining, loss, electricity };
+    return { ...stage, efficiency, remaining, loss, electricity };
   });
 };
 
@@ -116,13 +126,15 @@ type CoolingResult = {
   /** Cell temperature passed to the measured efficiency coefficient, limited to 20–75 °C. */
   efficiencyTempC: number;
   wasteKw: number;
+  fanKw: number;
   efficiencyPct: number;
 };
 
 /**
  * The plate exchanger is balanced: each side carries the same flow, sized so
- * the waste heat raises that water by 5 K. Tower water leaves the tower at the
- * wet bulb plus the tower approach and returns 5 K warmer. Cell-loop supply is
+ * the waste heat raises that water by 5 K. A mechanical-draft tower drives the
+ * air with fans. Tower water leaves at the wet bulb plus the tower approach and
+ * returns 5 K warmer. Cell-loop supply is
  * the tower water plus the exchanger approach, and the water in front of the
  * cell is the average of that supply and the 5 K warmer return. The TPV-side
  * resistance adds a small rise from that average to the cell. Waste heat
@@ -165,6 +177,7 @@ function solveCooling(
     cellTempC,
     efficiencyTempC,
     wasteKw,
+    fanKw: wasteKw * FAN_KW_PER_WASTE_KW,
     efficiencyPct,
   };
 }
@@ -211,7 +224,8 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
   });
   const cellTempC = cooling.cellTempC;
   const efficiencyPct = cooling.efficiencyPct;
-  const steps = stepsFrom(efficiencyPct).map((step) =>
+  const fanShareOfFuel = thermalKw != null && thermalKw > 0 ? cooling.fanKw / thermalKw : 0;
+  const steps = stepsFrom(efficiencyPct, fanShareOfFuel).map((step) =>
     step.title.startsWith("TPV cells")
       ? { ...step, title: `TPV cells · ${cellTempC.toFixed(1)} °C · 1500 V` }
       : step,
@@ -233,10 +247,11 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
         <ol className="powerplant-chain">
           <li className="powerplant-step">
             <div className="powerplant-step-head">
-              <strong>Cooling tower</strong>
+              <strong>Mechanical draft cooling tower</strong>
               <span className="ms-auto">Cold water <strong>{degrees(cooling.towerOutC)}</strong></span>
             </div>
             <div className="small text-secondary mb-2">
+              Induced-draft fans use {powerOf(cooling.fanKw, 1)}, 12 kW per MW of heat rejected.
               The same flow returns to the tower at {degrees(cooling.towerReturnC)}, a 5 K rise.
             </div>
             <Knob
@@ -341,7 +356,8 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
               The original energy is the fuel heat. A thermal loss of 1.5% leaves before the cells, and the
               cell step converts the heat that remains at the efficiency for the cell temperature from the cooling chain.
               The inverter and both transformers use typical rated efficiencies for a 1500 V plant: 98.8%,
-              99.2%, and 99.6%. The plant then uses 1% of the remaining electricity itself.
+              99.2%, and 99.6%. The mechanical-draft fans take their power from that electricity, and the
+              rest of the plant uses a further 1%.
             </p>
           </div>
           <div className="powerplant-grid">
