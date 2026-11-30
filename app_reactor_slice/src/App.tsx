@@ -643,6 +643,7 @@ const Explorer: React.FC = () => {
 
   const resultRows: Array<[string, string]> = [
     ["Thermal", thermalPower === null ? "—" : formatPower(thermalPower)],
+    ["Per layer", layerCm === null ? "—" : formatPower(sliceThermalKw)],
     ["Stack", stackPower === null ? "—" : formatPower(stackPower)],
     ["Fuel", `${fmtG(layout.fuelArea * columns)} m²`],
     ["Reflector", `${fmtG(layout.reflectorArea * columns)} m²`],
