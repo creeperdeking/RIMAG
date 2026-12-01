@@ -1,6 +1,16 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Alert, Button, Col, ProgressBar, Row } from "react-bootstrap";
 import { WEIGHT_WINDOWS, type WeightWindows, type WeightWindowsRun } from "../constants";
+import { appendLiveLog, createLiveLogBuffer, MAX_LIVE_LOG_LINES, type LiveLogBuffer } from "../liveLog";
 import {
   DEFAULT_SIMULATION_PARAMS,
   setupForSimulationColumns,
@@ -187,6 +197,129 @@ function stamp(at?: string): string {
   return when.toLocaleTimeString("en-GB", { hour12: false });
 }
 
+const LOG_PLACEHOLDER = "Append a run to stream RIMAG stdout here.";
+/** Paint the console at this pace. Autorefine can emit thousands of lines a second. */
+const LOG_FLUSH_MS = 100;
+/** Fold the pending queue into the capped tail before it grows without bound. */
+const LOG_FOLD_AT = 2000;
+
+type LiveLogHandle = {
+  append(line: string): void;
+  clear(): void;
+  text(): string;
+};
+
+type LiveLogView = {
+  text: string;
+  dropped: number;
+};
+
+const LiveLog = memo(
+  forwardRef<LiveLogHandle>(function LiveLog(_props, ref) {
+    const nodeRef = useRef<HTMLPreElement>(null);
+    const stickRef = useRef(true);
+    const scrollRef = useRef(0);
+    const bufferRef = useRef<LiveLogBuffer>(createLiveLogBuffer());
+    const pendingRef = useRef<string[]>([]);
+    const timerRef = useRef<number | null>(null);
+    const epochRef = useRef(0);
+    const [view, setView] = useState<LiveLogView>({ text: LOG_PLACEHOLDER, dropped: 0 });
+
+    const paint = () => {
+      const lines = bufferRef.current.lines;
+      setView({
+        text: lines.length === 0 ? LOG_PLACEHOLDER : lines.join("\n"),
+        dropped: bufferRef.current.dropped,
+      });
+    };
+
+    const flush = () => {
+      timerRef.current = null;
+      if (pendingRef.current.length > 0) {
+        appendLiveLog(bufferRef.current, pendingRef.current);
+        pendingRef.current = [];
+      }
+      paint();
+    };
+
+    const schedule = () => {
+      if (timerRef.current != null) return;
+      const epoch = epochRef.current;
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (epoch !== epochRef.current) return;
+        flush();
+      }, LOG_FLUSH_MS);
+    };
+
+    useImperativeHandle(ref, () => ({
+      append(line: string) {
+        pendingRef.current.push(line);
+        if (pendingRef.current.length >= LOG_FOLD_AT) {
+          appendLiveLog(bufferRef.current, pendingRef.current);
+          pendingRef.current = [];
+        }
+        schedule();
+      },
+      clear() {
+        epochRef.current += 1;
+        if (timerRef.current != null) window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+        pendingRef.current = [];
+        bufferRef.current = createLiveLogBuffer();
+        stickRef.current = true;
+        scrollRef.current = 0;
+        setView({ text: LOG_PLACEHOLDER, dropped: 0 });
+      },
+      text() {
+        if (pendingRef.current.length > 0) {
+          appendLiveLog(bufferRef.current, pendingRef.current);
+          pendingRef.current = [];
+        }
+        const { lines, dropped } = bufferRef.current;
+        if (lines.length === 0) return "";
+        const note = dropped > 0 ? `… ${dropped} earlier lines hidden\n` : "";
+        return note + lines.join("\n");
+      },
+    }), []);
+
+    useEffect(
+      () => () => {
+        if (timerRef.current != null) window.clearTimeout(timerRef.current);
+      },
+      [],
+    );
+
+    useLayoutEffect(() => {
+      const node = nodeRef.current;
+      if (!node) return;
+      node.scrollTop = stickRef.current ? node.scrollHeight : scrollRef.current;
+    }, [view.text]);
+
+    const noteScroll = () => {
+      const node = nodeRef.current;
+      if (!node) return;
+      scrollRef.current = node.scrollTop;
+      const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
+      stickRef.current = gap <= 24;
+    };
+
+    return (
+      <>
+        {view.dropped > 0 && (
+          <div className="small text-secondary mb-1">
+            Showing the last {MAX_LIVE_LOG_LINES.toLocaleString()} lines.{" "}
+            {view.dropped.toLocaleString()} earlier lines are hidden.
+          </div>
+        )}
+        <pre ref={nodeRef} className="simulation-output mb-0" onScroll={noteScroll}>
+          {view.text}
+        </pre>
+      </>
+    );
+  }),
+);
+
 function formatKeff(value: number | null, uncertainty: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
   const k = value.toFixed(5);
@@ -243,7 +376,7 @@ function parseKeffFromLine(line: string, prev: KeffLive): KeffLive | null {
 
 const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultThermalPowerMw = null }) => {
   const [running, setRunning] = useState(false);
-  const [output, setOutput] = useState("");
+  const [hasOutput, setHasOutput] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wwStatus, setWwStatus] = useState<WwStatus | null>(null);
   const [keffLive, setKeffLive] = useState<KeffLive>(EMPTY_KEFF);
@@ -257,25 +390,31 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   const [fastSaving, setFastSaving] = useState(false);
   const [dragQueuedId, setDragQueuedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const logRef = useRef<HTMLPreElement>(null);
-  /** Follow new lines only while the reader is already at the bottom. */
-  const stickToBottomRef = useRef(true);
-  const savedScrollRef = useRef(0);
+  const logRef = useRef<LiveLogHandle>(null);
+  const hasOutputRef = useRef(false);
+  const keffRef = useRef<KeffLive>(EMPTY_KEFF);
   const sourceRef = useRef<EventSource | null>(null);
 
-  const noteLogScroll = () => {
-    const node = logRef.current;
-    if (!node) return;
-    savedScrollRef.current = node.scrollTop;
-    const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
-    stickToBottomRef.current = gap <= 24;
+  const resetLog = () => {
+    logRef.current?.clear();
+    hasOutputRef.current = false;
+    setHasOutput(false);
+    keffRef.current = EMPTY_KEFF;
+    setKeffLive(EMPTY_KEFF);
   };
 
   const append = (line: string, at?: string) => {
     const cleaned = line.replace(/\r/g, "");
-    if (logRef.current) savedScrollRef.current = logRef.current.scrollTop;
-    setOutput((prev) => `${prev}${prev ? "\n" : ""}[${stamp(at)}] ${cleaned}`);
-    setKeffLive((prev) => parseKeffFromLine(cleaned, prev) ?? prev);
+    logRef.current?.append(`[${stamp(at)}] ${cleaned}`);
+    if (!hasOutputRef.current) {
+      hasOutputRef.current = true;
+      setHasOutput(true);
+    }
+    const nextKeff = parseKeffFromLine(cleaned, keffRef.current);
+    if (nextKeff) {
+      keffRef.current = nextKeff;
+      setKeffLive(nextKeff);
+    }
   };
 
   const closeStream = () => {
@@ -321,9 +460,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         }
         if (payload.type === "ready") {
           if (clearOnReady) {
-            stickToBottomRef.current = true;
-            setOutput("");
-            setKeffLive(EMPTY_KEFF);
+            resetLog();
             clearOnReady = false;
           }
           setRunning(Boolean(payload.running));
@@ -334,9 +471,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         }
         if (payload.type === "log" && payload.line) {
           if (payload.line.includes("[runner] Starting next queued run:")) {
-            stickToBottomRef.current = true;
-            setOutput("");
-            setKeffLive(EMPTY_KEFF);
+            resetLog();
             setRunning(true);
           }
           append(payload.line, payload.at);
@@ -368,12 +503,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     return () => closeStream();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount/unmount only
   }, []);
-
-  useLayoutEffect(() => {
-    const node = logRef.current;
-    if (!node) return;
-    node.scrollTop = stickToBottomRef.current ? node.scrollHeight : savedScrollRef.current;
-  }, [output]);
 
   const appendWith = async (
     simulation: SimulationParams & { weight_windows?: WeightWindowsRun },
@@ -673,16 +802,15 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
 
   const onClear = () => {
     if (running) return;
-    stickToBottomRef.current = true;
-    setOutput("");
-    setKeffLive(EMPTY_KEFF);
+    resetLog();
     setError(null);
   };
 
   const onCopyOutput = async () => {
-    if (!output) return;
+    const text = logRef.current?.text() ?? "";
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(output);
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch (err: unknown) {
@@ -893,13 +1021,13 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             <h2 className="h6 mb-0">Simulation output</h2>
             <div className="d-flex align-items-center gap-2">
               <span className="small text-secondary">
-                {running ? "live" : output ? "idle" : "empty"}
+                {running ? "live" : hasOutput ? "idle" : "empty"}
                 {queuePaused ? " · queue paused" : ""}
               </span>
               <Button
                 variant="outline-secondary"
                 size="sm"
-                disabled={!output}
+                disabled={!hasOutput}
                 onClick={() => void onCopyOutput()}
               >
                 {copied ? "Copied" : "Copy"}
@@ -907,7 +1035,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
               <Button
                 variant="outline-secondary"
                 size="sm"
-                disabled={running || !output}
+                disabled={running || !hasOutput}
                 onClick={onClear}
               >
                 Clear
@@ -960,9 +1088,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
               />
             </div>
           )}
-          <pre ref={logRef} className="simulation-output mb-0" aria-live="polite" onScroll={noteLogScroll}>
-            {output || "Append a run to stream RIMAG stdout here."}
-          </pre>
+          <LiveLog ref={logRef} />
         </div>
       </Col>
 

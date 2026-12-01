@@ -719,6 +719,9 @@ button.simulation-run-list-item {
   padding: 0.85rem 1rem;
   overflow: auto;
   overflow-anchor: none;
+  /* Layout of the log stays inside this box, so a burst of lines does not
+     reflow the rest of the page. */
+  contain: content;
   border-radius: 0.4rem;
   background: #1e2430;
   color: #d7dde8;
