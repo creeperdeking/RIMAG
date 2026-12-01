@@ -357,6 +357,7 @@ def _build_zone_stack_cells(
     cells: List[openmc.Cell],
     conical_pitch_deg: float,
     open_period: bool,
+    solid_through_disk: bool = False,
 ) -> None:
     if not spans:
         return
@@ -369,6 +370,32 @@ def _build_zone_stack_cells(
     # 0.05 cm gap inside the tilted-shell box.
     sheet_area = _sector_area_cm2(spans, r_in_cm, r_out_cm)
     z_scale = _z_scaling(conical_pitch_deg)
+    if solid_through_disk:
+        # The sector's own stack stays the definition of the material. The
+        # disk's void and disc in this angle are filled with that material,
+        # so the wall runs the full pitch.
+        total_cm = sum(row.cm for row in zone_rows) + sum(row.cm for row in disk_rows)
+        if total_cm <= 0:
+            return
+        fill_name = material_choice.neutron_absorber
+        slab = _axial_region(
+            z_bot,
+            z_bot + total_cm,
+            conical_pitch_deg,
+            open_bottom=open_period,
+            open_top=open_period,
+        )
+        region = ring if slab is None else ring & slab
+        _add_cell(
+            cells,
+            tracked,
+            materials_dict,
+            fill_name,
+            region,
+            name=f"{zone_id}_0_{fill_name}",
+            volume=sheet_area * total_cm * z_scale,
+        )
+        return
     rows = stack_with_disk(zone_rows, disk_rows)
     active = [(index, row) for index, row in enumerate(rows) if row.cm > 0]
     z = z_bot
@@ -557,6 +584,7 @@ def _one_disk_universe(
             cells,
             conical_pitch_deg,
             open_period,
+            solid_through_disk=zone_id == "shield_absorber",
         )
 
     _build_hole_cells(
@@ -705,6 +733,11 @@ def make_app_slice_geometry(
         )
 
     pitch_cm = shared_stack_thickness_cm(setup)
+    if setup.absorber > 1e-12:
+        print(
+            "Shield absorber: solid wall over the full pitch "
+            "(void and disc in that sector replaced by the absorber)."
+        )
     fuel_thickness_cm, photovoltaic_thickness_cm = fuel_and_tpv_thickness_cm(setup)
     # The calculator offers one disk or the triangular cluster. Two disks are not a choice.
     raw_columns = int(round(float(setup.columns)))
