@@ -287,7 +287,6 @@ h1, h2, .fw-semibold {
   width: 2px;
   height: 14px;
   margin: -7px 0 0 -1px;
-  background: #dc3545;
   border-radius: 1px;
   pointer-events: none;
 }

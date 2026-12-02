@@ -942,8 +942,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 The reactor integrates in this browser. Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, shield, shell, and twelve section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. The red mark is the
-                geometry power, and the slider stops at twice that. Decay heat is always
+                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Marks show one third,
+                half (orange), two thirds, and the full geometry power in red. The slider stops at twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. The amber curve is the electricity the whole reactor produces from the
@@ -1011,13 +1011,23 @@ const LiveReactorPanel: React.FC<Props> = ({
                 remember(POWER_KEY, event.target.value);
               }}
             />
-            {geometryMark != null && (
-              <span
-                className="live-power-mark"
-                style={{ left: `calc(${geometryMark} * (100% - 12px) + 6px)` }}
-                title={`Geometry power ${formatPower(geometryKw)}`}
-              />
-            )}
+            {geometryMark != null &&
+              [
+                { fraction: 1 / 3, color: "#eab308", name: "One third of the geometry power" },
+                { fraction: 1 / 2, color: "#fd7e14", name: "Half the geometry power" },
+                { fraction: 2 / 3, color: "#c2410c", name: "Two thirds of the geometry power" },
+                { fraction: 1, color: "#dc3545", name: "Geometry power" },
+              ].map((mark) => (
+                <span
+                  key={mark.fraction}
+                  className="live-power-mark"
+                  style={{
+                    left: `calc(${mark.fraction * geometryMark} * (100% - 12px) + 6px)`,
+                    background: mark.color,
+                  }}
+                  title={`${mark.name}, ${formatPower(geometryKw * mark.fraction)}`}
+                />
+              ))}
           </div>
         </Form.Group>
       </div>
