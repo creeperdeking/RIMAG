@@ -3,7 +3,7 @@ import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
-import { RimaelLive, liveStepSeconds, type RimaelPoint } from "../../shared/rimaelModel";
+import { RimaelLive, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
 import { buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
@@ -12,7 +12,25 @@ import { InfoTip } from "./SimulationFieldLabel";
 
 const POWER_KEY = "rimael-live-power-kw";
 const SCALE_KEY = "rimael-live-scale";
+const START_KEY = "rimael-live-start";
 const SCALES = [1, 10, 60] as const;
+/** Cold metal, the same temperature as the TPV cell. */
+const AMBIENT_K = 298.15;
+type StartCondition = "cold" | "nominal" | "hot-scram";
+
+function storedStart(): StartCondition {
+  try {
+    const value = window.localStorage.getItem(START_KEY);
+    if (value === "cold" || value === "nominal" || value === "hot-scram") return value;
+  } catch {
+    /* storage may be unavailable */
+  }
+  return "nominal";
+}
+
+function formatCommandKw(kw: number): string {
+  return kw >= 1000 ? String(Number(kw.toPrecision(8))) : kw.toFixed(1);
+}
 
 export type LiveSample = {
   timeS: number;
@@ -660,6 +678,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   scaleRef.current = scale;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const [startCondition, setStartCondition] = useState<StartCondition>(storedStart);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -807,9 +826,23 @@ const LiveReactorPanel: React.FC<Props> = ({
     setSample(null);
     resetDisk();
     try {
-      const commandW = modelPowerW(powerKw);
+      let commandKw = Math.max(0, powerKw);
+      if (startCondition === "cold" || startCondition === "hot-scram") commandKw = 0;
+      else if (startCondition === "nominal" && fissionSetKw > 0) commandKw = fissionSetKw;
+      const commandText = formatCommandKw(commandKw);
+      setPowerText(commandText);
+      remember(POWER_KEY, commandText);
+      const commandW = modelPowerW(commandKw);
       const built = buildRimael(bodyRef.current as RimaelGeometry, rps);
-      const session = new RimaelLive(built.params, commandW, rps, liveStepSeconds(scaleRef.current));
+      let params = built.params;
+      let startClock: LiveStartClock | undefined;
+      if (startCondition === "cold") {
+        params = { ...params, fuelK: AMBIENT_K, shieldK: AMBIENT_K, shellK: AMBIENT_K, diskK: AMBIENT_K };
+        startClock = { useP0Fallback: false };
+      } else if (startCondition === "hot-scram" && fissionSetKw > 0) {
+        startClock = { pRef: modelPowerW(fissionSetKw), tOff: 0 };
+      }
+      const session = new RimaelLive(params, commandW, rps, liveStepSeconds(scaleRef.current), startClock);
       simRef.current = session;
       commandWRef.current = commandW;
       scramClockRef.current = null;
@@ -922,6 +955,23 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="live-reactor-split">
         <div className="live-reactor-controls">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2 position-relative">
+          <Form.Select
+            size="sm"
+            aria-label="Starting condition"
+            value={startCondition}
+            disabled={live || starting}
+            style={{ width: "11rem", flex: "0 0 auto" }}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value !== "cold" && value !== "nominal" && value !== "hot-scram") return;
+              setStartCondition(value);
+              remember(START_KEY, value);
+            }}
+          >
+            <option value="cold">Cold start</option>
+            <option value="nominal">Nominal power</option>
+            <option value="hot-scram">Hot scram</option>
+          </Form.Select>
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
           </Button>
@@ -950,7 +1000,10 @@ const LiveReactorPanel: React.FC<Props> = ({
             label="How the live reactor works"
             text={
               <>
-                The reactor integrates in this browser. Several times a second it reads the fission power and disk
+                The reactor integrates in this browser. The starting condition is applied when you press Start.
+                Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
+                the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
+                the nominal power. Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, shield, shell, and twelve section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Marks show one third,

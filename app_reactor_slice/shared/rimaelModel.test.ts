@@ -98,6 +98,12 @@ const steady = liveFuelPowerW({ cmdW: 1000, tS: 0, p0: 5000, eps: 1e-6, pLive: 0
 assert.ok(steady.powerW > 1000);
 assert.equal(steady.pRef, 1000);
 assert.equal(steady.tOff, -1);
+const cold = liveFuelPowerW({ cmdW: 0, tS: 0, p0: 5000, eps: 1e-6, pLive: 0, pRef: 0, tOff: -1, useP0Fallback: false });
+assert.equal(cold.powerW, 0);
+assert.equal(cold.pRef, 0);
+const hotScram = liveFuelPowerW({ cmdW: 0, tS: 0, p0: 5000, eps: 1e-6, pLive: 0, pRef: 1000, tOff: 0 });
+assert.equal(hotScram.pRef, 1000);
+assert.ok(hotScram.powerW > 0 && hotScram.powerW < 1000);
 
 const sim = new RimaelIntegrator(params);
 for (const ref of REFERENCE) {

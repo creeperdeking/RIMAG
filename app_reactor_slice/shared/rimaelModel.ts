@@ -289,6 +289,8 @@ export function liveFuelPowerW(input: {
   pLive: number;
   pRef: number;
   tOff: number;
+  /** A zero command with no history decays `p0`, unless this is set false for a cold start. */
+  useP0Fallback?: boolean;
 }): { powerW: number; pLive: number; pRef: number; tOff: number } {
   const { cmdW: cmd, tS: t, p0, eps } = input;
   let pRef = input.pRef;
@@ -306,6 +308,8 @@ export function liveFuelPowerW(input: {
     pRef = input.pLive;
     tOff = t - 1;
     qDecay = decayPowerW(pRef, tOff, t, eps);
+  } else if (input.useP0Fallback === false) {
+    qDecay = 0;
   } else {
     pRef = p0;
     tOff = t - 1;
@@ -471,14 +475,31 @@ export type LiveClock = {
   stepS: number;
 };
 
+export type LiveStartClock = {
+  /** Prior fission [W] already stored when the session opens. */
+  pRef?: number;
+  /** Shutdown time [s] for that prior fission. */
+  tOff?: number;
+  /** Cold start: a zero command with no history stays at zero power. */
+  useP0Fallback?: boolean;
+};
+
 /** Live session. The command is sampled on the same grid as `sample(0, liveStepS)`. */
 export class RimaelLive {
   readonly sim: RimaelIntegrator;
   readonly clock: LiveClock;
+  private readonly useP0Fallback: boolean;
 
-  constructor(params: RimaelParams, commandW: number, rps: number, stepS: number) {
+  constructor(params: RimaelParams, commandW: number, rps: number, stepS: number, start?: LiveStartClock) {
     this.sim = new RimaelIntegrator(params, { heatW: commandW, rps });
-    this.clock = { pLive: commandW, pRef: 0, tOff: -1, nextSample: 0, stepS };
+    this.useP0Fallback = start?.useP0Fallback !== false;
+    this.clock = {
+      pLive: commandW,
+      pRef: start?.pRef ?? 0,
+      tOff: start?.tOff ?? -1,
+      nextSample: 0,
+      stepS,
+    };
     this.readCommand(commandW, rps);
     this.clock.nextSample = stepS;
   }
@@ -492,6 +513,7 @@ export class RimaelLive {
       pLive: this.clock.pLive,
       pRef: this.clock.pRef,
       tOff: this.clock.tOff,
+      useP0Fallback: this.useP0Fallback,
     });
     this.clock.pLive = next.pLive;
     this.clock.pRef = next.pRef;
