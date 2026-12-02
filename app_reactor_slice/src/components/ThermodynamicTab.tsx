@@ -727,12 +727,10 @@ const ThermodynamicTab: React.FC<Props> = ({
                         including on the shield arcs. The shield is one graphite mass that starts at the disk
                         temperature. The vacuum shell is its own node, and the cells at{" "}
                         {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
-                        the speed above until 4 min, then stops. A shorter run ends while it is still turning. The
-                        menu picks which of the twelve sections is drawn. Section 0 is the window that starts at 0°,
-                        on the fuel. While the disk turns, every section spends the same share of the turn on each
-                        arc, so it stays near the disk mean. After shutdown the disk stops and that section stays on
-                        the arc at its start angle. The first compile can take a couple of minutes; later runs reuse
-                        the binary.
+                        the speed above for the whole run. The menu picks which of the twelve sections is drawn.
+                        Section 0 is the window that starts at 0°, on the fuel. While the disk turns, every section
+                        spends the same share of the turn on each arc, so it stays near the disk mean. The first
+                        compile can take a couple of minutes; later runs reuse the binary.
                       </>
                     }
                   />

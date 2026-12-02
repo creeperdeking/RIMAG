@@ -138,7 +138,7 @@ export type RimaelRunOptions = {
   absorberThicknessCm?: number;
   /** Simulation length [min]. Default 700 s. */
   runTimeMin?: number;
-  /** Disk speed until shutdown [rev/s]. Default 0.2. */
+  /** Disk speed [rev/s]. Default 0.2. */
   diskRps?: number;
 };
 
