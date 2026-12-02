@@ -501,7 +501,7 @@ async function regenerateAppMoIfNeeded() {
   if (!fs.existsSync(MAKE_APP)) {
     throw new RimaelRunnerError(`Missing ${MAKE_APP}`);
   }
-  const result = await runCommand("python", [MAKE_APP], {
+  const result = await runCommand("python3", [MAKE_APP], {
     cwd: MODEL_DIR,
     timeoutMs: 60_000,
   });
