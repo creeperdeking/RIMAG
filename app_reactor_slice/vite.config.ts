@@ -579,7 +579,12 @@ function rimaelApi(): Plugin {
             const value = Number(record[key]);
             return Number.isFinite(value) ? value : undefined;
           };
-          updateLiveControl({ powerW: num("power_w"), rps: num("disk_rps"), scale: num("time_scale") });
+          updateLiveControl({
+            powerW: num("power_w"),
+            rps: num("disk_rps"),
+            scale: num("time_scale"),
+            scram: record.scram === true,
+          });
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify({ ok: true, ...liveSnapshot(), history: undefined }));
         })

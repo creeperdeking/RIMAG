@@ -10,6 +10,7 @@ import {
   rimaelLaunchSpec,
   type RimaelRunOptions,
 } from "./rimaelRunner";
+import { SCRAM_MODEL_S, scramCommandW } from "./scramCommand";
 
 export type LiveSample = {
   timeS: number;
@@ -28,7 +29,7 @@ export type LiveEvent =
   | { type: "ready"; running: boolean; message: string }
   | { type: "status"; running: boolean; message: string }
   | { type: "sample"; sample: LiveSample }
-  | { type: "control"; powerW: number; rps: number; scale: number }
+  | { type: "control"; powerW: number; rps: number; scale: number; scramming: boolean }
   | { type: "done"; message: string }
   | { type: "reset" }
   | { type: "error"; message: string };
@@ -36,6 +37,13 @@ export type LiveEvent =
 const CONTROL = path.join(RIMAEL_WORK_DIR, "live_control.txt");
 const STATE = path.join(RIMAEL_WORK_DIR, "live_state.txt");
 const HISTORY_CAP = 24000;
+
+type Scram = {
+  startPowerW: number;
+  /** Model seconds since the scram began. Wall time counts only through the time scale. */
+  elapsedS: number;
+  markMs: number;
+};
 
 type Listener = (event: LiveEvent) => void;
 
@@ -52,6 +60,8 @@ type Session = {
   running: boolean;
   message: string;
   token: number;
+  scram: Scram | null;
+  scramTimer: NodeJS.Timeout | null;
 };
 
 let session: Session | null = null;
@@ -224,6 +234,8 @@ function ensureSession(): Session {
       running: false,
       message: "Idle",
       token: 0,
+      scram: null,
+      scramTimer: null,
     };
   }
   return session;
@@ -257,13 +269,68 @@ export function subscribeLive(listener: Listener): () => void {
   };
 }
 
-export function updateLiveControl(input: { powerW?: number; rps?: number; scale?: number }): void {
+function emitControl(): void {
+  if (!session) return;
+  emit({
+    type: "control",
+    powerW: session.powerW,
+    rps: session.rps,
+    scale: session.scale,
+    scramming: session.scram != null,
+  });
+}
+
+function cancelScram(): void {
+  if (!session) return;
+  if (session.scramTimer) clearInterval(session.scramTimer);
+  session.scramTimer = null;
+  session.scram = null;
+}
+
+function tickScram(): void {
+  const current = session;
+  if (!current?.scram || !current.running) {
+    cancelScram();
+    return;
+  }
+  const now = Date.now();
+  const wallS = Math.max(0, (now - current.scram.markMs) / 1000);
+  current.scram.markMs = now;
+  current.scram.elapsedS += wallS * current.scale;
+  current.powerW = scramCommandW(current.scram.startPowerW, current.scram.elapsedS);
+  if (current.scram.elapsedS >= SCRAM_MODEL_S) cancelScram();
+  writeControl(current.powerW, current.rps, current.scale, true);
+  emitControl();
+}
+
+function beginScram(): void {
+  if (!session?.running || session.powerW <= 0) return;
+  if (session.scramTimer) clearInterval(session.scramTimer);
+  session.scram = { startPowerW: session.powerW, elapsedS: 0, markMs: Date.now() };
+  session.scramTimer = setInterval(tickScram, 20);
+  writeControl(session.powerW, session.rps, session.scale, true);
+  emitControl();
+}
+
+export function updateLiveControl(input: {
+  powerW?: number;
+  rps?: number;
+  scale?: number;
+  scram?: boolean;
+}): void {
   if (!session?.running) return;
-  if (input.powerW != null) session.powerW = clampPower(input.powerW);
   if (input.rps != null) session.rps = clampRps(input.rps);
   if (input.scale != null) session.scale = clampScale(input.scale);
+  if (input.scram) {
+    beginScram();
+    return;
+  }
+  if (input.powerW != null) {
+    cancelScram();
+    session.powerW = clampPower(input.powerW);
+  }
   writeControl(session.powerW, session.rps, session.scale, true);
-  emit({ type: "control", powerW: session.powerW, rps: session.rps, scale: session.scale });
+  emitControl();
 }
 
 export function resetLive(): void {
@@ -283,6 +350,7 @@ export function resetLive(): void {
 
 export function stopLive(silent = false): void {
   liveToken += 1;
+  cancelScram();
   if (!session) return;
   writeControl(session.powerW, session.rps, session.scale, false);
   const child = session.child;
@@ -387,6 +455,7 @@ export async function startLive(
     child.on("close", (code) => {
       if (token !== liveToken || !session || session.child !== child) return;
       pumpState();
+      cancelScram();
       session.running = false;
       session.child = null;
       if (session.timer) clearInterval(session.timer);

@@ -92,7 +92,7 @@ type StreamEvent =
   | ReadyEvent
   | { type: "status"; running?: boolean; message?: string }
   | { type: "sample"; sample: LiveSample }
-  | { type: "control"; powerW: number; rps: number; scale: number }
+  | { type: "control"; powerW: number; rps: number; scale: number; scramming?: boolean }
   | { type: "done"; message?: string }
   | { type: "reset" }
   | { type: "error"; message?: string };
@@ -496,17 +496,11 @@ const LiveReactorPanel: React.FC<Props> = ({
   const rpsNow = Math.min(1, Math.max(0, Number(diskRps)));
   const rpsRef = useRef(0);
   rpsRef.current = Number.isFinite(rpsNow) ? rpsNow : 0;
-  const scramTimer = useRef<number | null>(null);
   const [scramming, setScramming] = useState(false);
-
-  const stopScram = () => {
-    if (scramTimer.current == null) return;
-    window.clearInterval(scramTimer.current);
-    scramTimer.current = null;
-    setScramming(false);
-  };
-
-  useEffect(() => () => stopScram(), []);
+  const scramRef = useRef(false);
+  scramRef.current = scramming;
+  const powerRef = useRef(powerText);
+  powerRef.current = powerText;
 
   const resetDisk = () => {
     angleRef.current = 0;
@@ -551,10 +545,21 @@ const LiveReactorPanel: React.FC<Props> = ({
           const older = next.slice(0, next.length - 6000).filter((_, index) => index % 2 === 0);
           return [...older, ...recent];
         });
+      } else if (data.type === "control") {
+        if (!liveRef.current || (!data.scramming && !scramRef.current)) return;
+        const text = (data.powerW / 1000).toFixed(1);
+        setPowerText(text);
+        remember(POWER_KEY, text);
+        scramRef.current = Boolean(data.scramming);
+        setScramming(Boolean(data.scramming));
       } else if (data.type === "done") {
+        liveRef.current = false;
+        setScramming(false);
         setLive(false);
         if (data.message) setMessage(data.message);
       } else if (data.type === "reset") {
+        liveRef.current = false;
+        setScramming(false);
         setLive(false);
         setStarting(false);
         setSample(null);
@@ -592,19 +597,22 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (!live || scramming) return;
-    const powerKw = Number(powerText);
+    if (!live) return;
     const rps = Math.min(1, Math.max(0, Number(diskRps)));
-    if (!Number.isFinite(powerKw) || powerKw < 0 || !Number.isFinite(rps)) return;
+    const sendPower = !scramming;
+    const powerKw = Number(powerText);
+    if (!Number.isFinite(rps) || (sendPower && (!Number.isFinite(powerKw) || powerKw < 0))) return;
     const handle = window.setTimeout(() => {
+      const body: Record<string, number> = { disk_rps: rps, time_scale: scale };
+      if (sendPower) body.power_w = powerKw * 1000;
       void fetch("/api/rimael/live/control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ power_w: powerKw * 1000, disk_rps: rps, time_scale: scale }),
+        body: JSON.stringify(body),
       });
     }, 150);
     return () => window.clearTimeout(handle);
-  }, [live, powerText, diskRps, scale, scramming]);
+  }, [live, diskRps, scale, scramming, scramming ? "" : powerText]);
 
   const powerKw = Number(powerText);
   const sliderMax = Math.max(10, nominalKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
@@ -659,8 +667,23 @@ const LiveReactorPanel: React.FC<Props> = ({
     }
   };
 
+  const postPower = (powerKw: number) => {
+    if (!liveRef.current || !Number.isFinite(powerKw) || powerKw < 0) return;
+    void fetch("/api/rimael/live/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        power_w: powerKw * 1000,
+        disk_rps: rpsRef.current,
+        time_scale: scaleRef.current,
+      }),
+    });
+  };
+
   const onStop = async () => {
-    stopScram();
+    liveRef.current = false;
+    scramRef.current = false;
+    setScramming(false);
     setLive(false);
     await fetch("/api/rimael/live/stop", { method: "POST" });
     setMessage("Stopped");
@@ -668,32 +691,29 @@ const LiveReactorPanel: React.FC<Props> = ({
 
   const onScram = () => {
     const startKw = Number(powerText);
-    if (!Number.isFinite(startKw) || startKw <= 0 || scramTimer.current != null) return;
-    const started = performance.now();
+    if (!liveRef.current || !Number.isFinite(startKw) || startKw <= 0 || scramRef.current) return;
+    scramRef.current = true;
     setScramming(true);
-    scramTimer.current = window.setInterval(() => {
-      const fraction = Math.min(1, (performance.now() - started) / 3000);
-      const kw = fraction >= 1 ? 0 : startKw * (1 - fraction);
-      const text = kw.toFixed(1);
-      setPowerText(text);
-      remember(POWER_KEY, text);
-      if (liveRef.current) {
-        void fetch("/api/rimael/live/control", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            power_w: kw * 1000,
-            disk_rps: rpsRef.current,
-            time_scale: scaleRef.current,
-          }),
-        });
+    void fetch("/api/rimael/live/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scram: true,
+        disk_rps: rpsRef.current,
+        time_scale: scaleRef.current,
+      }),
+    }).then((response) => {
+      if (!response.ok) {
+        scramRef.current = false;
+        setScramming(false);
       }
-      if (fraction >= 1) stopScram();
-    }, 100);
+    });
   };
 
   const onReset = async () => {
-    stopScram();
+    liveRef.current = false;
+    scramRef.current = false;
+    setScramming(false);
     setStarting(false);
     setLive(false);
     setSample(null);
@@ -725,7 +745,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           <Button
             size="sm"
             variant="danger"
-            disabled={scramming || !Number.isFinite(powerKw) || powerKw <= 0}
+            disabled={!live || scramming || !Number.isFinite(powerKw) || powerKw <= 0}
             onClick={onScram}
           >
             Scram
@@ -742,8 +762,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. A power of 0 is a shutdown at that moment. The
                 fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
-                Scram lowers the command to zero over the next 3 seconds, and the decay heat begins at the end of
-                that ramp.
+                Scram lowers the command to zero over the next 3 seconds of model time, so a faster time scale
+                finishes the ramp sooner. The decay heat begins when the command reaches zero.
               </>
             }
           />
@@ -760,7 +780,12 @@ const LiveReactorPanel: React.FC<Props> = ({
             value={powerText}
             style={{ width: "7rem" }}
             onChange={(event) => {
-              stopScram();
+              if (scramRef.current) {
+                scramRef.current = false;
+                setScramming(false);
+                const value = Number(event.target.value);
+                postPower(Number.isFinite(value) && value >= 0 ? value : Number(powerRef.current));
+              }
               setPowerText(event.target.value);
               const value = Number(event.target.value);
               if (Number.isFinite(value) && value >= 0) remember(POWER_KEY, String(value));
@@ -778,7 +803,11 @@ const LiveReactorPanel: React.FC<Props> = ({
             step={nominalKw > 50 ? 1 : 0.1}
             value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
             onChange={(event) => {
-              stopScram();
+              if (scramRef.current) {
+                scramRef.current = false;
+                setScramming(false);
+                postPower(Number(event.target.value));
+              }
               setPowerText(event.target.value);
               remember(POWER_KEY, event.target.value);
             }}
