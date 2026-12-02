@@ -177,8 +177,9 @@ export function modelicaFuelHeatingPowerW(
 
 /**
  * Modelica per-face factor for one sector window fully on an arc.
- * Twelve sectors rotate together. The time average of one sector's overlap
- * fraction is the arc fraction, and each sector has two faces, so
+ * Twelve sectors rotate together. The shield path is zero unless the whole
+ * section is on the arc, then a constant gain. That gain is chosen so the
+ * time average still equals the arc fraction. Each sector has two faces, so
  * 2 · N · arcFrac · value_face = value over the whole area.
  */
 export function perFaceFullWindow(
