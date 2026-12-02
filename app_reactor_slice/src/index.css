@@ -114,6 +114,15 @@ h1, h2, .fw-semibold {
   padding-right: 0;
 }
 
+.thermo-subtabs {
+  gap: 0.15rem;
+}
+
+.thermo-subtabs .nav-link {
+  font-size: 0.875rem;
+  padding: 0.35rem 0.75rem;
+}
+
 .powerplant-grid {
   min-width: 12rem;
 }

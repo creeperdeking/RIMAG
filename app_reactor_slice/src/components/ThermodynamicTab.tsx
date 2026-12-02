@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Col, Form, Row } from "react-bootstrap";
+import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import LiveReactorPanel from "./LiveReactorPanel";
 import { InfoTip } from "./SimulationFieldLabel";
@@ -511,6 +511,34 @@ const ThermodynamicTab: React.FC<Props> = ({
     }
   };
 
+  const diskSpeedFields = (id: string) => (
+    <>
+      <Form.Group controlId={id}>
+        <Form.Label className="small mb-1">Disk speed (rev/s)</Form.Label>
+        <Form.Control
+          size="sm"
+          type="number"
+          min={0}
+          max={20}
+          step={0.05}
+          value={diskRps}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDiskRps(text);
+            const rps = Number(text);
+            if (Number.isFinite(rps)) onNumericChange?.("rimael_disk_rps", rps);
+          }}
+          style={{ width: "6.5rem" }}
+        />
+      </Form.Group>
+      <div className="small text-secondary pb-1">
+        One disk, <strong>{diskSpin ? diskSpin.massKg.toFixed(0) : "—"} kg</strong>
+        {" · kinetic energy "}
+        <strong>{diskSpin ? formatKineticEnergy(diskSpin.energyJ) : "—"}</strong>
+      </div>
+    </>
+  );
+
   return (
     <Row className="g-4">
       <Col>
@@ -576,74 +604,16 @@ const ThermodynamicTab: React.FC<Props> = ({
                 }
               />
             </h2>
-            <div className="d-flex align-items-center gap-2">
-              <Form.Label htmlFor="disk-section-select" className="small mb-0 text-nowrap">
-                Disk section
-              </Form.Label>
-              <Form.Select
-                id="disk-section-select"
-                size="sm"
-                aria-label="Disk section to display"
-                style={{ width: "11rem" }}
-                value={sectionIndex}
-                onChange={(event) => onNumericChange?.("rimael_section", Number(event.target.value))}
-              >
-                {Array.from({ length: RIMAEL_N_SECTIONS }, (_, index) => (
-                  <option key={index} value={index}>
-                    Section {index} · {index * 30}°
-                  </option>
-                ))}
-              </Form.Select>
-              <Button size="sm" variant="primary" disabled={running} onClick={() => void onRunRim()}>
-                {running ? "Running…" : "Run Sim"}
-              </Button>
-            </div>
           </div>
-          <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
-            <Form.Group controlId="run-time-min">
-              <Form.Label className="small mb-1">Run time (min)</Form.Label>
-              <Form.Control
-                size="sm"
-                type="number"
-                min={0.1}
-                max={180}
-                step={0.5}
-                value={runTimeMin}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  setRunTimeMin(text);
-                  const minutes = Number(text);
-                  if (Number.isFinite(minutes)) onNumericChange?.("rimael_run_min", minutes);
-                }}
-                style={{ width: "6.5rem" }}
-              />
-            </Form.Group>
-            <Form.Group controlId="disk-rps">
-              <Form.Label className="small mb-1">Disk speed (rev/s)</Form.Label>
-              <Form.Control
-                size="sm"
-                type="number"
-                min={0}
-                max={20}
-                step={0.05}
-                value={diskRps}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  setDiskRps(text);
-                  const rps = Number(text);
-                  if (Number.isFinite(rps)) onNumericChange?.("rimael_disk_rps", rps);
-                }}
-                style={{ width: "6.5rem" }}
-              />
-            </Form.Group>
-            <div className="small text-secondary pb-1">
-              One disk,{" "}
-              <strong>{diskSpin ? diskSpin.massKg.toFixed(0) : "—"} kg</strong>
-              {" · kinetic energy "}
-              <strong>{diskSpin ? formatKineticEnergy(diskSpin.energyJ) : "—"}</strong>
-            </div>
-          </div>
-          <LiveReactorPanel
+          <Tabs
+            defaultActiveKey="live"
+            className="thermo-subtabs mb-3"
+            mountOnEnter
+            unmountOnExit={false}
+          >
+            <Tab eventKey="live" title="Live reactor">
+              <div className="d-flex flex-wrap align-items-end gap-3 mb-2">{diskSpeedFields("live-disk-rps")}</div>
+              <LiveReactorPanel
             geometryBody={{
               fuel_temp_c: setup.fuel_temp_c,
               fuel_emissivity: setup.fuel_emissivity,
@@ -679,42 +649,92 @@ const ThermodynamicTab: React.FC<Props> = ({
             tpvArcFrac={circuitArcs.tpvArcFrac}
             shield2ArcFrac={circuitArcs.shield2ArcFrac}
             batchRunning={running}
-          />
-          <p className="small text-secondary mb-3">
-            Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on, including on the
-            shield arcs. The shield is one graphite mass that starts at the disk temperature. The vacuum shell is its
-            own node, and the cells at {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption.
-            The disk turns at the speed above until 4 min, then stops. A shorter run ends while it is still turning.
-            The menu picks which of the twelve sections is drawn. Section 0 is the window
-            that starts at 0°, on the fuel. While the disk turns, every section spends the same share of the turn
-            on each arc, so it stays near the disk mean. After shutdown the disk stops and that section stays on
-            the arc at its start angle. The first compile can take a couple of minutes; later runs reuse the binary.
-          </p>
-          {error && (
-            <Alert variant="danger" className="py-2 px-3 small">
-              {error}
-            </Alert>
-          )}
-          {trace && (
-            <>
-              <div className="small text-secondary mb-2">
-                {trace.message}
-                {" · "}
-                {trace.timeS.length} samples · final{" "}
-                {trace.fuelTempC[trace.fuelTempC.length - 1]?.toFixed(1)} °C at {trace.stopTimeS.toFixed(0)} s
-              </div>
-              <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
-              {sectionSeries(trace, sectionIndex).length === 0 && (
-                <div className="small text-secondary mt-2">
-                  This run did not record section {sectionIndex}. Run Sim again to load all twelve.
+              />
+            </Tab>
+            <Tab eventKey="static" title="Static sim">
+              <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-2">
+                <div className="d-flex flex-wrap align-items-end gap-3">
+                  <Form.Group controlId="run-time-min">
+                    <Form.Label className="small mb-1">Run time (min)</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="number"
+                      min={0.1}
+                      max={180}
+                      step={0.5}
+                      value={runTimeMin}
+                      onChange={(event) => {
+                        const text = event.target.value;
+                        setRunTimeMin(text);
+                        const minutes = Number(text);
+                        if (Number.isFinite(minutes)) onNumericChange?.("rimael_run_min", minutes);
+                      }}
+                      style={{ width: "6.5rem" }}
+                    />
+                  </Form.Group>
+                  {diskSpeedFields("static-disk-rps")}
                 </div>
+                <div className="d-flex align-items-center gap-2">
+                  <Form.Label htmlFor="disk-section-select" className="small mb-0 text-nowrap">
+                    Disk section
+                  </Form.Label>
+                  <Form.Select
+                    id="disk-section-select"
+                    size="sm"
+                    aria-label="Disk section to display"
+                    style={{ width: "11rem" }}
+                    value={sectionIndex}
+                    onChange={(event) => onNumericChange?.("rimael_section", Number(event.target.value))}
+                  >
+                    {Array.from({ length: RIMAEL_N_SECTIONS }, (_, index) => (
+                      <option key={index} value={index}>
+                        Section {index} · {index * 30}°
+                      </option>
+                    ))}
+                  </Form.Select>
+                  <Button size="sm" variant="primary" disabled={running} onClick={() => void onRunRim()}>
+                    {running ? "Running…" : "Run Sim"}
+                  </Button>
+                </div>
+              </div>
+              <p className="small text-secondary mb-3">
+                Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on, including on
+                the shield arcs. The shield is one graphite mass that starts at the disk temperature. The vacuum
+                shell is its own node, and the cells at {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the
+                air-bridge absorption. The disk turns at the speed above until 4 min, then stops. A shorter run ends
+                while it is still turning. The menu picks which of the twelve sections is drawn. Section 0 is the
+                window that starts at 0°, on the fuel. While the disk turns, every section spends the same share of
+                the turn on each arc, so it stays near the disk mean. After shutdown the disk stops and that section
+                stays on the arc at its start angle. The first compile can take a couple of minutes; later runs reuse
+                the binary.
+              </p>
+              {error && (
+                <Alert variant="danger" className="py-2 px-3 small">
+                  {error}
+                </Alert>
               )}
-            </>
-          )}
-          {!trace && !running && !error && (
-            <div className="small text-secondary">Click Run Sim to simulate and plot fuel temperature.</div>
-          )}
-          {running && <div className="small text-secondary">OpenModelica is simulating…</div>}
+              {trace && (
+                <>
+                  <div className="small text-secondary mb-2">
+                    {trace.message}
+                    {" · "}
+                    {trace.timeS.length} samples · final{" "}
+                    {trace.fuelTempC[trace.fuelTempC.length - 1]?.toFixed(1)} °C at {trace.stopTimeS.toFixed(0)} s
+                  </div>
+                  <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
+                  {sectionSeries(trace, sectionIndex).length === 0 && (
+                    <div className="small text-secondary mt-2">
+                      This run did not record section {sectionIndex}. Run Sim again to load all twelve.
+                    </div>
+                  )}
+                </>
+              )}
+              {!trace && !running && !error && (
+                <div className="small text-secondary">Click Run Sim to simulate and plot fuel temperature.</div>
+              )}
+              {running && <div className="small text-secondary">OpenModelica is simulating…</div>}
+            </Tab>
+          </Tabs>
         </div>
       </Col>
     </Row>

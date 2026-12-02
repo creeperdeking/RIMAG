@@ -672,9 +672,8 @@ const LiveReactorPanel: React.FC<Props> = ({
   };
 
   return (
-    <div className="mb-4 pb-3 border-bottom">
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-        <h2 className="h6 mb-0">Live reactor control</h2>
+    <div>
+      <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2">
         <div className="d-flex gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
