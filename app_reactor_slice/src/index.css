@@ -835,7 +835,6 @@ button.simulation-run-list-item {
 .chart-hover-svg.rimael-fuel-chart.is-panning {
   cursor: grabbing;
 }
-}
 
 .chart-tip {
   position: fixed;
