@@ -1138,13 +1138,14 @@ const LiveReactorPanel: React.FC<Props> = ({
     <div>
       <div className="live-reactor-split">
         <div className="live-reactor-controls">
-      <div className="d-flex flex-wrap align-items-center gap-2 mb-2 position-relative">
+      <div className="mb-2 position-relative">
           <Form.Select
             size="sm"
             aria-label="Starting condition"
             value={startCondition}
             disabled={live || starting}
-            style={{ width: "18.5rem", flex: "0 0 auto" }}
+            className="mb-2"
+            style={{ width: "18.5rem" }}
             onChange={(event) => {
               const value = event.target.value;
               if (!isStartCondition(value)) return;
@@ -1156,6 +1157,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             <option value="hot-scram">Hot scram</option>
             <option value="hot-scram-stopped">Hot scram with stopped disk</option>
           </Form.Select>
+          <div className="d-flex flex-wrap align-items-center gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
           </Button>
@@ -1232,6 +1234,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             ))}
           </div>
           </div>
+      </div>
       </div>
       {speedControl}
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
