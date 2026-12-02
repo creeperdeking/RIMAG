@@ -392,9 +392,9 @@ const LiveReactorPanel: React.FC<Props> = ({
   scaleRef.current = scale;
   const liveRef = useRef(live);
   liveRef.current = live;
-  const rpsNow = Number(diskRps);
+  const rpsNow = Math.min(1, Math.max(0, Number(diskRps)));
   const rpsRef = useRef(0);
-  rpsRef.current = Number.isFinite(rpsNow) && rpsNow >= 0 ? rpsNow : 0;
+  rpsRef.current = Number.isFinite(rpsNow) ? rpsNow : 0;
 
   const resetDisk = () => {
     angleRef.current = 0;
@@ -471,8 +471,8 @@ const LiveReactorPanel: React.FC<Props> = ({
   useEffect(() => {
     if (!live) return;
     const powerKw = Number(powerText);
-    const rps = Number(diskRps);
-    if (!Number.isFinite(powerKw) || powerKw < 0 || !Number.isFinite(rps) || rps < 0) return;
+    const rps = Math.min(1, Math.max(0, Number(diskRps)));
+    if (!Number.isFinite(powerKw) || powerKw < 0 || !Number.isFinite(rps)) return;
     const handle = window.setTimeout(() => {
       void fetch("/api/rimael/live/control", {
         method: "POST",
@@ -492,13 +492,13 @@ const LiveReactorPanel: React.FC<Props> = ({
   const hi = knownSections.length ? Math.max(...knownSections) : null;
 
   const onStart = async () => {
-    const rps = Number(diskRps);
+    const rps = Math.min(1, Math.max(0, Number(diskRps)));
     if (!Number.isFinite(powerKw) || powerKw < 0) {
       setError("Reactor power must be zero or a positive number of kilowatts.");
       return;
     }
-    if (!Number.isFinite(rps) || rps < 0) {
-      setError("Disk speed must be zero or a positive number of revolutions per second.");
+    if (!Number.isFinite(rps)) {
+      setError("Disk speed must be between 0 and 1 revolution per second.");
       return;
     }
     setStarting(true);
@@ -610,7 +610,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         </div>
       </div>
       <div className="small text-secondary mb-2">
-        Disk speed is the field above. {message}
+        {message}
         {sample
           ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
           : ""}
