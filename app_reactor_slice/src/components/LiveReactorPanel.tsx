@@ -3,6 +3,9 @@ import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
+import { RimaelLive, liveStepSeconds, type RimaelPoint } from "../../shared/rimaelModel";
+import { buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
+import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
@@ -54,19 +57,19 @@ function mod360(deg: number): number {
 }
 
 /** Unwrapped angle, degrees, from the recorded speed. A step backwards starts over. */
-function travelFromHistory(history: LiveSample[]): number {
-  let travel = 0;
-  let prevT: number | null = null;
-  for (const sample of history) {
-    if (prevT != null && sample.timeS + 0.5 < prevT) {
-      travel = 0;
-      prevT = null;
-    }
-    const dt = prevT == null ? 0 : sample.timeS - prevT;
-    if (dt > 1e-6) travel += 360 * Math.max(0, sample.rps) * dt;
-    prevT = sample.timeS;
-  }
-  return travel;
+function sampleFromPoint(point: RimaelPoint): LiveSample {
+  const celsius = (kelvin: number) => kelvin - 273.15;
+  const sectionTempsC = point.sectionK.map(celsius);
+  return {
+    timeS: point.timeS,
+    powerW: point.powerW,
+    rps: point.rps,
+    fuelC: celsius(point.fuelK),
+    shellC: celsius(point.shellK),
+    shieldC: celsius(point.shieldK),
+    section0C: sectionTempsC[0],
+    sectionTempsC,
+  };
 }
 
 function polar(radius: number, deg: number): [number, number] {
@@ -122,22 +125,6 @@ function applyDiskPaint(
     if (average.textContent !== text) average.textContent = text;
   }
 }
-
-type ReadyEvent = {
-  type: "ready";
-  running?: boolean;
-  message?: string;
-  history?: LiveSample[];
-};
-
-type StreamEvent =
-  | ReadyEvent
-  | { type: "status"; running?: boolean; message?: string }
-  | { type: "sample"; sample: LiveSample }
-  | { type: "control"; powerW: number; rps: number; scale: number; scramming?: boolean }
-  | { type: "done"; message?: string }
-  | { type: "reset" }
-  | { type: "error"; message?: string };
 
 type Props = {
   geometryBody: Record<string, number>;
@@ -678,6 +665,13 @@ const LiveReactorPanel: React.FC<Props> = ({
   scramRef.current = scramming;
   const powerRef = useRef(powerText);
   powerRef.current = powerText;
+  const simRef = useRef<RimaelLive | null>(null);
+  const commandWRef = useRef(0);
+  const scramClockRef = useRef<{ startW: number; elapsedS: number } | null>(null);
+  const kwFromModelRef = useRef(reactorKwFromModel);
+  kwFromModelRef.current = reactorKwFromModel;
+  const modelPowerRef = useRef(modelPowerW);
+  modelPowerRef.current = modelPowerW;
 
   const resetDisk = () => {
     angleRef.current = 0;
@@ -687,81 +681,56 @@ const LiveReactorPanel: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    const source = new EventSource("/api/rimael/live/stream");
-    source.onmessage = (event) => {
-      const data = JSON.parse(event.data) as StreamEvent;
-      if (data.type === "ready" || data.type === "status") {
-        if (typeof data.running === "boolean") setLive(data.running);
-        if (data.type === "ready" && Array.isArray(data.history) && data.history.length) {
-          setSamples(data.history);
-          const latest = data.history[data.history.length - 1];
-          setSample(latest);
-          if (!liveRef.current) {
-            const travel = travelFromHistory(data.history);
-            travelRef.current = travel;
-            angleRef.current = mod360(travel);
-            sectionsRef.current = sectionsOf(latest);
-            applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, false);
-          }
-        }
-      } else if (data.type === "sample") {
-        setSample(data.sample);
-        sectionsRef.current = sectionsOf(data.sample);
-        setSamples((prev) => {
-          const last = prev[prev.length - 1];
-          if (last && data.sample.timeS <= last.timeS + 1e-9) {
-            const next = prev.slice();
-            next[next.length - 1] = data.sample;
-            return next;
-          }
-          const next = prev.slice();
-          next.push(data.sample);
-          if (next.length <= 24000) return next;
-          const recent = next.slice(-6000);
-          const older = next.slice(0, next.length - 6000).filter((_, index) => index % 2 === 0);
-          return [...older, ...recent];
-        });
-      } else if (data.type === "control") {
-        if (!liveRef.current || (!data.scramming && !scramRef.current)) return;
-        const text = reactorKwFromModel(data.powerW).toFixed(1);
-        setPowerText(text);
-        remember(POWER_KEY, text);
-        scramRef.current = Boolean(data.scramming);
-        setScramming(Boolean(data.scramming));
-      } else if (data.type === "done") {
-        liveRef.current = false;
-        setScramming(false);
-        setLive(false);
-      } else if (data.type === "reset") {
-        liveRef.current = false;
-        setScramming(false);
-        setLive(false);
-        setStarting(false);
-        setSample(null);
-        setSamples([]);
-        setError(null);
-        resetDisk();
-      } else if (data.type === "error") {
-        setError(data.message || "The live simulation failed.");
-        setLive(false);
-      }
-    };
-    source.onerror = () => {
-      /* The browser reconnects. A missing dev server surfaces on Start. */
-    };
-    return () => source.close();
-  }, []);
-
-  useEffect(() => {
     let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      const wall = Math.max(0, (now - last) / 1000);
       last = now;
+      const paintDt = Math.min(0.05, wall);
+      const stepWall = Math.min(0.25, wall);
+      const sim = simRef.current;
+      if (liveRef.current && sim) {
+        if (scramRef.current && scramClockRef.current) {
+          const clock = scramClockRef.current;
+          clock.elapsedS += stepWall * scaleRef.current;
+          const cmd = scramCommandW(clock.startW, clock.elapsedS);
+          commandWRef.current = cmd;
+          const text = kwFromModelRef.current(cmd).toFixed(1);
+          if (text !== powerRef.current) {
+            powerRef.current = text;
+            setPowerText(text);
+            remember(POWER_KEY, text);
+          }
+          if (clock.elapsedS >= SCRAM_MODEL_S) {
+            scramRef.current = false;
+            scramClockRef.current = null;
+            setScramming(false);
+          }
+        }
+        const taken = sim.advance(stepWall * scaleRef.current, () => commandWRef.current, () => rpsRef.current);
+        if (taken.length) {
+          const converted = taken.map(sampleFromPoint);
+          const latest = converted[converted.length - 1];
+          sectionsRef.current = sectionsOf(latest);
+          setSample(latest);
+          setSamples((prev) => {
+            const next = prev.slice();
+            for (const item of converted) {
+              const lastSample = next[next.length - 1];
+              if (lastSample && item.timeS <= lastSample.timeS + 1e-9) next[next.length - 1] = item;
+              else next.push(item);
+            }
+            if (next.length <= 24000) return next;
+            const recent = next.slice(-6000);
+            const older = next.slice(0, next.length - 6000).filter((_, index) => index % 2 === 0);
+            return [...older, ...recent];
+          });
+        }
+      }
       const turning = liveRef.current && rpsRef.current > 0;
       movingRef.current = turning;
       if (turning && scaleRef.current === 1) {
-        const delta = 360 * rpsRef.current * dt;
+        const delta = 360 * rpsRef.current * paintDt;
         travelRef.current += delta;
         angleRef.current = mod360(travelRef.current);
       }
@@ -773,22 +742,11 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (!live) return;
-    const rps = Math.min(1, Math.max(0, Number(diskRps)));
-    const sendPower = !scramming;
+    if (!live || scramming) return;
     const powerKw = Number(powerText);
-    if (!Number.isFinite(rps) || (sendPower && (!Number.isFinite(powerKw) || powerKw < 0))) return;
-    const handle = window.setTimeout(() => {
-      const body: Record<string, number> = { disk_rps: rps, time_scale: scale };
-      if (sendPower) body.power_w = modelPowerW(powerKw);
-      void fetch("/api/rimael/live/control", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    }, 150);
-    return () => window.clearTimeout(handle);
-  }, [live, diskRps, scale, scramming, scramming ? "" : powerText, geometryKw, diskPowerW]);
+    if (!Number.isFinite(powerKw) || powerKw < 0) return;
+    commandWRef.current = modelPowerRef.current(powerKw);
+  }, [live, scramming, powerText, geometryKw, diskPowerW]);
 
   const electricKw = (shellC: number) =>
     diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity) *
@@ -814,45 +772,29 @@ const LiveReactorPanel: React.FC<Props> = ({
     setSample(null);
     resetDisk();
     try {
-      const response = await fetch("/api/rimael/live/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...bodyRef.current,
-          power_w: modelPowerW(powerKw),
-          disk_rps: rps,
-          time_scale: scale,
-        }),
-      });
-      const data = (await response.json()) as { error?: string; ok?: boolean };
-      if (!response.ok) {
-        setError(data.error || `Live start failed (${response.status})`);
-        setLive(false);
-        return;
-      }
-      if (data.ok === false) {
-        setLive(false);
-        return;
-      }
+      const commandW = modelPowerW(powerKw);
+      const built = buildRimael(bodyRef.current as RimaelGeometry, rps);
+      const session = new RimaelLive(built.params, commandW, rps, liveStepSeconds(scaleRef.current));
+      simRef.current = session;
+      commandWRef.current = commandW;
+      scramClockRef.current = null;
+      const first = sampleFromPoint(session.point());
+      sectionsRef.current = sectionsOf(first);
+      setSample(first);
+      setSamples([first]);
       setLive(true);
     } catch (err: unknown) {
+      simRef.current = null;
       setError(err instanceof Error ? err.message : String(err));
+      setLive(false);
     } finally {
       setStarting(false);
     }
   };
 
-  const postPower = (powerKw: number) => {
-    if (!liveRef.current || !Number.isFinite(powerKw) || powerKw < 0) return;
-    void fetch("/api/rimael/live/control", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        power_w: modelPowerW(powerKw),
-        disk_rps: rpsRef.current,
-        time_scale: scaleRef.current,
-      }),
-    });
+  const postPower = (powerKwValue: number) => {
+    if (!liveRef.current || !Number.isFinite(powerKwValue) || powerKwValue < 0) return;
+    commandWRef.current = modelPowerW(powerKwValue);
   };
 
   const decayFraction = equilibriumDecayFraction();
@@ -873,38 +815,28 @@ const LiveReactorPanel: React.FC<Props> = ({
   const estimatedW = fissionW + (fissionW > 0 ? equilibriumDecayW(fissionW) : equilibriumDecayW(designFissionW));
   const realKw = reactorKwFromModel(live && sample ? sample.powerW : estimatedW);
 
-  const onStop = async () => {
+  const onStop = () => {
     liveRef.current = false;
     scramRef.current = false;
+    scramClockRef.current = null;
+    simRef.current = null;
     setScramming(false);
     setLive(false);
-    await fetch("/api/rimael/live/stop", { method: "POST" });
   };
 
   const onScram = () => {
     const startKw = Number(powerText);
     if (!liveRef.current || !Number.isFinite(startKw) || startKw <= 0 || scramRef.current) return;
+    scramClockRef.current = { startW: modelPowerW(startKw), elapsedS: 0 };
     scramRef.current = true;
     setScramming(true);
-    void fetch("/api/rimael/live/control", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        scram: true,
-        disk_rps: rpsRef.current,
-        time_scale: scaleRef.current,
-      }),
-    }).then((response) => {
-      if (!response.ok) {
-        scramRef.current = false;
-        setScramming(false);
-      }
-    });
   };
 
-  const onReset = async () => {
+  const onReset = () => {
     liveRef.current = false;
     scramRef.current = false;
+    scramClockRef.current = null;
+    simRef.current = null;
     setScramming(false);
     setStarting(false);
     setLive(false);
@@ -912,7 +844,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     setSamples([]);
     setError(null);
     resetDisk();
-    await fetch("/api/rimael/live/reset", { method: "POST" });
   };
 
   return (
@@ -948,9 +879,8 @@ const LiveReactorPanel: React.FC<Props> = ({
             label="How the live reactor works"
             text={
               <>
-                One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it
-                reads the fission power and disk speed you set here, and writes back the fuel, shield, shell, and twelve
-                section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
+                The reactor integrates in this browser. Several times a second it reads the fission power and disk
+                speed you set here and updates the fuel, shield, shell, and twelve section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram

@@ -23,6 +23,7 @@ import {
   type AirbridgeOperatingPoint,
   type TpvPoint,
 } from "../data/tpvEmpiricalLimits";
+import { buildRimael, resolveStopSeconds, simulateRimaelTrace } from "../../shared/rimaelParams";
 
 /** Disk speed the live slider can set, in revolutions per second. */
 function clampDiskRps(value: number): number {
@@ -425,6 +426,7 @@ const ThermodynamicTab: React.FC<Props> = ({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trace, setTrace] = useState<FuelTrace | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [runTimeMin, setRunTimeMin] = useState(() =>
     String(Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67),
   );
@@ -487,7 +489,7 @@ const ThermodynamicTab: React.FC<Props> = ({
     setError(null);
     try {
       if (!(fuelHeatingPowerW > 0)) {
-        setError("TPV area is zero — cannot set Modelica fuel heating power P0.");
+        setError("TPV area is zero — cannot set the fuel heating power.");
         return;
       }
       const runMinutes = Number(runTimeMin);
@@ -496,10 +498,9 @@ const ThermodynamicTab: React.FC<Props> = ({
         setError("Run time must be a positive number of minutes.");
         return;
       }
-      const response = await fetch("/api/rimael/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const stopS = resolveStopSeconds(runMinutes);
+      const built = buildRimael(
+        {
           fuel_temp_c: setup.fuel_temp_c,
           fuel_emissivity: setup.fuel_emissivity,
           disk_emissivity: setup.disk_emissivity,
@@ -511,7 +512,6 @@ const ThermodynamicTab: React.FC<Props> = ({
           tpv_arc_frac: circuitArcs.tpvArcFrac,
           shield1_arc_frac: circuitArcs.shield1ArcFrac,
           shield2_arc_frac: circuitArcs.shield2ArcFrac,
-          fuel_heating_power_w: fuelHeatingPowerW,
           shell_emissivity: setup.shell_emissivity,
           fuel_gap_cm: fuelGapCm,
           tpv_gap_cm: tpvGapCm,
@@ -523,20 +523,19 @@ const ThermodynamicTab: React.FC<Props> = ({
           reflector_thickness_cm: reflectorThicknessCm,
           moderator_thickness_cm: moderatorThicknessCm,
           absorber_thickness_cm: absorberThicknessCm,
-          run_time_min: runMinutes,
           disk_rps: rps,
-        }),
-      });
-      const data = (await response.json()) as FuelTrace & { error?: string };
-      if (!response.ok) {
-        setError(data.error || `Run failed (${response.status})`);
-        return;
-      }
+        },
+        rps,
+      );
+      setProgress(0);
+      const data = await simulateRimaelTrace(built, stopS, setProgress);
       setTrace(data);
+      setProgress(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setRunning(false);
+      setProgress(null);
     }
   };
 
@@ -729,8 +728,8 @@ const ThermodynamicTab: React.FC<Props> = ({
                         {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
                         the speed above for the whole run. The menu picks which of the twelve sections is drawn.
                         Section 0 is the window that starts at 0°, on the fuel. While the disk turns, every section
-                        spends the same share of the turn on each arc, so it stays near the disk mean. The first
-                        compile can take a couple of minutes; later runs reuse the binary.
+                        spends the same share of the turn on each arc, so it stays near the disk mean. The integration
+                        runs in this browser.
                       </>
                     }
                   />
@@ -763,7 +762,11 @@ const ThermodynamicTab: React.FC<Props> = ({
               {!trace && !running && !error && (
                 <div className="small text-secondary">Click Run Sim to simulate and plot fuel temperature.</div>
               )}
-              {running && <div className="small text-secondary">OpenModelica is simulating…</div>}
+              {running && (
+                <div className="small text-secondary">
+                  Integrating… {progress == null ? "" : `${Math.round(progress * 100)}%`}
+                </div>
+              )}
             </Tab>
           </Tabs>
         </div>
