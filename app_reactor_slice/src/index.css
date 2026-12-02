@@ -797,6 +797,10 @@ button.simulation-run-list-item {
   margin: 0;
 }
 
+.live-reactor-controls .rimael-fuel-chart {
+  max-width: none;
+}
+
 @media (max-width: 900px) {
   .live-reactor-split {
     grid-template-columns: 1fr;

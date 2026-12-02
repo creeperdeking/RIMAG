@@ -897,6 +897,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
+      <LiveChart samples={samples} electricKw={electricKw} />
         </div>
         <div className="live-reactor-visual">
       <DiskView
@@ -915,7 +916,6 @@ const LiveReactorPanel: React.FC<Props> = ({
       </div>
         </div>
       </div>
-      <LiveChart samples={samples} electricKw={electricKw} />
     </div>
   );
 };
