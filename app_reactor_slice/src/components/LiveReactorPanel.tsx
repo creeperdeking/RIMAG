@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
+import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
@@ -811,17 +812,23 @@ const LiveReactorPanel: React.FC<Props> = ({
     });
   };
 
+  const decayFraction = equilibriumDecayFraction();
+  const fissionSetKw = geometryKw / (1 + decayFraction);
   const resetPowerToGeometry = () => {
     if (!(geometryKw > 0)) return;
-    const text = geometryKw >= 1000 ? String(Number(geometryKw.toPrecision(8))) : geometryKw.toFixed(1);
+    const text = fissionSetKw >= 1000 ? String(Number(fissionSetKw.toPrecision(8))) : fissionSetKw.toFixed(1);
     if (scramRef.current) {
       scramRef.current = false;
       setScramming(false);
-      postPower(geometryKw);
+      postPower(fissionSetKw);
     }
     setPowerText(text);
     remember(POWER_KEY, text);
   };
+  const fissionW = modelPowerW(Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0);
+  const designFissionW = diskPowerW / (1 + decayFraction);
+  const estimatedW = fissionW + (fissionW > 0 ? equilibriumDecayW(fissionW) : equilibriumDecayW(designFissionW));
+  const realKw = reactorKwFromModel(live && sample ? sample.powerW : estimatedW);
 
   const onStop = async () => {
     liveRef.current = false;
@@ -899,14 +906,14 @@ const LiveReactorPanel: React.FC<Props> = ({
             text={
               <>
                 One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it
-                reads the power and disk speed you set here, and writes back the fuel, shield, shell, and twelve
+                reads the fission power and disk speed you set here, and writes back the fuel, shield, shell, and twelve
                 section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. A power of 0 is a shutdown at that moment. The
-                fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
-                Scram lowers the command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the ramp sooner. The decay heat begins when the command reaches zero. The amber curve is
-                the electricity the whole reactor produces from the shell temperature, both faces of every disk.
+                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Decay heat is always
+                added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
+                lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
+                finishes the ramp sooner. The amber curve is the electricity the whole reactor produces from the
+                shell temperature, both faces of every disk.
               </>
             }
           />
@@ -931,7 +938,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
           <div className="d-flex align-items-center gap-2 mb-1">
             <Form.Label className="small mb-0">
-              Reactor power {Number.isFinite(powerKw) ? formatPower(powerKw) : "—"}
+              Reactor power {Number.isFinite(realKw) ? formatPower(realKw) : "—"}
             </Form.Label>
             <Button
               size="sm"
@@ -939,9 +946,13 @@ const LiveReactorPanel: React.FC<Props> = ({
               className="py-0 px-2"
               disabled={
                 !(geometryKw > 0) ||
-                (Number.isFinite(powerKw) && formatPower(powerKw) === formatPower(geometryKw))
+                (Number.isFinite(powerKw) && Math.abs(powerKw - fissionSetKw) <= Math.max(0.05, geometryKw * 1e-4))
               }
-              title={geometryKw > 0 ? `Reset to ${formatPower(geometryKw)} from the geometry results` : undefined}
+              title={
+                geometryKw > 0
+                  ? `Set fission so the reactor thermal power is ${formatPower(geometryKw)}, from the geometry results`
+                  : undefined
+              }
               onClick={resetPowerToGeometry}
             >
               Geometry
@@ -952,7 +963,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             max={sliderMax}
             step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
             value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
-            aria-label="Reactor power (kW)"
+            aria-label="Fission power"
             onChange={(event) => {
               if (scramRef.current) {
                 scramRef.current = false;
