@@ -660,6 +660,9 @@ const LiveReactorPanel: React.FC<Props> = ({
   scaleRef.current = scale;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
   const rpsNow = Math.min(1, Math.max(0, Number(diskRps)));
   const rpsRef = useRef(0);
   rpsRef.current = Number.isFinite(rpsNow) ? rpsNow : 0;
@@ -697,7 +700,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       const paintDt = Math.min(0.05, wall);
       const stepWall = Math.min(0.25, wall);
       const sim = simRef.current;
-      if (liveRef.current && sim) {
+      if (liveRef.current && sim && !pausedRef.current) {
         if (scramRef.current && scramClockRef.current) {
           const clock = scramClockRef.current;
           clock.elapsedS += stepWall * scaleRef.current;
@@ -741,7 +744,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           });
         }
       }
-      const turning = liveRef.current && rpsRef.current > 0;
+      const turning = liveRef.current && !pausedRef.current && rpsRef.current > 0;
       movingRef.current = turning;
       if (turning && scaleRef.current === 1) {
         const delta = 360 * rpsRef.current * paintDt;
@@ -795,6 +798,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       return;
     }
     setStarting(true);
+    setPaused(false);
     setError(null);
     chartOriginRef.current = 0;
     chartGenerationRef.current += 1;
@@ -850,6 +854,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     scramClockRef.current = null;
     simRef.current = null;
     setScramming(false);
+    setPaused(false);
     setLive(false);
   };
 
@@ -880,6 +885,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     scramClockRef.current = null;
     simRef.current = null;
     setScramming(false);
+    setPaused(false);
     setStarting(false);
     setLive(false);
     setSample(null);
@@ -889,6 +895,11 @@ const LiveReactorPanel: React.FC<Props> = ({
     setSamples([]);
     setError(null);
     resetDisk();
+  };
+
+  const onTogglePause = () => {
+    if (!liveRef.current) return;
+    setPaused((value) => !value);
   };
 
   const onResetChart = () => {
@@ -946,13 +957,23 @@ const LiveReactorPanel: React.FC<Props> = ({
                 half (orange), two thirds, and the full geometry power in red. The slider stops at twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. The amber curve is the electricity the whole reactor produces from the
+                finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
+                and the disk, and Resume continues from that moment. The amber curve is the electricity the whole reactor produces from the
                 shell temperature, both faces of every disk. Reset chart drops the plot and starts its time axis
                 from the current moment. The reactor keeps running.
               </>
             }
           />
-          <div className="btn-group btn-group-sm ms-auto" role="group" aria-label="Time scale">
+          <div className="d-flex align-items-center gap-2 ms-auto">
+          <Button
+            size="sm"
+            variant={paused ? "primary" : "outline-secondary"}
+            disabled={!live}
+            onClick={onTogglePause}
+          >
+            {paused ? "Resume" : "Pause"}
+          </Button>
+          <div className="btn-group btn-group-sm" role="group" aria-label="Time scale">
             {SCALES.map((value) => (
               <Button
                 key={value}
@@ -966,6 +987,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 {value}×
               </Button>
             ))}
+          </div>
           </div>
       </div>
       {speedControl}
