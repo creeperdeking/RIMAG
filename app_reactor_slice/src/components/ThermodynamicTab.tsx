@@ -634,8 +634,8 @@ const ThermodynamicTab: React.FC<Props> = ({
             unmountOnExit={false}
           >
             <Tab eventKey="live" title="Live reactor">
-              <div className="d-flex flex-wrap align-items-end gap-3 mb-2">{diskSpeedFields("live-disk-rps")}</div>
               <LiveReactorPanel
+            speedControl={diskSpeedFields("live-disk-rps")}
             geometryBody={{
               fuel_temp_c: setup.fuel_temp_c,
               fuel_emissivity: setup.fuel_emissivity,

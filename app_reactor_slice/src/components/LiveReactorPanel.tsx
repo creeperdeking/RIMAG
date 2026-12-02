@@ -110,6 +110,8 @@ type Props = {
   tpvArcFrac: number;
   shield2ArcFrac: number;
   batchRunning: boolean;
+  /** Disk-speed control, placed with the other controls on the left. */
+  speedControl?: React.ReactNode;
 };
 
 function storedNumber(key: string): number | null {
@@ -503,6 +505,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   tpvArcFrac,
   shield2ArcFrac,
   batchRunning,
+  speedControl,
 }) => {
   const columnCount = Math.max(1, Math.round(columns) || 1);
   // Geometry heat is one disk. With several columns that disk carries one share of the layer.
@@ -768,7 +771,10 @@ const LiveReactorPanel: React.FC<Props> = ({
 
   return (
     <div>
-      <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2 position-relative">
+      <div className="live-reactor-split">
+        <div className="live-reactor-controls">
+      {speedControl}
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-2 position-relative">
         <div className="d-flex align-items-center gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
@@ -891,6 +897,8 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
+        </div>
+        <div className="live-reactor-visual">
       <DiskView
         innerFrac={innerFrac}
         angleRef={angleRef}
@@ -901,9 +909,11 @@ const LiveReactorPanel: React.FC<Props> = ({
         tpvArcFrac={tpvArcFrac}
         shield2ArcFrac={shield2ArcFrac}
       />
-      <div className="d-flex gap-3 small text-secondary mb-2">
+      <div className="d-flex flex-wrap gap-3 small text-secondary mt-2">
         <span>Each sector is the blackbody color of its temperature. Above 1× the disk holds still.</span>
         <span>Outer ring: fuel, shield, TPV, shield.</span>
+      </div>
+        </div>
       </div>
       <LiveChart samples={samples} electricKw={electricKw} />
     </div>

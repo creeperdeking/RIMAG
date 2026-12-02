@@ -783,11 +783,24 @@ button.simulation-run-list-item {
   word-break: break-word;
 }
 
-.rimael-live-disk {
-  display: block;
-  width: min(30rem, 100%);
-  height: auto;
-  margin-inline: auto;
+.live-reactor-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.live-reactor-visual .rimael-live-disk {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .live-reactor-split {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rimael-fuel-chart,
