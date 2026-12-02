@@ -58,6 +58,7 @@ def start_program(
     ww_mesh_cm: float = 10.0,
     ww_energy_groups: int = 10,
     ddd_tallies_only: bool = False,
+    material_frame=None,
 ):
     ### Calculate core characteristics
 
@@ -124,13 +125,16 @@ def start_program(
             survival_biasing=survival_biasing,
             ww_mesh_cm=ww_mesh_cm,
             ww_energy_groups=ww_energy_groups,
+            material_frame=material_frame,
         )
         run_keff_sim(geometry, settings, materials_dict)
         write_ww_meta(
-            pass_kind="seed" if weight_windows in ("generate", "seed") else "refine",
+            pass_kind=getattr(settings, "_rimag_ww_kind", None)
+            or ("seed" if weight_windows in ("generate", "seed") else "refine"),
             mesh_cm=ww_mesh_cm,
             energy_groups=ww_energy_groups,
             batches=int(settings.batches),
+            material_frame=material_frame,
         )
         # seed / refine stop here so the UI can iterate deep shields.
         # generate keeps the old one-shot behaviour: seed then tally with WW.
@@ -154,6 +158,7 @@ def start_program(
         ww_mesh_cm=ww_mesh_cm,
         ww_energy_groups=ww_energy_groups,
         transport_photons=run_mode == "keff_gamma_dose",
+        material_frame=material_frame,
     )
 
     ### Run simulation

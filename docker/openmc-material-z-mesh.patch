@@ -1,0 +1,160 @@
+--- a/include/openmc/mesh.h	2026-12-02 08:48:42.320652439 +0000
++++ b/include/openmc/mesh.h	2026-12-02 08:48:42.324652187 +0000
+@@ -463,6 +463,16 @@
+   std::array<int, 3> shape_; //!< Number of mesh elements in each dimension
+ 
+ protected:
++  // Cone sheets are constant in material-z. Pitch 0 leaves the lookup in lab z.
++  // The inverse matches app_slice_design _layer_surface (up=False ZConeOneSided):
++  // s = z*cos(pitch) + rho*sin(pitch), folded into one material pitch.
++  bool indexes_material_z() const;
++  Position material_position(Position r) const;
++  void read_material_frame(pugi::xml_node node);
++
++  double conical_pitch_deg_ {0.0};
++  double material_pitch_cm_ {0.0};
++  vector<double> column_axes_;
+ };
+ 
+ class PeriodicStructuredMesh : public StructuredMesh {
+--- a/src/mesh.cpp	2026-12-02 08:48:42.318652565 +0000
++++ b/src/mesh.cpp	2026-12-02 08:48:42.322652313 +0000
+@@ -1085,8 +1085,49 @@
+   return ijk;
+ }
+ 
++bool StructuredMesh::indexes_material_z() const
++{
++  return std::abs(conical_pitch_deg_) > 1e-12 && material_pitch_cm_ > 0.0 &&
++         column_axes_.size() >= 2;
++}
++
++Position StructuredMesh::material_position(Position r) const
++{
++  double rho2 = std::numeric_limits<double>::infinity();
++  for (size_t i = 0; i + 1 < column_axes_.size(); i += 2) {
++    double dx = r.x - column_axes_[i];
++    double dy = r.y - column_axes_[i + 1];
++    double d2 = dx * dx + dy * dy;
++    if (d2 < rho2)
++      rho2 = d2;
++  }
++  double pitch = conical_pitch_deg_ * PI / 180.0;
++  double s = r.z * std::cos(pitch) + std::sqrt(rho2) * std::sin(pitch);
++  s -= material_pitch_cm_ * std::round(s / material_pitch_cm_);
++  r.z = s;
++  return r;
++}
++
++void StructuredMesh::read_material_frame(pugi::xml_node node)
++{
++  if (check_for_node(node, "conical_pitch"))
++    conical_pitch_deg_ = std::stod(get_node_value(node, "conical_pitch"));
++  if (check_for_node(node, "material_pitch"))
++    material_pitch_cm_ = std::stod(get_node_value(node, "material_pitch"));
++  if (check_for_node(node, "column_axes"))
++    column_axes_ = get_node_array<double>(node, "column_axes");
++  if (indexes_material_z()) {
++    write_message(fmt::format(
++      "Mesh {} indexes cone layers (pitch {:.4g} deg, material pitch {:.4g} cm, {} column axis).",
++      id_, conical_pitch_deg_, material_pitch_cm_, column_axes_.size() / 2));
++  }
++}
++
+ int StructuredMesh::get_bin(Position r) const
+ {
++  if (indexes_material_z())
++    r = material_position(r);
++
+   // Determine indices
+   bool in_mesh;
+   MeshIndex ijk = get_indices(r, in_mesh);
+@@ -1317,8 +1358,70 @@
+     vector<double>& lengths;
+   };
+ 
+-  // Perform the mesh raytrace with the helper class.
+-  raytrace_mesh(r0, r1, u, TrackAggregator(this, bins, lengths));
++  auto score = [&](Position a, Position b, const Direction& dir, double scale) {
++    if (scale == 0.0)
++      return;
++    vector<int> piece_bins;
++    vector<double> piece_lengths;
++    raytrace_mesh(a, b, dir, TrackAggregator(this, piece_bins, piece_lengths));
++    for (size_t i = 0; i < piece_bins.size(); ++i) {
++      bins.push_back(piece_bins[i]);
++      lengths.push_back(piece_lengths[i] * scale);
++    }
++  };
++
++  // Lab z is not the layer coordinate once the sheets are cones. Walk the
++  // track in short pieces, map each piece into material-z, then use the
++  // Cartesian mesh walk. A 1 cm piece keeps the rho curvature under a sheet.
++  if (!indexes_material_z()) {
++    raytrace_mesh(r0, r1, u, TrackAggregator(this, bins, lengths));
++    return;
++  }
++
++  double total = (r1 - r0).norm();
++  if (total == 0.0)
++    return;
++
++  const double step = 1.0;
++  int pieces = std::max(1, static_cast<int>(std::ceil(total / step)));
++  double scale = 1.0 / static_cast<double>(pieces);
++  Position delta = r1 - r0;
++  for (int i = 0; i < pieces; ++i) {
++    double f0 = static_cast<double>(i) / static_cast<double>(pieces);
++    double f1 = static_cast<double>(i + 1) / static_cast<double>(pieces);
++    Position a = r0 + f0 * delta;
++    Position b = r0 + f1 * delta;
++    Position ta = material_position(a);
++    Position tb = material_position(b);
++    // The fold identifies ±pitch/2. A piece that crosses that cut is scored
++    // at its two ends instead of as one straight line through the mesh.
++    if (std::abs(tb.z - ta.z) > 0.5 * material_pitch_cm_) {
++      bool in_mesh;
++      MeshIndex ijk = get_indices(ta, in_mesh);
++      if (in_mesh) {
++        bins.push_back(get_bin_from_indices(ijk));
++        lengths.push_back(0.5 * scale);
++      }
++      ijk = get_indices(tb, in_mesh);
++      if (in_mesh) {
++        bins.push_back(get_bin_from_indices(ijk));
++        lengths.push_back(0.5 * scale);
++      }
++      continue;
++    }
++    Position step_delta = tb - ta;
++    double len = step_delta.norm();
++    if (len == 0.0) {
++      bool in_mesh;
++      MeshIndex ijk = get_indices(ta, in_mesh);
++      if (in_mesh) {
++        bins.push_back(get_bin_from_indices(ijk));
++        lengths.push_back(scale);
++      }
++      continue;
++    }
++    score(ta, tb, step_delta / len, scale);
++  }
+ }
+ 
+ void StructuredMesh::surface_bins_crossed(
+@@ -1463,6 +1566,7 @@
+   if (int err = set_grid()) {
+     fatal_error(openmc_err_msg);
+   }
++  read_material_frame(node);
+ }
+ 
+ RegularMesh::RegularMesh(hid_t group) : StructuredMesh {group}
+@@ -1666,6 +1770,7 @@
+   if (int err = set_grid()) {
+     fatal_error(openmc_err_msg);
+   }
++  read_material_frame(node);
+ }
+ 
+ RectilinearMesh::RectilinearMesh(hid_t group) : StructuredMesh {group}

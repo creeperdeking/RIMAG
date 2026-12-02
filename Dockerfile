@@ -43,6 +43,11 @@ RUN git apply /tmp/openmc-eigenvalue-shared-secondary.patch
 COPY docker/openmc-generation-track-cap.patch /tmp/openmc-generation-track-cap.patch
 RUN git apply /tmp/openmc-generation-track-cap.patch
 
+# Weight windows index cone layers in material-z. A lab-z mesh cannot
+# separate a 0.02 cm sheet from the disc once the cone sweeps across a cell.
+COPY docker/openmc-material-z-mesh.patch /tmp/openmc-material-z-mesh.patch
+RUN git apply /tmp/openmc-material-z-mesh.patch
+
 # Default is every core. Pass OPENMC_BUILD_JOBS to keep a live simulation's cores.
 ARG OPENMC_BUILD_JOBS
 RUN mkdir build && cd build \

@@ -628,6 +628,43 @@ def _rotate_xy(x: float, y: float, rot_deg: float) -> Tuple[float, float]:
     return c * x - s * y, s * x + c * y
 
 
+def column_axes_cm(layout: ZoneLayout, columns: int) -> List[Tuple[float, float]]:
+    """Column centers in the shifted world, the cone axes the mesh undoes."""
+    count = 1 if int(columns) <= 1 else 3
+    poses = column_poses(count, layout.r_outer)
+    ox, oy, _oz = _fuel_mid_world_cm(layout, *poses[0])
+    return [
+        (x_m * 100.0 - ox, y_m * 100.0 - oy) for x_m, y_m, _rot in poses
+    ]
+
+
+def material_frame_for(config: AppSliceRunConfig, layout: ZoneLayout):
+    """Layer edges and cone axes for the weight-window mesh."""
+    from common_lib.material_z import (
+        MaterialFrame,
+        ingaas_intervals,
+        material_layer_edges,
+    )
+
+    setup = config.setup
+    pitch_cm = shared_stack_thickness_cm(setup)
+    disk = [(row.name, float(row.cm)) for row in setup.layers.get("disk", [])]
+    stacks = []
+    for key in ("fuel", "reflector", "shield_moderator", "shield_absorber", "tpv"):
+        rows = setup.layers.get(key, [])
+        stacks.append([(row.name, float(row.cm)) for row in rows] + disk)
+    edges = material_layer_edges(
+        [[cm for _name, cm in stack] for stack in stacks], pitch_cm
+    )
+    return MaterialFrame(
+        pitch_deg=float(config.simulation.conical_pitch),
+        pitch_cm=float(pitch_cm),
+        axes=tuple(column_axes_cm(layout, int(setup.columns))),
+        edges_cm=tuple(edges),
+        ingaas_cm=tuple(ingaas_intervals(stacks, pitch_cm)),
+    )
+
+
 def _fuel_mid_world_cm(
     layout: ZoneLayout,
     x_m: float,

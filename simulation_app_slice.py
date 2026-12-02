@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from app_slice_design.geometry import make_app_slice_geometry
+from app_slice_design.geometry import make_app_slice_geometry, material_frame_for
 from app_slice_design.materials_map import (
     collect_material_names,
     ensure_materials_available,
@@ -254,6 +254,7 @@ def main(argv: list[str] | None = None) -> None:
         add_xe135=False,
         dose_time=365 * 24 * 60 * 60 * sim.dose_time,
         bounding_box=geom.bounding_box,
+        material_frame=material_frame_for(config, geom.layout),
         render_view={
             "universe_radius": geom.render_radius,
             "universe_height": geom.render_height,
