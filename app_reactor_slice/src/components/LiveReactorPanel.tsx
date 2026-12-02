@@ -355,6 +355,18 @@ function formatAxisTicks(values: number[], maxDigits = 2): string[] {
 }
 
 const CHART_POINTS = 240;
+/** Points drawn when the axis stays at zero. The stored history can be longer. */
+const ABSOLUTE_POINTS = 600;
+
+function decimateSamples(samples: LiveSample[], maxPoints: number): LiveSample[] {
+  if (samples.length <= maxPoints) return samples;
+  const last = samples.length - 1;
+  const out: LiveSample[] = [];
+  const step = last / (maxPoints - 1);
+  for (let i = 0; i < maxPoints - 1; i += 1) out.push(samples[Math.round(i * step)]);
+  out.push(samples[last]);
+  return out;
+}
 /** Axis stays in seconds until the viewed time reaches this. */
 const AXIS_MINUTES_FROM_S = 4 * 60;
 
@@ -365,10 +377,13 @@ const ELECTRIC_STEP_KW = 50_000;
 function LiveChart({
   samples,
   electricKw,
+  absolute,
 }: {
   samples: LiveSample[];
   /** Whole-reactor electricity at a shell temperature [kW]. */
   electricKw: (shellC: number) => number;
+  /** The time axis stays at zero and the whole run is drawn. */
+  absolute: boolean;
 }) {
   const width = 640;
   const height = 308;
@@ -384,21 +399,23 @@ function LiveChart({
   const latest = samples.length ? samples[samples.length - 1].timeS : 0;
   const origin = samples.length ? samples[0].timeS : 0;
   const count = Math.min(CHART_POINTS, samples.length);
-  const span = samples.length >= 2 ? Math.max(1e-6, latest - samples[samples.length - count].timeS) : 0;
-  const canScroll = span > 0 && latest - origin > span + 1e-3;
+  const windowSpan = samples.length >= 2 ? Math.max(1e-6, latest - samples[samples.length - count].timeS) : 0;
+  const span = absolute && samples.length >= 2 ? Math.max(1e-6, latest - origin) : windowSpan;
+  const canScroll = !absolute && span > 0 && latest - origin > span + 1e-3;
   const following = endTime == null || !canScroll || endTime >= latest - span * 0.02;
-  const viewEnd = following ? latest : Math.max(origin + span, Math.min(latest, endTime));
-  const viewStart = samples.length >= 2 ? Math.max(origin, viewEnd - span) : origin;
+  const viewEnd = absolute || following ? latest : Math.max(origin + span, Math.min(latest, endTime));
+  const viewStart = absolute ? origin : samples.length >= 2 ? Math.max(origin, viewEnd - span) : origin;
   const viewRef = useRef({ end: viewEnd, span, latest, origin, canScroll });
   viewRef.current = { end: viewEnd, span, latest, origin, canScroll };
   const windowed = useMemo(() => {
+    if (absolute) return decimateSamples(samples, ABSOLUTE_POINTS);
     if (samples.length < 2) return samples;
     let first = 0;
     while (first < samples.length - 1 && samples[first + 1].timeS < viewStart) first += 1;
     let last = first;
     while (last < samples.length && samples[last].timeS <= viewEnd) last += 1;
     return samples.slice(first, Math.min(samples.length, last + 1));
-  }, [samples, viewStart, viewEnd]);
+  }, [absolute, samples, viewStart, viewEnd]);
   const shiftWindow = (nextEnd: number) => {
     const view = viewRef.current;
     if (!view.canScroll) return;
@@ -539,7 +556,11 @@ function LiveChart({
     <ChartHover
       viewBox={`0 0 ${width} ${height}`}
       className={`rimael-fuel-chart${canScroll ? " is-pannable" : ""}${panning ? " is-panning" : ""}`}
-      ariaLabel="Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
+      ariaLabel={
+        absolute
+          ? "Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, from time zero."
+          : "Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
+      }
       read={read}
     >
       <defs>
@@ -696,6 +717,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   /** Bumps when the chart history is discarded, so a frame already in flight cannot write it back. */
   const chartGenerationRef = useRef(0);
   const [chartGeneration, setChartGeneration] = useState(0);
+  const [absoluteChart, setAbsoluteChart] = useState(false);
   const commandWRef = useRef(0);
   const scramClockRef = useRef<{ startW: number; elapsedS: number } | null>(null);
   const kwFromModelRef = useRef(reactorKwFromModel);
@@ -1012,7 +1034,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
                 and the disk, and Resume continues from that moment. The amber curve is the electricity the whole reactor produces from the
-                shell temperature, both faces of every disk. Reset chart drops the plot and starts its time axis
+                shell temperature, both faces of every disk. Window follows the latest samples. From zero keeps the
+                time axis at zero and draws the whole run. Reset chart drops the plot and starts its time axis
                 from the current moment. The reactor keeps running.
               </>
             }
@@ -1111,8 +1134,20 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
-      <LiveChart key={chartGeneration} samples={samples} electricKw={electricKw} />
-      <div className="mt-2">
+      <LiveChart key={chartGeneration} samples={samples} electricKw={electricKw} absolute={absoluteChart} />
+      <div className="mt-2 d-flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant={absoluteChart ? "primary" : "outline-secondary"}
+          title={
+            absoluteChart
+              ? "The time axis stays at zero and the whole run is shown. Click for the recent window."
+              : "The recent window follows the latest samples. Click to keep the time axis starting at zero."
+          }
+          onClick={() => setAbsoluteChart((value) => !value)}
+        >
+          {absoluteChart ? "From zero" : "Window"}
+        </Button>
         <Button
           size="sm"
           variant="outline-secondary"
