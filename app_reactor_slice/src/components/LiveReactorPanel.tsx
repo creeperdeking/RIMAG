@@ -22,6 +22,13 @@ function isStartCondition(value: string): value is StartCondition {
   return value === "cold" || value === "nominal" || value === "hot-scram" || value === "hot-scram-stopped";
 }
 
+/** Disk speed for every scenario except the stopped disk, in revolutions per second. */
+const SCENARIO_DISK_RPS = 0.05;
+
+function diskRpsForScenario(value: StartCondition): number {
+  return value === "hot-scram-stopped" ? 0 : SCENARIO_DISK_RPS;
+}
+
 function storedStart(): StartCondition {
   try {
     const value = window.localStorage.getItem(START_KEY);
@@ -825,9 +832,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [startCondition, setStartCondition] = useState<StartCondition>(storedStart);
   const onDiskRpsRef = useRef(onDiskRps);
   onDiskRpsRef.current = onDiskRps;
-  /** Disk speed to put back when leaving the stopped-disk scenario. */
-  const diskSpeedBeforeStopRef = useRef<number | null>(null);
-  const parkedDiskRef = useRef(false);
+  const appliedScenarioSpeedRef = useRef(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -974,26 +979,16 @@ const LiveReactorPanel: React.FC<Props> = ({
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
 
   const chooseStart = (value: StartCondition) => {
-    if (value === "hot-scram-stopped") {
-      const current = Number(diskRps);
-      if (current > 0) diskSpeedBeforeStopRef.current = current;
-      onDiskRpsRef.current?.(0);
-    } else if (startCondition === "hot-scram-stopped") {
-      const saved = diskSpeedBeforeStopRef.current;
-      diskSpeedBeforeStopRef.current = null;
-      if (saved != null && saved > 0 && !(Number(diskRps) > 0)) onDiskRpsRef.current?.(saved);
-    }
+    onDiskRpsRef.current?.(diskRpsForScenario(value));
     setStartCondition(value);
     remember(START_KEY, value);
   };
 
   useEffect(() => {
-    if (startCondition !== "hot-scram-stopped" || parkedDiskRef.current) return;
-    parkedDiskRef.current = true;
-    const current = Number(diskRps);
-    if (current > 0) diskSpeedBeforeStopRef.current = current;
-    onDiskRpsRef.current?.(0);
-  }, [startCondition, diskRps]);
+    if (appliedScenarioSpeedRef.current) return;
+    appliedScenarioSpeedRef.current = true;
+    onDiskRpsRef.current?.(diskRpsForScenario(startCondition));
+  }, [startCondition]);
 
   const onStart = async () => {
     const stoppedDisk = startCondition === "hot-scram-stopped";
@@ -1198,6 +1193,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
                 the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
                 the nominal power. Hot scram with stopped disk is that same state with the disk speed at zero.
+                The other scenarios set the disk to 0.05 rev/s.
                 Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
