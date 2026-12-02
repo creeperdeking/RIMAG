@@ -32,6 +32,19 @@ function formatCommandKw(kw: number): string {
   return kw >= 1000 ? String(Number(kw.toPrecision(8))) : kw.toFixed(1);
 }
 
+/**
+ * Move the fission command toward the target.
+ * The rate is 5% of the geometry command per minute of model time, so a change
+ * of half the geometry power takes ten minutes at 1×.
+ */
+function rampCommandKw(appliedKw: number, targetKw: number, ratedKw: number, modelDtS: number): number {
+  const basis = ratedKw > 0 ? ratedKw : Math.max(appliedKw, targetKw, 1);
+  const step = 0.05 * basis * (Math.max(0, modelDtS) / 60);
+  if (appliedKw < targetKw) return Math.min(targetKw, appliedKw + step);
+  if (appliedKw > targetKw) return Math.max(targetKw, appliedKw - step);
+  return targetKw;
+}
+
 /** Whole-reactor electricity, always in megawatts. */
 function formatElectricMw(kw: number): string {
   if (!Number.isFinite(kw)) return "—";
@@ -752,6 +765,12 @@ const LiveReactorPanel: React.FC<Props> = ({
     const initial = stored != null && stored >= 0 ? stored : geometryKw;
     return initial >= 1000 ? String(Number(initial.toPrecision(8))) : initial.toFixed(1);
   });
+  const [appliedKw, setAppliedKw] = useState(() => {
+    const stored = storedNumber(POWER_KEY);
+    const initial = stored != null && stored >= 0 ? stored : geometryKw;
+    return Number.isFinite(initial) ? initial : 0;
+  });
+  if (!appliedUiAtRef.current && appliedKwRef.current === 0 && appliedKw !== 0) appliedKwRef.current = appliedKw;
   const [scale, setScale] = useState(() => {
     const stored = storedNumber(SCALE_KEY);
     return stored === 10 || stored === 60 ? stored : 1;
@@ -784,8 +803,6 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [scramming, setScramming] = useState(false);
   const scramRef = useRef(false);
   scramRef.current = scramming;
-  const powerRef = useRef(powerText);
-  powerRef.current = powerText;
   const simRef = useRef<RimaelLive | null>(null);
   /** Model time that the chart calls zero. Later samples are stored relative to it. */
   const chartOriginRef = useRef(0);
@@ -794,6 +811,12 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [chartGeneration, setChartGeneration] = useState(0);
   const [absoluteChart, setAbsoluteChart] = useState(false);
   const commandWRef = useRef(0);
+  /** Fission command the reactor is actually using, in the same units as the slider. */
+  const appliedKwRef = useRef(0);
+  const appliedUiAtRef = useRef(0);
+  const targetKwRef = useRef(0);
+  /** Geometry fission command. The 5% ramp is this much per minute. */
+  const ratedKwRef = useRef(0);
   const scramClockRef = useRef<{ startW: number; elapsedS: number } | null>(null);
   const kwFromModelRef = useRef(reactorKwFromModel);
   kwFromModelRef.current = reactorKwFromModel;
@@ -816,22 +839,30 @@ const LiveReactorPanel: React.FC<Props> = ({
       const stepWall = Math.min(0.25, wall);
       const sim = simRef.current;
       if (liveRef.current && sim && !pausedRef.current) {
+        const modelDt = stepWall * scaleRef.current;
+        const publishApplied = (value: number) => {
+          const previous = appliedKwRef.current;
+          appliedKwRef.current = value;
+          const arrived = Math.abs(value - targetKwRef.current) <= 1e-4 && Math.abs(previous - targetKwRef.current) > 1e-4;
+          if (!arrived && now - appliedUiAtRef.current < 100) return;
+          appliedUiAtRef.current = now;
+          setAppliedKw(value);
+        };
         if (scramRef.current && scramClockRef.current) {
           const clock = scramClockRef.current;
-          clock.elapsedS += stepWall * scaleRef.current;
+          clock.elapsedS += modelDt;
           const cmd = scramCommandW(clock.startW, clock.elapsedS);
           commandWRef.current = cmd;
-          const text = kwFromModelRef.current(cmd).toFixed(1);
-          if (text !== powerRef.current) {
-            powerRef.current = text;
-            setPowerText(text);
-            remember(POWER_KEY, text);
-          }
+          publishApplied(Math.max(0, kwFromModelRef.current(cmd)));
           if (clock.elapsedS >= SCRAM_MODEL_S) {
             scramRef.current = false;
             scramClockRef.current = null;
             setScramming(false);
           }
+        } else {
+          const next = rampCommandKw(appliedKwRef.current, targetKwRef.current, ratedKwRef.current, modelDt);
+          commandWRef.current = modelPowerRef.current(next);
+          publishApplied(next);
         }
         const taken = sim.advance(stepWall * scaleRef.current, () => commandWRef.current, () => rpsRef.current);
         if (taken.length) {
@@ -877,19 +908,22 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (!live || scramming) return;
-    const powerKw = Number(powerText);
-    if (!Number.isFinite(powerKw) || powerKw < 0) return;
-    commandWRef.current = modelPowerRef.current(powerKw);
-  }, [live, scramming, powerText, geometryKw, diskPowerW]);
+    if (live) return;
+    const target = Number(powerText);
+    if (!Number.isFinite(target) || target < 0) return;
+    appliedKwRef.current = target;
+    setAppliedKw(target);
+  }, [live, powerText]);
 
   const electricKw = (shellC: number) =>
     diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity) *
     (reactorDisks > 0 ? reactorDisks : 1);
   const powerKw = Number(powerText);
+  targetKwRef.current = Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0;
   const decayFraction = equilibriumDecayFraction();
   /** Fission command at which the reactor thermal power equals the geometry result. */
   const fissionSetKw = geometryKw > 0 ? geometryKw / (1 + decayFraction) : 0;
+  ratedKwRef.current = fissionSetKw;
   const sliderMax = fissionSetKw > 0 ? fissionSetKw * 2 : Math.max(10, Number.isFinite(powerKw) ? powerKw : 10);
   const geometryMark = fissionSetKw > 0 ? fissionSetKw / sliderMax : null;
 
@@ -931,6 +965,8 @@ const LiveReactorPanel: React.FC<Props> = ({
       const commandText = formatCommandKw(commandKw);
       setPowerText(commandText);
       remember(POWER_KEY, commandText);
+      appliedKwRef.current = commandKw;
+      setAppliedKw(commandKw);
       const commandW = modelPowerW(commandKw);
       const built = buildRimael(bodyRef.current as RimaelGeometry, rps);
       let params = built.params;
@@ -959,18 +995,13 @@ const LiveReactorPanel: React.FC<Props> = ({
     }
   };
 
-  const postPower = (powerKwValue: number) => {
-    if (!liveRef.current || !Number.isFinite(powerKwValue) || powerKwValue < 0) return;
-    commandWRef.current = modelPowerW(powerKwValue);
-  };
-
   const resetPowerToGeometry = () => {
     if (!(geometryKw > 0)) return;
     const text = fissionSetKw >= 1000 ? String(Number(fissionSetKw.toPrecision(8))) : fissionSetKw.toFixed(1);
     if (scramRef.current) {
       scramRef.current = false;
+      scramClockRef.current = null;
       setScramming(false);
-      postPower(fissionSetKw);
     }
     setPowerText(text);
     remember(POWER_KEY, text);
@@ -991,9 +1022,12 @@ const LiveReactorPanel: React.FC<Props> = ({
   };
 
   const onScram = () => {
-    const startKw = Number(powerText);
-    if (!liveRef.current || !Number.isFinite(startKw) || startKw <= 0 || scramRef.current) return;
-    scramClockRef.current = { startW: modelPowerW(startKw), elapsedS: 0 };
+    const startW = commandWRef.current;
+    if (!liveRef.current || !(startW > 0) || scramRef.current) return;
+    setPowerText("0");
+    remember(POWER_KEY, "0");
+    targetKwRef.current = 0;
+    scramClockRef.current = { startW, elapsedS: 0 };
     scramRef.current = true;
     setScramming(true);
   };
@@ -1004,9 +1038,12 @@ const LiveReactorPanel: React.FC<Props> = ({
     rpsBeforeRef.current = rpsNow;
     if (!(previous > 0) || rpsNow > 0) return;
     if (!liveRef.current || scramRef.current) return;
-    const startKw = Number(powerRef.current);
-    if (!Number.isFinite(startKw) || startKw <= 0) return;
-    scramClockRef.current = { startW: modelPowerRef.current(startKw), elapsedS: 0 };
+    const startW = commandWRef.current;
+    if (!(startW > 0)) return;
+    setPowerText("0");
+    remember(POWER_KEY, "0");
+    targetKwRef.current = 0;
+    scramClockRef.current = { startW, elapsedS: 0 };
     scramRef.current = true;
     setScramming(true);
   }, [rpsNow]);
@@ -1088,7 +1125,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           <Button
             size="sm"
             variant="danger"
-            disabled={!live || scramming || !Number.isFinite(powerKw) || powerKw <= 0}
+            disabled={!live || scramming || !(appliedKw > 0)}
             onClick={onScram}
           >
             Scram
@@ -1105,11 +1142,13 @@ const LiveReactorPanel: React.FC<Props> = ({
                 the nominal power. Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Marks show one quarter,
+                the disk is the fixed fuel, shield, and TPV arcs. The slider sets the fission target. The command
+                follows it at 5% of the geometry power per minute of model time, so half the geometry power takes ten
+                minutes at 1×. Marks show one quarter,
                 half (orange), three quarters, and the full geometry power in red. The slider stops at twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
-                lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
+                still lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
+                finishes the scram sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
                 and the disk, and Resume continues from that moment. The amber curve is the electricity the whole reactor produces from the
                 shell temperature, both faces of every disk. Window follows the latest samples. From zero keeps the
                 time axis at zero and draws the whole run. Reset chart drops the plot and starts its time axis
@@ -1175,17 +1214,28 @@ const LiveReactorPanel: React.FC<Props> = ({
               step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
               value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
               aria-label="Fission power"
-              title={geometryKw > 0 ? `Geometry power ${formatPower(geometryKw)}. The slider stops at twice that.` : undefined}
+              title={
+                geometryKw > 0
+                  ? `Target. The command follows at 5% of ${formatPower(geometryKw)} per minute. The slider stops at twice the geometry power.`
+                  : "Target. The command follows at 5% per minute."
+              }
               onChange={(event) => {
                 if (scramRef.current) {
                   scramRef.current = false;
+                  scramClockRef.current = null;
                   setScramming(false);
-                  postPower(Number(event.target.value));
                 }
                 setPowerText(event.target.value);
                 remember(POWER_KEY, event.target.value);
               }}
             />
+            {live && sliderMax > 0 && Math.abs(appliedKw - (Number.isFinite(powerKw) ? powerKw : 0)) > Math.max(0.05, sliderMax * 0.001) && (
+              <span
+                className="live-power-cursor"
+                style={{ left: `calc(${Math.min(1, Math.max(0, appliedKw / sliderMax))} * (100% - 12px) + 6px)` }}
+                title={`Command ${formatPower(appliedKw)}, moving toward the target at 5% of geometry power per minute`}
+              />
+            )}
             {geometryMark != null &&
               [
                 { fraction: 1 / 4, color: "#eab308", name: "One quarter of the geometry power" },
