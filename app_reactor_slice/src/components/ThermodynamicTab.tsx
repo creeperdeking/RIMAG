@@ -255,6 +255,28 @@ function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
   return [];
 }
 
+/** Mean of the twelve section temperatures. The model records this as disk.T_mean. */
+function diskAverageSeries(trace: FuelTrace): number[] {
+  if (trace.diskTempC && trace.diskTempC.length === trace.timeS.length) return trace.diskTempC;
+  const sections = trace.sectionTempsC;
+  if (!sections?.length) return [];
+  const averages: number[] = [];
+  for (let i = 0; i < trace.timeS.length; i += 1) {
+    let sum = 0;
+    let count = 0;
+    for (const series of sections) {
+      const value = series[i];
+      if (Number.isFinite(value)) {
+        sum += value;
+        count += 1;
+      }
+    }
+    if (count === 0) return [];
+    averages.push(sum / count);
+  }
+  return averages;
+}
+
 function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex: number }) {
   const width = 640;
   const height = 300;
@@ -264,6 +286,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
   const { paths, yMin, yMax, xMax } = useMemo(() => {
     const series = [
       { name: "Fuel", color: "#c2410c", values: trace.fuelTempC },
+      { name: "Disk", color: "#0f766e", values: diskAverageSeries(trace) },
       { name: `Section ${sectionIndex}`, color: "#7c3aed", values: sectionSeries(trace, sectionIndex) },
       { name: "Shell", color: "#1d4ed8", values: trace.shellTempC ?? [] },
     ].filter((item) => item.values.length === trace.timeS.length && item.values.length > 0);
@@ -309,7 +332,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
   };
 
   return (
-    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Fuel, selected disk section, and shell temperature vs time" read={read}>
+    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Fuel, average disk, selected section, and shell temperature vs time" read={read}>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {paths.map((item, index) => (
         <g key={item.name}>

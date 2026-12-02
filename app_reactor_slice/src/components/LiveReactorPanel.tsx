@@ -28,6 +28,12 @@ function emptySections(): (number | null)[] {
   return Array.from({ length: N_SECTIONS }, () => null);
 }
 
+function diskAverageC(sample: LiveSample): number | null {
+  const known = sectionsOf(sample).filter((value): value is number => value != null && Number.isFinite(value));
+  if (known.length === 0) return null;
+  return known.reduce((sum, value) => sum + value, 0) / known.length;
+}
+
 function sectionsOf(sample: LiveSample): (number | null)[] {
   const recorded = sample.sectionTempsC;
   if (!recorded || recorded.length < N_SECTIONS) {
@@ -230,7 +236,13 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     if (windowed.length < 2) return null;
     const t0 = windowed[0].timeS;
     const t1 = windowed[windowed.length - 1].timeS;
-    const temps = windowed.flatMap((sample) => [sample.fuelC, sample.shellC, sample.shieldC]);
+    const diskC = windowed.map((sample) => diskAverageC(sample));
+    const temps = windowed.flatMap((sample, index) => {
+      const values = [sample.fuelC, sample.shellC, sample.shieldC];
+      const disk = diskC[index];
+      if (disk != null) values.push(disk);
+      return values;
+    });
     let lo = Math.min(...temps);
     let hi = Math.max(...temps);
     if (hi - lo < 5) {
@@ -239,10 +251,23 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     }
     const xOf = (time: number) => pad.left + ((time - t0) / Math.max(1e-6, t1 - t0)) * plotW;
     const yOf = (temp: number) => pad.top + ((hi - temp) / (hi - lo)) * plotH;
-    const line = (pick: (sample: LiveSample) => number) =>
-      windowed.map((sample, index) => `${index === 0 ? "M" : "L"} ${xOf(sample.timeS).toFixed(1)} ${yOf(pick(sample)).toFixed(1)}`).join(" ");
+    const line = (pick: (sample: LiveSample, index: number) => number | null) => {
+      let path = "";
+      let started = false;
+      windowed.forEach((sample, index) => {
+        const value = pick(sample, index);
+        if (value == null || !Number.isFinite(value)) {
+          started = false;
+          return;
+        }
+        path += `${path ? " " : ""}${started ? "L" : "M"} ${xOf(sample.timeS).toFixed(1)} ${yOf(value).toFixed(1)}`;
+        started = true;
+      });
+      return path;
+    };
     const series = [
       { name: "Fuel", color: "#c2410c", values: windowed.map((sample) => sample.fuelC), path: line((sample) => sample.fuelC) },
+      { name: "Disk", color: "#0f766e", values: diskC.map((value) => value ?? Number.NaN), path: line((_sample, index) => diskC[index]) },
       { name: "Shield", color: "#475569", values: windowed.map((sample) => sample.shieldC), path: line((sample) => sample.shieldC) },
       { name: "Shell", color: "#2563eb", values: windowed.map((sample) => sample.shellC), path: line((sample) => sample.shellC) },
     ];
@@ -264,12 +289,12 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     };
   };
   return (
-    <ChartHover viewBox={`0 0 ${width} ${height}`} ariaLabel="Live fuel, shield, and shell temperature" read={read}>
+    <ChartHover viewBox={`0 0 ${width} ${height}`} ariaLabel="Live fuel, average disk, shield, and shell temperature" read={read}>
       {model.series.map((item) => (
         <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
       ))}
       {model.series.map((item, index) => (
-        <text key={item.name} x={pad.left + index * 90} y={14} fill={item.color} fontSize={12}>
+        <text key={item.name} x={pad.left + index * 78} y={14} fill={item.color} fontSize={12}>
           {item.name}
         </text>
       ))}
