@@ -1048,17 +1048,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     }
   };
 
-  const resetPowerToGeometry = () => {
-    if (!(geometryKw > 0)) return;
-    const text = fissionSetKw >= 1000 ? String(Number(fissionSetKw.toPrecision(8))) : fissionSetKw.toFixed(1);
-    if (scramRef.current) {
-      scramRef.current = false;
-      scramClockRef.current = null;
-      setScramming(false);
-    }
-    setPowerText(text);
-    remember(POWER_KEY, text);
-  };
   const fissionW = modelPowerW(Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0);
   const designFissionW = diskPowerW / (1 + decayFraction);
   const estimatedW = fissionW + (fissionW > 0 ? equilibriumDecayW(fissionW) : equilibriumDecayW(designFissionW));
@@ -1241,28 +1230,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       {speedControl}
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
-          <div className="d-flex align-items-center gap-2 mb-1">
-            <Form.Label className="small mb-0">
-              Reactor power {Number.isFinite(realKw) ? formatPower(realKw) : "—"}
-            </Form.Label>
-            <Button
-              size="sm"
-              variant="outline-secondary"
-              className="py-0 px-2"
-              disabled={
-                !(geometryKw > 0) ||
-                (Number.isFinite(powerKw) && Math.abs(powerKw - fissionSetKw) <= Math.max(0.05, geometryKw * 1e-4))
-              }
-              title={
-                geometryKw > 0
-                  ? `Set fission so the reactor thermal power is ${formatPower(geometryKw)}, from the geometry results`
-                  : undefined
-              }
-              onClick={resetPowerToGeometry}
-            >
-              Geometry
-            </Button>
-          </div>
+          <Form.Label className="small mb-1">
+            Reactor power {Number.isFinite(realKw) ? formatPower(realKw) : "—"}
+          </Form.Label>
           <div className="live-power-slider">
             <Form.Range
               min={0}
