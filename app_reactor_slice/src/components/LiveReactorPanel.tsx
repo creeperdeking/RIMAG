@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
+import { diskElectricKw } from "../data/tpvEmpiricalLimits";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
 
@@ -228,20 +229,35 @@ const DiskView = React.memo(function DiskView({
 });
 
 /** Tick text that stays unique when the span is only a few degrees or seconds. */
-function formatAxisTicks(values: number[]): string[] {
-  for (const digits of [0, 1, 2]) {
+function formatAxisTicks(values: number[], maxDigits = 2): string[] {
+  for (let digits = 0; digits <= maxDigits; digits += 1) {
     const labels = values.map((value) => value.toFixed(digits));
     if (new Set(labels).size === labels.length) return labels;
   }
-  return values.map((value) => value.toFixed(2));
+  return values.map((value) => value.toFixed(maxDigits));
 }
 
 const CHART_POINTS = 240;
 
-function LiveChart({ samples }: { samples: LiveSample[] }) {
+const ELECTRIC_COLOR = "#a16207";
+
+function formatKw(value: number): string {
+  if (value >= 100) return `${value.toFixed(0)} kW`;
+  if (value >= 10) return `${value.toFixed(1)} kW`;
+  return `${value.toFixed(2)} kW`;
+}
+
+function LiveChart({
+  samples,
+  electricKw,
+}: {
+  samples: LiveSample[];
+  /** Electricity of this disk, both faces, at a shell temperature [kW]. */
+  electricKw: (shellC: number) => number;
+}) {
   const width = 640;
   const height = 308;
-  const pad = { left: 72, right: 16, top: 32, bottom: 64 };
+  const pad = { left: 72, right: 68, top: 32, bottom: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const clipId = useId().replace(/:/g, "");
@@ -317,7 +333,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     hi += span * 0.06;
     const xOf = (time: number) => pad.left + ((time - t0) / Math.max(1e-6, t1 - t0)) * plotW;
     const yOf = (temp: number) => pad.top + ((hi - temp) / (hi - lo)) * plotH;
-    const line = (pick: (sample: LiveSample, index: number) => number | null) => {
+    const line = (y: (value: number) => number, pick: (sample: LiveSample, index: number) => number | null) => {
       let path = "";
       let started = false;
       windowed.forEach((sample, index) => {
@@ -326,23 +342,30 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
           started = false;
           return;
         }
-        path += `${path ? " " : ""}${started ? "L" : "M"} ${xOf(sample.timeS).toFixed(1)} ${yOf(value).toFixed(1)}`;
+        path += `${path ? " " : ""}${started ? "L" : "M"} ${xOf(sample.timeS).toFixed(1)} ${y(value).toFixed(1)}`;
         started = true;
       });
       return path;
     };
+    const electric = windowed.map((sample) => electricKw(sample.shellC));
+    const electricPeak = Math.max(0, ...electric.filter((value) => Number.isFinite(value)));
+    const electricHi = electricPeak > 0 ? electricPeak * 1.08 : 1;
+    const yElectric = (kw: number) => pad.top + ((electricHi - kw) / electricHi) * plotH;
     const series = [
-      { name: "Fuel", color: "#c2410c", values: windowed.map((sample) => sample.fuelC), path: line((sample) => sample.fuelC) },
-      { name: "Disk", color: "#0f766e", values: diskC.map((value) => value ?? Number.NaN), path: line((_sample, index) => diskC[index]) },
-      { name: "Shield", color: "#475569", values: windowed.map((sample) => sample.shieldC), path: line((sample) => sample.shieldC) },
-      { name: "Shell", color: "#2563eb", values: windowed.map((sample) => sample.shellC), path: line((sample) => sample.shellC) },
+      { name: "Fuel", color: "#c2410c", unit: "°C", values: windowed.map((sample) => sample.fuelC), path: line(yOf, (sample) => sample.fuelC) },
+      { name: "Disk", color: "#0f766e", unit: "°C", values: diskC.map((value) => value ?? Number.NaN), path: line(yOf, (_sample, index) => diskC[index]) },
+      { name: "Shield", color: "#475569", unit: "°C", values: windowed.map((sample) => sample.shieldC), path: line(yOf, (sample) => sample.shieldC) },
+      { name: "Shell", color: "#2563eb", unit: "°C", values: windowed.map((sample) => sample.shellC), path: line(yOf, (sample) => sample.shellC) },
+      { name: "Electric", color: ELECTRIC_COLOR, unit: "kW", values: electric, path: line(yElectric, (_sample, index) => electric[index]) },
     ];
-    return { t0, t1, lo, hi, series, times: windowed.map((sample) => sample.timeS) };
-  }, [windowed, viewStart, viewEnd, plotW, plotH]);
+    return { t0, t1, lo, hi, electricHi, series, times: windowed.map((sample) => sample.timeS) };
+  }, [windowed, viewStart, viewEnd, plotW, plotH, electricKw]);
   if (!model) return null;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
+  const electricTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => fraction * model.electricHi);
   const yLabels = formatAxisTicks(yTicks);
+  const electricLabels = formatAxisTicks(electricTicks, 3);
   const xLabels = formatAxisTicks(xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
@@ -351,7 +374,8 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       title: `${(time / 60).toFixed(2)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
-        return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
+        const text = value == null ? "—" : item.unit === "kW" ? formatKw(value) : `${value.toFixed(2)} °C`;
+        return { color: item.color, label: item.name, value: text };
       }),
       guideX: x,
       guideTop: pad.top,
@@ -396,7 +420,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     <ChartHover
       viewBox={`0 0 ${width} ${height}`}
       className={`rimael-fuel-chart${canScroll ? " is-pannable" : ""}${panning ? " is-panning" : ""}`}
-      ariaLabel="Live fuel, average disk, shield, and shell temperature versus model time. Drag sideways to scroll back to the start."
+      ariaLabel="Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
       read={read}
     >
       <defs>
@@ -405,11 +429,14 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
         </clipPath>
       </defs>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
-      {model.series.map((item, index) => (
-        <text key={item.name} x={pad.left + index * 78} y={18} fill={item.color} fontSize={14}>
+      {model.series.filter((item) => item.unit === "°C").map((item, index) => (
+        <text key={item.name} x={pad.left + index * 72} y={18} fill={item.color} fontSize={14}>
           {item.name}
         </text>
       ))}
+      <text x={pad.left + plotW} y={18} textAnchor="end" fill={ELECTRIC_COLOR} fontSize={14}>
+        Electric
+      </text>
       {yTicks.map((value, index) => {
         const y = pad.top + (1 - (value - model.lo) / (model.hi - model.lo)) * plotH;
         return (
@@ -419,6 +446,14 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
               {yLabels[index]}
             </text>
           </g>
+        );
+      })}
+      {electricTicks.map((value, index) => {
+        const y = pad.top + (1 - value / model.electricHi) * plotH;
+        return (
+          <text key={`e-${value}`} x={pad.left + plotW + 8} y={y} textAnchor="start" dominantBaseline="central" fill={ELECTRIC_COLOR} fontSize={14}>
+            {electricLabels[index]}
+          </text>
         );
       })}
       {xTicks.map((value, index) => {
@@ -440,11 +475,23 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       })}
       <g clipPath={`url(#${clipId})`}>
         {model.series.map((item) =>
-          item.path ? <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} /> : null,
+          item.path ? (
+            <path
+              key={item.name}
+              d={item.path}
+              fill="none"
+              stroke={item.color}
+              strokeWidth={2}
+              strokeDasharray={item.unit === "kW" ? "6 3" : undefined}
+            />
+          ) : null,
         )}
       </g>
       <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
         model time (min)
+      </text>
+      <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
+        electric (kW)
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
         temperature (°C)
@@ -614,6 +661,8 @@ const LiveReactorPanel: React.FC<Props> = ({
     return () => window.clearTimeout(handle);
   }, [live, diskRps, scale, scramming, scramming ? "" : powerText]);
 
+  const electricKw = (shellC: number) =>
+    diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity);
   const powerKw = Number(powerText);
   const sliderMax = Math.max(10, nominalKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
   const innerFrac =
@@ -763,7 +812,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 the disk is the fixed fuel, shield, and TPV arcs. A power of 0 is a shutdown at that moment. The
                 fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
                 Scram lowers the command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the ramp sooner. The decay heat begins when the command reaches zero.
+                finishes the ramp sooner. The decay heat begins when the command reaches zero. The amber curve is
+                the electricity the air-bridge cells produce from the shell temperature, both faces of this disk.
               </>
             }
           />
@@ -835,7 +885,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="small text-secondary mb-2">
         {message}
         {sample
-          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
+          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · electric ${formatKw(electricKw(sample.shellC))} · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
           : ""}
         {lo != null && hi != null ? ` · sections ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
       </div>
@@ -859,7 +909,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         <span>Each sector is the blackbody color of its temperature. Above 1× the disk holds still.</span>
         <span>Outer ring: fuel, shield, TPV, shield.</span>
       </div>
-      <LiveChart samples={samples} />
+      <LiveChart samples={samples} electricKw={electricKw} />
     </div>
   );
 };
