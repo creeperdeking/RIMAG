@@ -147,6 +147,40 @@ function applyDiskPaint(
     const text = moving || SECTION_DEG < 20 ? diskTempText(sectionsAverageC(sections)) : "";
     if (average.textContent !== text) average.textContent = text;
   }
+  placeSectionTip(svg, sections);
+}
+
+/** The disk keeps turning under a still pointer, so the tip is placed from the last cursor point. */
+function placeSectionTip(svg: SVGSVGElement, sections: (number | null)[]): void {
+  const tip = svg.parentElement?.querySelector<HTMLElement>(".rimael-disk-tip");
+  if (!tip) return;
+  const x = Number(svg.dataset.pointerX);
+  const y = Number(svg.dataset.pointerY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    tip.hidden = true;
+    return;
+  }
+  const hit = document.elementFromPoint(x, y);
+  const section = hit?.closest("[data-section]");
+  if (!section || !svg.contains(section)) {
+    tip.hidden = true;
+    return;
+  }
+  const index = Number(section.getAttribute("data-section"));
+  const tempC = sections[index];
+  const temp = tempC == null || !Number.isFinite(tempC) ? "—" : `${tempC.toFixed(1)} °C`;
+  tip.textContent = `Section ${index} · ${temp}`;
+  tip.hidden = false;
+  const pad = 14;
+  tip.style.left = `${x + pad}px`;
+  tip.style.top = `${y + pad}px`;
+  const rect = tip.getBoundingClientRect();
+  let left = x + pad;
+  let top = y + pad;
+  if (left + rect.width > window.innerWidth - 8) left = Math.max(8, x - rect.width - 8);
+  if (top + rect.height > window.innerHeight - 8) top = Math.max(8, y - rect.height - 8);
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
 }
 
 type Props = {
@@ -286,15 +320,29 @@ const DiskView = React.memo(function DiskView({
     applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, movingRef.current);
   });
 
+  const trackPointer = (event: React.PointerEvent<SVGSVGElement>) => {
+    event.currentTarget.dataset.pointerX = String(event.clientX);
+    event.currentTarget.dataset.pointerY = String(event.clientY);
+    placeSectionTip(event.currentTarget, sectionsRef.current);
+  };
+  const clearPointer = (event: React.PointerEvent<SVGSVGElement>) => {
+    delete event.currentTarget.dataset.pointerX;
+    delete event.currentTarget.dataset.pointerY;
+    const tip = event.currentTarget.parentElement?.querySelector<HTMLElement>(".rimael-disk-tip");
+    if (tip) tip.hidden = true;
+  };
   return (
+    <div className="rimael-disk-frame">
     <svg
       ref={svgRef}
       className="rimael-live-disk"
       viewBox={`${-width / 2} -1.55 ${width} 3.15`}
       role="img"
-      aria-label="Turning disk sectors, each the blackbody color of its temperature"
+      aria-label="Turning disk sectors, each the blackbody color of its temperature. Hover a sector for its temperature."
       data-fuel-on-top={fuelOnTop}
       data-inner-frac={innerFrac}
+      onPointerMove={trackPointer}
+      onPointerLeave={clearPointer}
     >
       {stator.map((arc) =>
         arc.a1 - arc.a0 > 0.5 ? (
@@ -349,6 +397,8 @@ const DiskView = React.memo(function DiskView({
         paintOrder="stroke"
       />
     </svg>
+    <div className="rimael-disk-tip" role="tooltip" hidden />
+    </div>
   );
 });
 

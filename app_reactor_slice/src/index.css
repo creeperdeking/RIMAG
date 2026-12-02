@@ -821,6 +821,34 @@ button.simulation-run-list-item {
   pointer-events: none;
 }
 
+.rimael-disk-frame {
+  position: relative;
+  width: 100%;
+}
+
+.rimael-live-disk [data-section] {
+  cursor: pointer;
+}
+
+.rimael-disk-tip {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  padding: 0.3rem 0.5rem;
+  background: #fff;
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+  color: #1c1917;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rimael-disk-tip[hidden] {
+  display: none;
+}
+
 .live-reactor-visual .rimael-live-disk {
   width: 100%;
   max-width: none;
