@@ -58,6 +58,8 @@ const DEFAULT_DISK_THICKNESS_CM = 0.8;
 const DEFAULT_FUEL_THICKNESS_CM = 1.0;
 const DEFAULT_STOP_S = 700;
 const DEFAULT_RPS = 0.2;
+/** Fastest disk speed the reactor will turn, in revolutions per second. */
+export const MAX_DISK_RPS = 0.25;
 const SHELL_HEAT_CAPACITY = 100;
 
 function num(value: number | undefined, fallback: number): number {
@@ -232,7 +234,7 @@ export function resolveStopSeconds(minutes: number | undefined): number {
 export function resolveRps(rps: number | undefined): number {
   if (!Number.isFinite(rps)) return DEFAULT_RPS;
   if ((rps as number) < 0) throw new Error("Disk rotation speed must be zero or positive, in revolutions per second.");
-  return Math.min(20, rps as number);
+  return Math.min(MAX_DISK_RPS, rps as number);
 }
 
 /** One output sample per second, and at least about 50 samples on a short run. */

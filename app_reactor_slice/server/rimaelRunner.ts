@@ -19,6 +19,7 @@ import {
   radiationFactorM2,
   type DiskCircuitArcs,
 } from "../shared/diskThermal";
+import { MAX_DISK_RPS } from "../shared/rimaelParams";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, "..");
@@ -163,7 +164,7 @@ function resolveRpsDisk(rps: number | undefined): number {
   if ((rps as number) < 0) {
     throw new RimaelRunnerError("Disk rotation speed must be zero or positive, in revolutions per second.");
   }
-  return Math.min(20, rps as number);
+  return Math.min(MAX_DISK_RPS, rps as number);
 }
 
 /** Model default FuelPlate start is 1523.15 K. */

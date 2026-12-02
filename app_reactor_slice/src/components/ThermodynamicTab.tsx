@@ -23,12 +23,12 @@ import {
   type AirbridgeOperatingPoint,
   type TpvPoint,
 } from "../data/tpvEmpiricalLimits";
-import { buildRimael, resolveStopSeconds, simulateRimaelTrace } from "../../shared/rimaelParams";
+import { MAX_DISK_RPS, buildRimael, resolveStopSeconds, simulateRimaelTrace } from "../../shared/rimaelParams";
 
 /** Disk speed the live slider can set, in revolutions per second. */
 function clampDiskRps(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.min(1, value);
+  return Math.min(MAX_DISK_RPS, value);
 }
 
 type FuelTrace = {
@@ -549,7 +549,7 @@ const ThermodynamicTab: React.FC<Props> = ({
         <Form.Label className="small mb-1">Disk speed {clampDiskRps(Number(diskRps)).toFixed(2)} rev/s</Form.Label>
         <Form.Range
           min={0}
-          max={1}
+          max={MAX_DISK_RPS}
           step={0.01}
           value={clampDiskRps(Number(diskRps))}
           onChange={(event) => {

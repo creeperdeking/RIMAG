@@ -11,6 +11,7 @@ import {
   type RimaelRunOptions,
 } from "./rimaelRunner";
 import { SCRAM_MODEL_S, scramCommandW } from "./scramCommand";
+import { MAX_DISK_RPS } from "../shared/rimaelParams";
 
 export type LiveSample = {
   timeS: number;
@@ -84,7 +85,7 @@ function clampPower(powerW: number): number {
 
 function clampRps(rps: number): number {
   if (!Number.isFinite(rps) || rps < 0) return 0;
-  return Math.min(20, rps);
+  return Math.min(MAX_DISK_RPS, rps);
 }
 
 function writeControl(powerW: number, rps: number, scale: number, run: boolean): void {

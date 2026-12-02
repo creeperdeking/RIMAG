@@ -4,7 +4,7 @@ import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
 import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
-import { buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
+import { MAX_DISK_RPS, buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -770,7 +770,9 @@ const LiveReactorPanel: React.FC<Props> = ({
     const initial = stored != null && stored >= 0 ? stored : geometryKw;
     return Number.isFinite(initial) ? initial : 0;
   });
-  if (!appliedUiAtRef.current && appliedKwRef.current === 0 && appliedKw !== 0) appliedKwRef.current = appliedKw;
+  /** Fission command the reactor is actually using, in the same units as the slider. */
+  const appliedKwRef = useRef(appliedKw);
+  const appliedUiAtRef = useRef(0);
   const [scale, setScale] = useState(() => {
     const stored = storedNumber(SCALE_KEY);
     return stored === 10 || stored === 60 ? stored : 1;
@@ -797,7 +799,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
-  const rpsNow = Math.min(1, Math.max(0, Number(diskRps)));
+  const rpsNow = Math.min(MAX_DISK_RPS, Math.max(0, Number(diskRps)));
   const rpsRef = useRef(0);
   rpsRef.current = Number.isFinite(rpsNow) ? rpsNow : 0;
   const [scramming, setScramming] = useState(false);
@@ -811,9 +813,6 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [chartGeneration, setChartGeneration] = useState(0);
   const [absoluteChart, setAbsoluteChart] = useState(false);
   const commandWRef = useRef(0);
-  /** Fission command the reactor is actually using, in the same units as the slider. */
-  const appliedKwRef = useRef(0);
-  const appliedUiAtRef = useRef(0);
   const targetKwRef = useRef(0);
   /** Geometry fission command. The 5% ramp is this much per minute. */
   const ratedKwRef = useRef(0);
@@ -940,13 +939,13 @@ const LiveReactorPanel: React.FC<Props> = ({
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
 
   const onStart = async () => {
-    const rps = Math.min(1, Math.max(0, Number(diskRps)));
+    const rps = Math.min(MAX_DISK_RPS, Math.max(0, Number(diskRps)));
     if (!Number.isFinite(powerKw) || powerKw < 0) {
       setError("Reactor power must be zero or positive.");
       return;
     }
     if (!Number.isFinite(rps)) {
-      setError("Disk speed must be between 0 and 1 revolution per second.");
+      setError("Disk speed must be between 0 and 0.25 revolutions per second.");
       return;
     }
     setStarting(true);
