@@ -652,7 +652,7 @@ const ThermodynamicTab: React.FC<Props> = ({
               />
             </Tab>
             <Tab eventKey="static" title="Static sim">
-              <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-2">
+              <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-2 position-relative">
                 <div className="d-flex flex-wrap align-items-end gap-3">
                   <Form.Group controlId="run-time-min">
                     <Form.Label className="small mb-1">Run time (min)</Form.Label>
@@ -692,22 +692,29 @@ const ThermodynamicTab: React.FC<Props> = ({
                       </option>
                     ))}
                   </Form.Select>
+                  <InfoTip
+                    panel
+                    label="Static sim"
+                    text={
+                      <>
+                        Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on,
+                        including on the shield arcs. The shield is one graphite mass that starts at the disk
+                        temperature. The vacuum shell is its own node, and the cells at{" "}
+                        {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
+                        the speed above until 4 min, then stops. A shorter run ends while it is still turning. The
+                        menu picks which of the twelve sections is drawn. Section 0 is the window that starts at 0°,
+                        on the fuel. While the disk turns, every section spends the same share of the turn on each
+                        arc, so it stays near the disk mean. After shutdown the disk stops and that section stays on
+                        the arc at its start angle. The first compile can take a couple of minutes; later runs reuse
+                        the binary.
+                      </>
+                    }
+                  />
                   <Button size="sm" variant="primary" disabled={running} onClick={() => void onRunRim()}>
                     {running ? "Running…" : "Run Sim"}
                   </Button>
                 </div>
               </div>
-              <p className="small text-secondary mb-3">
-                Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on, including on
-                the shield arcs. The shield is one graphite mass that starts at the disk temperature. The vacuum
-                shell is its own node, and the cells at {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the
-                air-bridge absorption. The disk turns at the speed above until 4 min, then stops. A shorter run ends
-                while it is still turning. The menu picks which of the twelve sections is drawn. Section 0 is the
-                window that starts at 0°, on the fuel. While the disk turns, every section spends the same share of
-                the turn on each arc, so it stays near the disk mean. After shutdown the disk stops and that section
-                stays on the arc at its start angle. The first compile can take a couple of minutes; later runs reuse
-                the binary.
-              </p>
               {error && (
                 <Alert variant="danger" className="py-2 px-3 small">
                   {error}
