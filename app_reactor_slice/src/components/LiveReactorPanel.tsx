@@ -128,6 +128,8 @@ type Props = {
   nominalPowerW: number;
   /** Whole-reactor thermal power from the geometry results [kW]. Null when the stack has no matched layers. */
   reactorPowerKw: number | null;
+  /** Disks in the reactor: columns × slices. Electricity is scaled from the simulated disk to all of them. */
+  reactorDisks: number;
   diskRps: string;
   innerRadiusM: number;
   outerRadiusM: number;
@@ -315,18 +317,12 @@ const CHART_POINTS = 240;
 
 const ELECTRIC_COLOR = "#a16207";
 
-function formatKw(value: number): string {
-  if (value >= 100) return `${value.toFixed(0)} kW`;
-  if (value >= 10) return `${value.toFixed(1)} kW`;
-  return `${value.toFixed(2)} kW`;
-}
-
 function LiveChart({
   samples,
   electricKw,
 }: {
   samples: LiveSample[];
-  /** Electricity of this disk, both faces, at a shell temperature [kW]. */
+  /** Whole-reactor electricity at a shell temperature [kW]. */
   electricKw: (shellC: number) => number;
 }) {
   const width = 640;
@@ -439,7 +435,8 @@ function LiveChart({
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
   const electricTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => fraction * model.electricHi);
   const yLabels = formatAxisTicks(yTicks);
-  const electricLabels = formatAxisTicks(electricTicks, 3);
+  const electricMw = model.electricHi >= 1000;
+  const electricLabels = formatAxisTicks(electricTicks.map((value) => (electricMw ? value / 1000 : value)), 3);
   const xLabels = formatAxisTicks(xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
@@ -448,7 +445,7 @@ function LiveChart({
       title: `${(time / 60).toFixed(2)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
-        const text = value == null ? "—" : item.unit === "kW" ? formatKw(value) : `${value.toFixed(2)} °C`;
+        const text = value == null ? "—" : item.name === "Electric" ? formatPower(value) : `${value.toFixed(2)} °C`;
         return { color: item.color, label: item.name, value: text };
       }),
       guideX: x,
@@ -556,7 +553,7 @@ function LiveChart({
               fill="none"
               stroke={item.color}
               strokeWidth={2}
-              strokeDasharray={item.unit === "kW" ? "6 3" : undefined}
+              strokeDasharray={item.name === "Electric" ? "6 3" : undefined}
             />
           ) : null,
         )}
@@ -565,7 +562,7 @@ function LiveChart({
         model time (min)
       </text>
       <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
-        electric (kW)
+        {electricMw ? "electric (MW)" : "electric (kW)"}
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
         temperature (°C)
@@ -579,6 +576,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   geometryBody,
   nominalPowerW,
   reactorPowerKw,
+  reactorDisks,
   diskRps,
   innerRadiusM,
   outerRadiusM,
@@ -616,7 +614,6 @@ const LiveReactorPanel: React.FC<Props> = ({
   });
   const [live, setLive] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [message, setMessage] = useState("Idle");
   const [error, setError] = useState<string | null>(null);
   const [sample, setSample] = useState<LiveSample | null>(null);
   const [samples, setSamples] = useState<LiveSample[]>([]);
@@ -653,7 +650,6 @@ const LiveReactorPanel: React.FC<Props> = ({
       const data = JSON.parse(event.data) as StreamEvent;
       if (data.type === "ready" || data.type === "status") {
         if (typeof data.running === "boolean") setLive(data.running);
-        if (data.message) setMessage(data.message);
         if (data.type === "ready" && Array.isArray(data.history) && data.history.length) {
           setSamples(data.history);
           const latest = data.history[data.history.length - 1];
@@ -694,7 +690,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         liveRef.current = false;
         setScramming(false);
         setLive(false);
-        if (data.message) setMessage(data.message);
       } else if (data.type === "reset") {
         liveRef.current = false;
         setScramming(false);
@@ -703,7 +698,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         setSample(null);
         setSamples([]);
         setError(null);
-        setMessage("Idle");
         resetDisk();
       } else if (data.type === "error") {
         setError(data.message || "The live simulation failed.");
@@ -753,14 +747,12 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, [live, diskRps, scale, scramming, scramming ? "" : powerText, geometryKw, diskPowerW]);
 
   const electricKw = (shellC: number) =>
-    diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity);
+    diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity) *
+    (reactorDisks > 0 ? reactorDisks : 1);
   const powerKw = Number(powerText);
   const sliderMax = Math.max(10, geometryKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
-  const knownSections = (sample ? sectionsOf(sample) : []).filter((value): value is number => value != null);
-  const lo = knownSections.length ? Math.min(...knownSections) : null;
-  const hi = knownSections.length ? Math.max(...knownSections) : null;
 
   const onStart = async () => {
     const rps = Math.min(1, Math.max(0, Number(diskRps)));
@@ -799,7 +791,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         return;
       }
       setLive(true);
-      setMessage("OpenModelica is integrating in real time");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -838,7 +829,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     setScramming(false);
     setLive(false);
     await fetch("/api/rimael/live/stop", { method: "POST" });
-    setMessage("Stopped");
   };
 
   const onScram = () => {
@@ -871,7 +861,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     setSample(null);
     setSamples([]);
     setError(null);
-    setMessage("Idle");
     resetDisk();
     await fetch("/api/rimael/live/reset", { method: "POST" });
   };
@@ -917,7 +906,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
                 Scram lowers the command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the ramp sooner. The decay heat begins when the command reaches zero. The amber curve is
-                the electricity the air-bridge cells produce from the shell temperature, both faces of this disk.
+                the electricity the whole reactor produces from the shell temperature, both faces of every disk.
               </>
             }
           />
@@ -975,13 +964,6 @@ const LiveReactorPanel: React.FC<Props> = ({
             }}
           />
         </Form.Group>
-      </div>
-      <div className="small text-secondary mb-2">
-        {message}
-        {sample
-          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · electric ${formatKw(electricKw(sample.shellC))} · ${sample.rps.toFixed(3)} rev/s · ${formatPower(reactorKwFromModel(sample.powerW))}`
-          : ""}
-        {lo != null && hi != null ? ` · sections ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
       </div>
       {error && (
         <Alert variant="danger" className="py-2 px-3 small">
