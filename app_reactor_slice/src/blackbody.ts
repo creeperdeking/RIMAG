@@ -1,9 +1,12 @@
 /**
- * sRGB of a blackbody, as published for on-screen swatches.
+ * sRGB of a blackbody for on-screen swatches.
  * Chromaticity is Planck's law integrated against the CIE 1931 2° observer,
- * then the sRGB D65 matrix. Linear RGB is scaled so its brightest channel is 1
- * and negative channels are clipped: the brightest in-gamut color of that
- * chromaticity, which is how Mitchell Charity's blackbody table is built.
+ * then the sRGB D65 matrix. Negative channels are clipped and the remainder is
+ * scaled to the brightest in-gamut color of that chromaticity, as in Mitchell
+ * Charity's table. That color is then dimmed by the photopic luminance, with a
+ * gentle power so room temperature is black and a body at 1500 K is fully bright.
+ * Hotter than that keeps the full color; the visible glow fades in through the
+ * Draper point, near 800 K.
  */
 
 /** CIE 1931 2° color matching functions, 5 nm from 380 to 780 nm: [nm, x̄, ȳ, z̄]. */
@@ -116,19 +119,23 @@ function xyz(tempK: number): [number, number, number] {
   return [x, y, z];
 }
 
-/** Linear sRGB (D65). Negative channels are outside the gamut and are clipped by the caller. */
-function linearSrgb(tempK: number): [number, number, number] {
-  const [x, y, z] = xyz(tempK);
-  const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z;
-  const g = -0.969266 * x + 1.8760108 * y + 0.041556 * z;
-  const b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
-  return [r, g, b];
-}
-
 function gamma(channel: number): number {
   const u = Math.min(1, Math.max(0, channel));
   if (u <= 0.0031308) return 12.92 * u;
   return 1.055 * u ** (1 / 2.4) - 0.055;
+}
+
+/** Photopic luminance is drawn at full brightness from this temperature upward. */
+const FULL_GLOW_K = 1500;
+/** Compresses the many decades of visible radiance into a screen brightness. */
+const GLOW_GAMMA = 0.15;
+let fullGlowLuminance = 0;
+
+function glowScale(luminance: number): number {
+  if (!(luminance > 0)) return 0;
+  if (!(fullGlowLuminance > 0)) fullGlowLuminance = xyz(FULL_GLOW_K)[1];
+  if (!(fullGlowLuminance > 0)) return 1;
+  return Math.min(1, (luminance / fullGlowLuminance) ** GLOW_GAMMA);
 }
 
 const cssCache = new Map<number, string>();
@@ -139,14 +146,21 @@ export function blackbodyCss(tempK: number): string {
   const key = Math.max(1, Math.min(20000, Math.round(tempK)));
   const cached = cssCache.get(key);
   if (cached) return cached;
-  const [r, g, b] = linearSrgb(key);
+  const [x, y, z] = xyz(key);
+  const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z;
+  const g = -0.969266 * x + 1.8760108 * y + 0.041556 * z;
+  const b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
   const peak = Math.max(0, r, g, b);
-  if (!(peak > 0)) {
+  const scale = glowScale(y);
+  // A trace of red still reads as red on the disk. Below this the visible flux is black.
+  if (!(peak > 0) || !(scale > 0.004)) {
     cssCache.set(key, "#000000");
     return "#000000";
   }
-  const channels = [r, g, b].map((channel) => Math.round(255 * gamma(Math.max(0, channel) / peak)));
-  const css = `rgb(${channels[0]},${channels[1]},${channels[2]})`;
+  const channels = [r, g, b].map((channel) => Math.round(255 * gamma((Math.max(0, channel) / peak) * scale)));
+  const css = channels.every((channel) => channel === 0)
+    ? "#000000"
+    : `rgb(${channels[0]},${channels[1]},${channels[2]})`;
   cssCache.set(key, css);
   return css;
 }
