@@ -225,10 +225,19 @@ const DiskView = React.memo(function DiskView({
   );
 });
 
+/** Tick text that stays unique when the span is only a few degrees or seconds. */
+function formatAxisTicks(values: number[]): string[] {
+  for (const digits of [0, 1, 2]) {
+    const labels = values.map((value) => value.toFixed(digits));
+    if (new Set(labels).size === labels.length) return labels;
+  }
+  return values.map((value) => value.toFixed(2));
+}
+
 function LiveChart({ samples }: { samples: LiveSample[] }) {
   const width = 640;
-  const height = 180;
-  const pad = { left: 48, right: 12, top: 16, bottom: 28 };
+  const height = 308;
+  const pad = { left: 72, right: 16, top: 32, bottom: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const windowed = samples.slice(-240);
@@ -249,6 +258,9 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       lo -= 2.5;
       hi += 2.5;
     }
+    const span = hi - lo;
+    lo -= span * 0.06;
+    hi += span * 0.06;
     const xOf = (time: number) => pad.left + ((time - t0) / Math.max(1e-6, t1 - t0)) * plotW;
     const yOf = (temp: number) => pad.top + ((hi - temp) / (hi - lo)) * plotH;
     const line = (pick: (sample: LiveSample, index: number) => number | null) => {
@@ -271,9 +283,13 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       { name: "Shield", color: "#475569", values: windowed.map((sample) => sample.shieldC), path: line((sample) => sample.shieldC) },
       { name: "Shell", color: "#2563eb", values: windowed.map((sample) => sample.shellC), path: line((sample) => sample.shellC) },
     ];
-    return { t0, t1, series, times: windowed.map((sample) => sample.timeS) };
+    return { t0, t1, lo, hi, series, times: windowed.map((sample) => sample.timeS) };
   }, [windowed, plotW, plotH]);
   if (!model) return null;
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
+  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
+  const yLabels = formatAxisTicks(yTicks);
+  const xLabels = formatAxisTicks(xTicks);
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
@@ -289,17 +305,49 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     };
   };
   return (
-    <ChartHover viewBox={`0 0 ${width} ${height}`} ariaLabel="Live fuel, average disk, shield, and shell temperature" read={read}>
-      {model.series.map((item) => (
-        <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
-      ))}
+    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Live fuel, average disk, shield, and shell temperature versus model time" read={read}>
+      <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {model.series.map((item, index) => (
-        <text key={item.name} x={pad.left + index * 78} y={14} fill={item.color} fontSize={12}>
+        <text key={item.name} x={pad.left + index * 78} y={18} fill={item.color} fontSize={14}>
           {item.name}
         </text>
       ))}
-      <text x={width / 2} y={height - 6} textAnchor="middle" fontSize={11} fill="#64748b">
+      {yTicks.map((value, index) => {
+        const y = pad.top + (1 - (value - model.lo) / (model.hi - model.lo)) * plotH;
+        return (
+          <g key={`y-${value}`}>
+            <line x1={pad.left} x2={pad.left + plotW} y1={y} y2={y} stroke="#e9ecef" />
+            <text x={pad.left - 8} y={y} textAnchor="end" dominantBaseline="central" fill="#6c757d" fontSize={14}>
+              {yLabels[index]}
+            </text>
+          </g>
+        );
+      })}
+      {xTicks.map((value, index) => {
+        const x = pad.left + ((value - model.t0) / Math.max(1e-6, model.t1 - model.t0)) * plotW;
+        return (
+          <g key={`x-${value}`}>
+            <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotH} stroke="#e9ecef" />
+            <text
+              x={x}
+              y={pad.top + plotH + 32}
+              textAnchor={index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle"}
+              fill="#6c757d"
+              fontSize={14}
+            >
+              {xLabels[index]}
+            </text>
+          </g>
+        );
+      })}
+      {model.series.map((item) =>
+        item.path ? <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} /> : null,
+      )}
+      <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
         model time (s)
+      </text>
+      <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
+        temperature (°C)
       </text>
     </ChartHover>
   );
