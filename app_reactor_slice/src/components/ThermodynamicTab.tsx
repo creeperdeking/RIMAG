@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Col, Form, Row } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import LiveReactorPanel from "./LiveReactorPanel";
+import { InfoTip } from "./SimulationFieldLabel";
 import type { NumericKey, Setup } from "../configurations";
 import {
   GRAPHITE_CP_J_KG_K,
@@ -512,63 +513,69 @@ const ThermodynamicTab: React.FC<Props> = ({
 
   return (
     <Row className="g-4">
-      <Col lg={5}>
+      <Col>
         <div className="border rounded p-3 bg-white h-100">
-          <h2 className="h6 mb-3">Disk thermal circuit</h2>
-          <div className="small text-secondary">
-            Fuel temperature is the OpenMC fuel temperature and the initial <code>FuelPlate.T</code> of Run Sim (
-            {Math.round(setup.fuel_temp_c + 273.15)} K). Each of the twelve disk sections meets the fuel, the shield,
-            and the shell only while its window overlaps that arc. Across the helium gap,{" "}
-            <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>. From the shell to the cells the gap is vacuum,
-            so that step is radiation only, and the absorbed fraction of the blackbody is{" "}
-            <code>A ε / (ε + A (1 − ε))</code>.
-          </div>
-          <div className="small text-secondary mt-2">
-            Graphite ρ={(GRAPHITE_DENSITY_KG_M3 / 1000).toFixed(2)} g/cm³, cₚ={GRAPHITE_CP_J_KG_K} J/(kg·K), k=
-            {GRAPHITE_K_W_M_K} W/(m·K). Void gaps excluded from thicknesses.
-            <br />
-            Fuel plate: area <strong>{fuelAreaM2.toFixed(3)} m²</strong>, stack{" "}
-            <strong>{fuelThicknessCm.toFixed(2)} cm</strong> →{" "}
-            <code>FuelPlate.C = ρ·A·t·cₚ = {fuelThermal.heatCapacity.toFixed(0)} J/K</code> (m=
-            {fuelThermal.massKg.toFixed(1)} kg).
-            <br />
-            Disk: area <strong>{diskAreaM2.toFixed(3)} m²</strong>, solid{" "}
-            <strong>{diskThicknessCm.toFixed(2)} cm</strong>, {RIMAEL_N_SECTIONS} sectors →{" "}
-            <code>
-              C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {diskThermal.heatCapacitySection.toFixed(0)} J/K
-            </code>
-            {" · "}
-            <code>G = {diskThermal.throughThicknessG.toFixed(0)} W/K</code>.
-            <br />
-            Shield: disk-facing reflector <strong>{reflectorAreaM2.toFixed(3)} m²</strong> ×{" "}
-            <strong>{reflectorThicknessCm.toFixed(2)} cm</strong>, moderator{" "}
-            <strong>{moderatorAreaM2.toFixed(3)} m²</strong> × <strong>{moderatorThicknessCm.toFixed(2)} cm</strong>,
-            absorber <strong>{absorberAreaM2.toFixed(3)} m²</strong> ×{" "}
-            <strong>{absorberThicknessCm.toFixed(2)} cm</strong>, all at graphite ρ·cₚ →{" "}
-            <code>Shield.C = ρ·Σ(A·t)·cₚ = {shieldThermal.heatCapacity.toFixed(0)} J/K</code> (m=
-            {shieldThermal.massKg.toFixed(1)} kg). The disk radiates to that area with the disk emissivity, and
-            conducts across the same helium gaps as the fuel and the shell, only while a section window overlaps a
-            shield arc. Heat can enter the shield from a disk section and cannot flow back, so the shield cannot
-            carry heat from one section to another.
-            <br />
-            Circuit arcs from Geometry: fuel{" "}
-            <strong>{(100 * circuitArcs.fuelArcFrac).toFixed(1)}%</strong>, TPV{" "}
-            <strong>{(100 * circuitArcs.tpvArcFrac).toFixed(1)}%</strong>, each shield{" "}
-            <strong>{(100 * circuitArcs.shield1ArcFrac).toFixed(1)}%</strong> → Modelica{" "}
-            <code>fuel_arc_frac</code> / <code>tpv_arc_frac</code> / <code>shield*_arc_frac</code>.
-            <br />
-            Fuel heating (one disk × one slice):{" "}
-            <code>
-              P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kW
-            </code>{" "}
-            (A_tpv={tpvAreaM2.toFixed(3)} m²).
-          </div>
-        </div>
-      </Col>
-      <Col lg={7}>
-        <div className="border rounded p-3 bg-white h-100">
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-            <h2 className="h6 mb-0">RIMAEL Modelica — fuel temperature</h2>
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 position-relative">
+            <h2 className="h6 mb-0 d-inline-flex align-items-center gap-2">
+              Disk thermal circuit
+              <InfoTip
+                panel
+                label="Disk thermal circuit"
+                text={
+                  <>
+                    <div>
+                      Fuel temperature is the OpenMC fuel temperature and the initial <code>FuelPlate.T</code> of Run
+                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the twelve disk sections meets the
+                      fuel, the shield, and the shell only while its window overlaps that arc. Across the helium gap,{" "}
+                      <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>. From the shell to the cells the gap is
+                      vacuum, so that step is radiation only, and the absorbed fraction of the blackbody is{" "}
+                      <code>A ε / (ε + A (1 − ε))</code>.
+                    </div>
+                    <div className="mt-2">
+                      Graphite ρ={(GRAPHITE_DENSITY_KG_M3 / 1000).toFixed(2)} g/cm³, cₚ={GRAPHITE_CP_J_KG_K} J/(kg·K),
+                      k={GRAPHITE_K_W_M_K} W/(m·K). Void gaps excluded from thicknesses.
+                      <br />
+                      Fuel plate: area <strong>{fuelAreaM2.toFixed(3)} m²</strong>, stack{" "}
+                      <strong>{fuelThicknessCm.toFixed(2)} cm</strong> →{" "}
+                      <code>FuelPlate.C = ρ·A·t·cₚ = {fuelThermal.heatCapacity.toFixed(0)} J/K</code> (m=
+                      {fuelThermal.massKg.toFixed(1)} kg).
+                      <br />
+                      Disk: area <strong>{diskAreaM2.toFixed(3)} m²</strong>, solid{" "}
+                      <strong>{diskThicknessCm.toFixed(2)} cm</strong>, {RIMAEL_N_SECTIONS} sectors →{" "}
+                      <code>
+                        C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {diskThermal.heatCapacitySection.toFixed(0)} J/K
+                      </code>
+                      {" · "}
+                      <code>G = {diskThermal.throughThicknessG.toFixed(0)} W/K</code>.
+                      <br />
+                      Shield: disk-facing reflector <strong>{reflectorAreaM2.toFixed(3)} m²</strong> ×{" "}
+                      <strong>{reflectorThicknessCm.toFixed(2)} cm</strong>, moderator{" "}
+                      <strong>{moderatorAreaM2.toFixed(3)} m²</strong> ×{" "}
+                      <strong>{moderatorThicknessCm.toFixed(2)} cm</strong>, absorber{" "}
+                      <strong>{absorberAreaM2.toFixed(3)} m²</strong> ×{" "}
+                      <strong>{absorberThicknessCm.toFixed(2)} cm</strong>, all at graphite ρ·cₚ →{" "}
+                      <code>Shield.C = ρ·Σ(A·t)·cₚ = {shieldThermal.heatCapacity.toFixed(0)} J/K</code> (m=
+                      {shieldThermal.massKg.toFixed(1)} kg). The disk radiates to that area with the disk emissivity,
+                      and conducts across the same helium gaps as the fuel and the shell, only while a section window
+                      overlaps a shield arc. Heat can enter the shield from a disk section and cannot flow back, so
+                      the shield cannot carry heat from one section to another.
+                      <br />
+                      Circuit arcs from Geometry: fuel{" "}
+                      <strong>{(100 * circuitArcs.fuelArcFrac).toFixed(1)}%</strong>, TPV{" "}
+                      <strong>{(100 * circuitArcs.tpvArcFrac).toFixed(1)}%</strong>, each shield{" "}
+                      <strong>{(100 * circuitArcs.shield1ArcFrac).toFixed(1)}%</strong> → Modelica{" "}
+                      <code>fuel_arc_frac</code> / <code>tpv_arc_frac</code> / <code>shield*_arc_frac</code>.
+                      <br />
+                      Fuel heating (one disk × one slice):{" "}
+                      <code>
+                        P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kW
+                      </code>{" "}
+                      (A_tpv={tpvAreaM2.toFixed(3)} m²).
+                    </div>
+                  </>
+                }
+              />
+            </h2>
             <div className="d-flex align-items-center gap-2">
               <Form.Label htmlFor="disk-section-select" className="small mb-0 text-nowrap">
                 Disk section
