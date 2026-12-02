@@ -24,6 +24,12 @@ import {
   type TpvPoint,
 } from "../data/tpvEmpiricalLimits";
 
+/** Disk speed the live slider can set, in revolutions per second. */
+function clampDiskRps(value: number): number {
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.min(1, value);
+}
+
 type FuelTrace = {
   timeS: number[];
   fuelTempK: number[];
@@ -420,7 +426,7 @@ const ThermodynamicTab: React.FC<Props> = ({
     String(Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67),
   );
   const [diskRps, setDiskRps] = useState(() =>
-    String(Number.isFinite(setup.rimael_disk_rps) ? setup.rimael_disk_rps : 0.2),
+    clampDiskRps(Number.isFinite(setup.rimael_disk_rps) ? setup.rimael_disk_rps : 0.2).toFixed(2),
   );
   const sectionIndex = Math.round(Number.isFinite(setup.rimael_section) ? setup.rimael_section : 0);
   const diskSpin = useMemo(() => {
@@ -439,7 +445,8 @@ const ThermodynamicTab: React.FC<Props> = ({
   }, [setup.rimael_run_min]);
   useEffect(() => {
     if (!Number.isFinite(setup.rimael_disk_rps)) return;
-    setDiskRps((prev) => (Number(prev) === setup.rimael_disk_rps ? prev : String(setup.rimael_disk_rps)));
+    const clamped = clampDiskRps(setup.rimael_disk_rps);
+    setDiskRps((prev) => (Number(prev) === clamped ? prev : clamped.toFixed(2)));
   }, [setup.rimael_disk_rps]);
   const cellIndex = setup.tpv_airbridge_cell;
   const fuelHeatingPowerW = operatingPoint.heatW;
@@ -481,13 +488,9 @@ const ThermodynamicTab: React.FC<Props> = ({
         return;
       }
       const runMinutes = Number(runTimeMin);
-      const rps = Number(diskRps);
+      const rps = clampDiskRps(Number(diskRps));
       if (!(runMinutes > 0)) {
         setError("Run time must be a positive number of minutes.");
-        return;
-      }
-      if (!Number.isFinite(rps) || rps < 0) {
-        setError("Disk speed must be zero or a positive number of revolutions per second.");
         return;
       }
       const response = await fetch("/api/rimael/run", {
@@ -536,22 +539,18 @@ const ThermodynamicTab: React.FC<Props> = ({
 
   const diskSpeedFields = (id: string) => (
     <>
-      <Form.Group controlId={id}>
-        <Form.Label className="small mb-1">Disk speed (rev/s)</Form.Label>
-        <Form.Control
-          size="sm"
-          type="number"
+      <Form.Group controlId={id} className="flex-grow-1" style={{ minWidth: "12rem", maxWidth: "22rem" }}>
+        <Form.Label className="small mb-1">Disk speed {clampDiskRps(Number(diskRps)).toFixed(2)} rev/s</Form.Label>
+        <Form.Range
           min={0}
-          max={20}
-          step={0.05}
-          value={diskRps}
+          max={1}
+          step={0.01}
+          value={clampDiskRps(Number(diskRps))}
           onChange={(event) => {
-            const text = event.target.value;
-            setDiskRps(text);
-            const rps = Number(text);
-            if (Number.isFinite(rps)) onNumericChange?.("rimael_disk_rps", rps);
+            const rps = clampDiskRps(Number(event.target.value));
+            setDiskRps(rps.toFixed(2));
+            onNumericChange?.("rimael_disk_rps", rps);
           }}
-          style={{ width: "6.5rem" }}
         />
       </Form.Group>
       <div className="small text-secondary pb-1">
