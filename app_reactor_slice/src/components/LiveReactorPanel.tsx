@@ -171,6 +171,9 @@ const DiskView = React.memo(function DiskView({
   const shield2End = tpvEnd + shield2ArcFrac * 360;
   // Model 0° is the start of the fuel arc, drawn to the right. Shift so that arc is centered at the top.
   const fuelOnTop = 90 - fuelEnd / 2;
+  const mark = (fuelOnTop * Math.PI) / 180;
+  const markX = Math.cos(mark);
+  const markY = -Math.sin(mark);
   const stator = [
     { a0: fuelOnTop, a1: fuelOnTop + fuelEnd, fill: "rgba(217, 119, 6, 0.55)", name: "Fuel" },
     { a0: fuelOnTop + fuelEnd, a1: fuelOnTop + shield1End, fill: "rgba(100, 116, 139, 0.45)", name: "Shield" },
@@ -210,6 +213,15 @@ const DiskView = React.memo(function DiskView({
                   />
                 );
               })}
+              <line
+                x1={0.9 * markX}
+                y1={0.9 * markY}
+                x2={1.05 * markX}
+                y2={1.05 * markY}
+                stroke="#0f172a"
+                strokeWidth={0.045}
+                strokeLinecap="round"
+              />
             </g>
             <circle r={innerFrac * 0.72} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.02} />
           </g>
@@ -384,7 +396,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       if (liveRef.current && rpsRef.current > 0) {
-        const delta = 360 * rpsRef.current * scaleRef.current * dt;
+        // Wall-clock revolutions, not model time. The time scale speeds the
+        // temperature solution; the disk on screen stays at the speed field.
+        const delta = 360 * rpsRef.current * dt;
         travelRef.current += delta;
         angleRef.current = mod360(travelRef.current);
       }
@@ -480,8 +494,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       <p className="small text-secondary mb-2">
         One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it reads the
         power and disk speed you set here, and writes back the fuel, shield, shell, and twelve section temperatures.
-        The sectors turn in the browser at the speed above, and each one is the blackbody color of its own
-        temperature. The ring outside the disk is the fixed fuel, shield, and TPV arcs.
+        The sectors turn at the disk speed above. The dark tick is section 0 and goes around once per
+        revolution. The time scale speeds the temperature solution. Each sector is the blackbody color of its
+        own temperature. The ring outside the disk is the fixed fuel, shield, and TPV arcs.
       </p>
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-kw">
@@ -559,7 +574,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         shield2ArcFrac={shield2ArcFrac}
       />
       <div className="d-flex gap-3 small text-secondary mb-2">
-        <span>Each sector is the blackbody color of its temperature, so a spinning disk looks nearly uniform.</span>
+        <span>Each sector is the blackbody color of its temperature. The tick is section 0.</span>
         <span>Outer ring: fuel, shield, TPV, shield.</span>
       </div>
       <LiveChart samples={samples} />
