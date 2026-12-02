@@ -35,7 +35,7 @@ export type LiveEvent =
 
 const CONTROL = path.join(RIMAEL_WORK_DIR, "live_control.txt");
 const STATE = path.join(RIMAEL_WORK_DIR, "live_state.txt");
-const HISTORY_CAP = 4000;
+const HISTORY_CAP = 24000;
 
 type Listener = (event: LiveEvent) => void;
 
@@ -241,7 +241,7 @@ export function liveSnapshot(): {
   return {
     running: Boolean(current?.running),
     message: current?.message ?? "Idle",
-    history: current?.history.slice(-600) ?? [],
+    history: current?.history.slice() ?? [],
     powerW: current?.powerW ?? 0,
     rps: current?.rps ?? 0,
     scale: current?.scale ?? 1,

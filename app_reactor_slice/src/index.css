@@ -795,8 +795,21 @@ button.simulation-run-list-item {
   position: relative;
 }
 
+.rimael-chart-scroll {
+  touch-action: pan-y;
+}
+
 .chart-hover-svg {
   cursor: crosshair;
+}
+
+.chart-hover-svg.rimael-fuel-chart.is-pannable {
+  cursor: grab;
+}
+
+.chart-hover-svg.rimael-fuel-chart.is-panning {
+  cursor: grabbing;
+}
 }
 
 .chart-tip {

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -236,17 +236,69 @@ function formatAxisTicks(values: number[]): string[] {
   return values.map((value) => value.toFixed(2));
 }
 
+const CHART_POINTS = 240;
+
 function LiveChart({ samples }: { samples: LiveSample[] }) {
   const width = 640;
   const height = 308;
   const pad = { left: 72, right: 16, top: 32, bottom: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const windowed = samples.slice(-240);
+  const clipId = useId().replace(/:/g, "");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** Right edge of the window, in model seconds. Null keeps the window on the latest sample. */
+  const [endTime, setEndTime] = useState<number | null>(null);
+  const [panning, setPanning] = useState(false);
+  const drag = useRef<{ x: number; y: number; end: number; span: number; panning: boolean } | null>(null);
+  const latest = samples.length ? samples[samples.length - 1].timeS : 0;
+  const origin = samples.length ? samples[0].timeS : 0;
+  const count = Math.min(CHART_POINTS, samples.length);
+  const span = samples.length >= 2 ? Math.max(1e-6, latest - samples[samples.length - count].timeS) : 0;
+  const canScroll = span > 0 && latest - origin > span + 1e-3;
+  const following = endTime == null || !canScroll || endTime >= latest - span * 0.02;
+  const viewEnd = following ? latest : Math.max(origin + span, Math.min(latest, endTime));
+  const viewStart = samples.length >= 2 ? Math.max(origin, viewEnd - span) : origin;
+  const viewRef = useRef({ end: viewEnd, span, latest, origin, canScroll });
+  viewRef.current = { end: viewEnd, span, latest, origin, canScroll };
+  const windowed = useMemo(() => {
+    if (samples.length < 2) return samples;
+    let first = 0;
+    while (first < samples.length - 1 && samples[first + 1].timeS < viewStart) first += 1;
+    let last = first;
+    while (last < samples.length && samples[last].timeS <= viewEnd) last += 1;
+    return samples.slice(first, Math.min(samples.length, last + 1));
+  }, [samples, viewStart, viewEnd]);
+  const shiftWindow = (nextEnd: number) => {
+    const view = viewRef.current;
+    if (!view.canScroll) return;
+    if (nextEnd >= view.latest - view.span * 0.02) {
+      setEndTime(null);
+      return;
+    }
+    setEndTime(Math.max(view.origin + view.span, Math.min(view.latest, nextEnd)));
+  };
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      const view = viewRef.current;
+      if (!view.canScroll) return;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      const plotPx = Math.max(1, node.getBoundingClientRect().width * (plotW / width));
+      shiftWindow(view.end - (delta / plotPx) * view.span);
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [plotW, samples.length]);
+  useEffect(() => {
+    if (endTime != null && latest + span < endTime) setEndTime(null);
+  }, [endTime, latest, span]);
   const model = useMemo(() => {
     if (windowed.length < 2) return null;
-    const t0 = windowed[0].timeS;
-    const t1 = windowed[windowed.length - 1].timeS;
+    const t0 = viewStart;
+    const t1 = viewEnd;
     const diskC = windowed.map((sample) => diskAverageC(sample));
     const temps = windowed.flatMap((sample, index) => {
       const values = [sample.fuelC, sample.shellC, sample.shieldC];
@@ -286,7 +338,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
       { name: "Shell", color: "#2563eb", values: windowed.map((sample) => sample.shellC), path: line((sample) => sample.shellC) },
     ];
     return { t0, t1, lo, hi, series, times: windowed.map((sample) => sample.timeS) };
-  }, [windowed, plotW, plotH]);
+  }, [windowed, viewStart, viewEnd, plotW, plotH]);
   if (!model) return null;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
@@ -307,7 +359,51 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
     };
   };
   return (
-    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Live fuel, average disk, shield, and shell temperature versus model time" read={read}>
+    <div
+      ref={scrollRef}
+      className="rimael-chart-scroll"
+      onPointerDown={(event) => {
+        if (!canScroll || event.button !== 0) return;
+        drag.current = { x: event.clientX, y: event.clientY, end: viewEnd, span, panning: false };
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current) return;
+        const dx = event.clientX - current.x;
+        const dy = event.clientY - current.y;
+        if (!current.panning) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          if (Math.abs(dy) > Math.abs(dx)) {
+            drag.current = null;
+            return;
+          }
+          current.panning = true;
+          setPanning(true);
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        const plotPx = Math.max(1, event.currentTarget.getBoundingClientRect().width * (plotW / width));
+        shiftWindow(current.end - (dx / plotPx) * current.span);
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+        setPanning(false);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        setPanning(false);
+      }}
+    >
+    <ChartHover
+      viewBox={`0 0 ${width} ${height}`}
+      className={`rimael-fuel-chart${canScroll ? " is-pannable" : ""}${panning ? " is-panning" : ""}`}
+      ariaLabel="Live fuel, average disk, shield, and shell temperature versus model time. Drag sideways to scroll back to the start."
+      read={read}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={pad.left} y={pad.top} width={plotW} height={plotH} />
+        </clipPath>
+      </defs>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {model.series.map((item, index) => (
         <text key={item.name} x={pad.left + index * 78} y={18} fill={item.color} fontSize={14}>
@@ -342,9 +438,11 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
           </g>
         );
       })}
-      {model.series.map((item) =>
-        item.path ? <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} /> : null,
-      )}
+      <g clipPath={`url(#${clipId})`}>
+        {model.series.map((item) =>
+          item.path ? <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} /> : null,
+        )}
+      </g>
       <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
         model time (min)
       </text>
@@ -352,6 +450,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
         temperature (°C)
       </text>
     </ChartHover>
+    </div>
   );
 }
 
@@ -434,9 +533,12 @@ const LiveReactorPanel: React.FC<Props> = ({
             next[next.length - 1] = data.sample;
             return next;
           }
-          const next = prev.length > 2000 ? prev.slice(-1500) : prev.slice();
+          const next = prev.slice();
           next.push(data.sample);
-          return next;
+          if (next.length <= 24000) return next;
+          const recent = next.slice(-6000);
+          const older = next.slice(0, next.length - 6000).filter((_, index) => index % 2 === 0);
+          return [...older, ...recent];
         });
       } else if (data.type === "done") {
         setLive(false);
