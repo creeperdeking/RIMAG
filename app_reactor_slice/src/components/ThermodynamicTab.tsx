@@ -19,6 +19,7 @@ import {
 import {
   AIRBRIDGE_CELLS,
   airbridgeCurves,
+  cellCoverageFraction,
   interpolateTpvValue,
   type AirbridgeOperatingPoint,
   type TpvPoint,
@@ -660,6 +661,7 @@ const ThermodynamicTab: React.FC<Props> = ({
               tpv_gap_cm: tpvGapCm,
               tpv_area_m2: tpvAreaM2,
               tpv_cell_index: cellIndex,
+              tpv_cell_coverage: cellCoverageFraction(setup.tpv_cell_coverage_pct),
               reflector_area_m2: reflectorAreaM2,
               moderator_area_m2: moderatorAreaM2,
               absorber_area_m2: absorberAreaM2,
@@ -794,11 +796,17 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
   onNumericChange,
 }) => {
   const cellIndex = setup.tpv_airbridge_cell;
+  const coverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
   const curves = useMemo(
     () => airbridgeCurves(cellIndex, setup.shell_emissivity),
     [cellIndex, setup.shell_emissivity],
   );
+  const coveredPower = useMemo(
+    () => curves.power.map((point) => ({ ...point, value: point.value * coverage })),
+    [curves.power, coverage],
+  );
   const emitterTempC = operatingPoint.shellTempC;
+  const powerDensity = operatingPoint.powerWPerCm2 * coverage;
 
   return (
     <Row className="g-4">
@@ -806,15 +814,16 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
         <div className="border rounded p-3 bg-white h-100">
           <h2 className="h6 mb-3">TPV and fuel temperature</h2>
           <p className="small text-secondary mb-3">
-            Fuel temperature is fixed. Power density and efficiency are what the selected cell produces when the
-            shell sits at the temperature that carries that heat.
+            Fuel temperature is fixed. Power density is the selected cell scaled by how much of the TPV area the
+            cells cover. Efficiency is the cell efficiency when the shell sits at the temperature that carries that heat.
           </p>
           {renderSlider("fuel_temp_c", "Fuel temperature (°C)", fixed(0))}
           {renderSlider("fuel_emissivity", "Fuel emissivity", fixed(2))}
           {renderSlider("disk_emissivity", "Disk emissivity", fixed(2))}
           {renderSlider("shell_emissivity", "Vacuum shell emissivity", fixed(2))}
+          {renderSlider("tpv_cell_coverage_pct", "Cell coverage of TPV area", fixed(0, "%"))}
           <div className="small mb-2">
-            Power density <strong>{operatingPoint.powerWPerCm2.toFixed(2)} W/cm²</strong>
+            Power density <strong>{powerDensity.toFixed(2)} W/cm²</strong>
             <span className="text-secondary"> · efficiency </span>
             <strong>{operatingPoint.efficiencyPct.toFixed(1)}%</strong>
             <span className="text-secondary"> · conduction </span>
@@ -888,7 +897,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
           <TpvModelChart
             title={`Power density — ${curves.label} · ε ${setup.shell_emissivity.toFixed(2)}`}
             yLabel="P (W/cm²)"
-            points={curves.power}
+            points={coveredPower}
             color={curves.color}
             emitterTempC={emitterTempC}
             yMin={0.001}

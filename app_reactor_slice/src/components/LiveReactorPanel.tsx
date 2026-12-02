@@ -953,7 +953,13 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, [live, powerText]);
 
   const electricKw = (shellC: number) =>
-    diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity) *
+    diskElectricKw(
+      shellC,
+      geometryBody.tpv_area_m2,
+      geometryBody.tpv_cell_index,
+      geometryBody.shell_emissivity,
+      geometryBody.tpv_cell_coverage,
+    ) *
     (reactorDisks > 0 ? reactorDisks : 1);
   const powerKw = Number(powerText);
   targetKwRef.current = Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0;
