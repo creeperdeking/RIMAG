@@ -7,7 +7,7 @@ import {
   GRAPHITE_CP_J_KG_K,
   GRAPHITE_DENSITY_KG_M3,
   GRAPHITE_K_W_M_K,
-  RIMAEL_N_SECTIONS,
+  MODELICA_N_SECTIONS,
   TPV_CELL_TEMP_K,
   diskCircuitArcsFromAngles,
   diskSectionThermal,
@@ -309,10 +309,10 @@ function overrideFlags(
     throw new RimaelRunnerError("TPV absorbed heat is zero — cannot set Modelica fuel heating power P0.");
   }
   const fuelHeatingPowerW = Math.min(1e9, point.heatW);
-  const grFuel = perFaceFullWindow(flow.grFuel, arcs.fuelArcFrac);
-  const grTpv = perFaceFullWindow(flow.grDiskShell, arcs.tpvArcFrac);
-  const gFuelGap = perFaceFullWindow(flow.gFuelWPerK, arcs.fuelArcFrac);
-  const gDiskShell = perFaceFullWindow(flow.gDiskShellWPerK, arcs.tpvArcFrac);
+  const grFuel = perFaceFullWindow(flow.grFuel, arcs.fuelArcFrac, MODELICA_N_SECTIONS);
+  const grTpv = perFaceFullWindow(flow.grDiskShell, arcs.tpvArcFrac, MODELICA_N_SECTIONS);
+  const gFuelGap = perFaceFullWindow(flow.gFuelWPerK, arcs.fuelArcFrac, MODELICA_N_SECTIONS);
+  const gDiskShell = perFaceFullWindow(flow.gDiskShellWPerK, arcs.tpvArcFrac, MODELICA_N_SECTIONS);
   const shield = shieldGraphiteThermal(shieldZones);
   if (!(shield.heatCapacity > 0)) {
     throw new RimaelRunnerError("Shield graphite heat capacity is zero — check the disk-facing reflector, moderator, and absorber.");
@@ -325,19 +325,21 @@ function overrideFlags(
     tpvAreaM2,
     shield.areaM2,
     shieldArcSum,
+    MODELICA_N_SECTIONS,
   );
   // Shield face is the graphite module. Both faces, same emissivity as the disk.
   const grShield = perFaceFullWindow(
     2 * radiationFactorM2(shield.areaM2, diskEmissivity, diskEmissivity),
     shieldArcSum,
+    MODELICA_N_SECTIONS,
   );
   const diskStartK = Math.max(273.15, flow.diskTempK);
   const shellStartK = Math.max(273.15, flow.shellTempK);
   const bothFacesCm2 = 2 * tpvAreaM2 * 1e4;
-  const thermal = diskSectionThermal(diskAreaM2, diskThicknessCm, RIMAEL_N_SECTIONS);
+  const thermal = diskSectionThermal(diskAreaM2, diskThicknessCm, MODELICA_N_SECTIONS);
   const fuelThermal = graphiteLumpedThermal(fuelAreaM2, fuelThicknessCm);
   const { heatCapacitySection, throughThicknessG, massTotalKg } = thermal;
-  const gOverrides = Array.from({ length: RIMAEL_N_SECTIONS }, (_, i) => {
+  const gOverrides = Array.from({ length: MODELICA_N_SECTIONS }, (_, i) => {
     const n = i + 1;
     return `disk.twoFaceDiskSection${n}.thermalConductor.G=${throughThicknessG}`;
   }).join(",");
@@ -1038,5 +1040,5 @@ export {
   GRAPHITE_CP_J_KG_K,
   GRAPHITE_DENSITY_KG_M3,
   GRAPHITE_K_W_M_K,
-  RIMAEL_N_SECTIONS,
+  MODELICA_N_SECTIONS,
 };

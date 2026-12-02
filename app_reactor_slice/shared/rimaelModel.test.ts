@@ -40,7 +40,7 @@ const REFERENCE: { t: number; fuel: number; shell: number; disk: number; section
   },
 ];
 
-const arcs = circuitArcs(0.14705905360853766, 0.24264665618505912, 0.3676476340213441, 0.24264665618505912);
+const arcs = circuitArcs(0.14705905360853766, 0.24264665618505912, 0.3676476340213441, 0.24264665618505912, 12);
 
 function loadTable(): { tempC: number[]; flux: number[] } {
   const text = fs.readFileSync(new URL("./fixtures/tpv_absorbed_ref.txt", import.meta.url), "utf8");
@@ -82,6 +82,7 @@ const params: RimaelParams = {
   tableTempC: table.tempC,
   tableFlux: table.flux,
   eps: 1e-6,
+  nSections: 12,
   ...arcs,
 };
 

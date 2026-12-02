@@ -207,7 +207,8 @@ export function buildRimael(input: RimaelGeometry, rps?: number): BuiltReactor {
     tableTempC: table.tempC,
     tableFlux: table.flux,
     eps: 1e-6,
-    ...circuitArcs(arcs.fuelArcFrac, arcs.shield1ArcFrac, arcs.tpvArcFrac, arcs.shield2ArcFrac),
+    nSections: RIMAEL_N_SECTIONS,
+    ...circuitArcs(arcs.fuelArcFrac, arcs.shield1ArcFrac, arcs.tpvArcFrac, arcs.shield2ArcFrac, RIMAEL_N_SECTIONS),
   };
   return {
     params,

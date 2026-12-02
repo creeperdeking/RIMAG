@@ -1,12 +1,14 @@
 /**
  * Browser transcription of `RIMAEL.Reactor`.
  *
- * Twelve disk sections, two faces each, plus the fuel plate, the shield, and
+ * Twenty-four disk sections, two faces each, plus the fuel plate, the shield, and
  * the vacuum shell. Overlap, radiation, helium conduction, the through-thickness
- * link, and the air-bridge table follow the Modelica equations. The integrator
- * is Dormand–Prince 5(4). Shield full-view switches are located, because those
- * `if` expressions are state events in OpenModelica.
+ * link, and the air-bridge table follow the Modelica equations. The Modelica
+ * disk has twelve sections; this one uses the same laws on windows half as wide.
+ * The integrator is Dormand–Prince 5(4). Shield full-view switches are located,
+ * because those `if` expressions are state events in OpenModelica.
  */
+import { RIMAEL_N_SECTIONS } from "./diskThermal.ts";
 
 /** Stefan–Boltzmann constant, Modelica.Constants.sigma = 2 π⁵ k⁴ / (15 h³ c²). */
 const PI = 2 * Math.asin(1);
@@ -15,14 +17,25 @@ const PLANCK = 6.62607015e-34;
 const LIGHT = 299792458;
 export const RIMAEL_SIGMA = (2 * PI ** 5 * BOLTZMANN ** 4) / (15 * PLANCK ** 3 * LIGHT ** 2);
 
-export const RIMAEL_SECTIONS = 12;
+export const RIMAEL_SECTIONS = RIMAEL_N_SECTIONS;
 export const SECTION_DEG = 360 / RIMAEL_SECTIONS;
-const N_STATE = 3 + RIMAEL_SECTIONS * 2;
 const FUEL = 0;
 const SHIELD = 1;
 const SHELL = 2;
 const FACE1 = 3;
-const FACE2 = 3 + RIMAEL_SECTIONS;
+
+function sectionCount(params: { nSections?: number }): number {
+  const n = params.nSections ?? RIMAEL_SECTIONS;
+  return Number.isFinite(n) && n >= 1 ? Math.round(n) : RIMAEL_SECTIONS;
+}
+
+function face2At(n: number): number {
+  return FACE1 + n;
+}
+
+function stateCount(n: number): number {
+  return 3 + n * 2;
+}
 
 const ARC_EPS = 1e-6;
 const FULL_VIEW_SLACK = 1e-3;
@@ -61,6 +74,8 @@ export type RimaelParams = {
   tpvArc: ArcDeg;
   shield2Arc: ArcDeg;
   eps: number;
+  /** Sections around the disk. The browser disk uses 24. The Modelica comparison uses 12. */
+  nSections?: number;
 };
 
 export type RimaelPoint = {
@@ -68,7 +83,7 @@ export type RimaelPoint = {
   fuelK: number;
   shellK: number;
   shieldK: number;
-  /** Mean of the twelve face-1 temperatures. This is `disk.T_mean`. */
+  /** Mean of the face-1 temperatures. This is `disk.T_mean`. */
   diskK: number;
   /** Face 1 of each section, the temperature `disk.T_section` reports. */
   sectionK: number[];
@@ -114,33 +129,42 @@ export function viewFraction(arc: ArcDeg, secA: number, secB: number, thetaDeg: 
   return covered;
 }
 
-export function arcFromFraction(startDeg: number, frac: number, fullView: boolean): ArcDeg {
+export function arcFromFraction(startDeg: number, frac: number, fullView: boolean, sectionDeg = SECTION_DEG): ArcDeg {
   const len = Math.max(ARC_EPS, frac * 360);
-  return { a: startDeg, b: startDeg + len, len, slack: len - SECTION_DEG, fullView };
+  return { a: startDeg, b: startDeg + len, len, slack: len - sectionDeg, fullView };
 }
 
 /** Fuel, shield 1, shell, shield 2, laid out from 0° in that order. */
-export function circuitArcs(fuel: number, shield1: number, tpv: number, shield2: number): {
+export function circuitArcs(
+  fuel: number,
+  shield1: number,
+  tpv: number,
+  shield2: number,
+  nSections = RIMAEL_SECTIONS,
+): {
   fuelArc: ArcDeg;
   shield1Arc: ArcDeg;
   tpvArc: ArcDeg;
   shield2Arc: ArcDeg;
 } {
-  const fuelArc = arcFromFraction(0, fuel, false);
-  const shield1Arc = arcFromFraction(fuelArc.b, shield1, true);
-  const tpvArc = arcFromFraction(shield1Arc.b, tpv, false);
-  const shield2Arc = arcFromFraction(tpvArc.b, shield2, true);
+  const width = 360 / sectionCount({ nSections });
+  const fuelArc = arcFromFraction(0, fuel, false, width);
+  const shield1Arc = arcFromFraction(fuelArc.b, shield1, true, width);
+  const tpvArc = arcFromFraction(shield1Arc.b, tpv, false, width);
+  const shield2Arc = arcFromFraction(tpvArc.b, shield2, true, width);
   return { fuelArc, shield1Arc, tpvArc, shield2Arc };
 }
 
 export function initialState(params: RimaelParams): Float64Array {
-  const y = new Float64Array(N_STATE);
+  const n = sectionCount(params);
+  const face2 = face2At(n);
+  const y = new Float64Array(stateCount(n));
   y[FUEL] = params.fuelK;
   y[SHIELD] = params.shieldK;
   y[SHELL] = params.shellK;
-  for (let i = 0; i < RIMAEL_SECTIONS; i += 1) {
+  for (let i = 0; i < n; i += 1) {
     y[FACE1 + i] = params.diskK;
-    y[FACE2 + i] = params.diskK;
+    y[face2 + i] = params.diskK;
   }
   return y;
 }
@@ -165,19 +189,21 @@ function fluxAt(params: RimaelParams, tempC: number): number {
   return flux[lo] + w * (flux[hi] - flux[lo]);
 }
 
-function shieldInside(arc: ArcDeg, secA: number, thetaDeg: number): boolean {
+function shieldInside(arc: ArcDeg, secA: number, thetaDeg: number, width: number): boolean {
   if (!(arc.slack > FULL_VIEW_SLACK)) return false;
-  const lovl = overlapArcLenDeg(arc.a, arc.b, secA + thetaDeg, secA + SECTION_DEG + thetaDeg);
-  return lovl >= SECTION_DEG - FULL_VIEW_COVER;
+  const lovl = overlapArcLenDeg(arc.a, arc.b, secA + thetaDeg, secA + width + thetaDeg);
+  return lovl >= width - FULL_VIEW_COVER;
 }
 
-/** Bit i is shield 1 of section i. Bit i+12 is shield 2. The mask changes at a full-view event. */
-function shieldMask(params: RimaelParams, thetaDeg: number): number {
-  let mask = 0;
-  for (let i = 0; i < RIMAEL_SECTIONS; i += 1) {
-    const secA = i * SECTION_DEG;
-    if (shieldInside(params.shield1Arc, secA, thetaDeg)) mask |= 1 << i;
-    if (shieldInside(params.shield2Arc, secA, thetaDeg)) mask |= 1 << (i + RIMAEL_SECTIONS);
+/** Bit i is shield 1 of section i. Bit i+n is shield 2. The mask changes at a full-view event. */
+function shieldMask(params: RimaelParams, thetaDeg: number): bigint {
+  const n = sectionCount(params);
+  const width = 360 / n;
+  let mask = 0n;
+  for (let i = 0; i < n; i += 1) {
+    const secA = i * width;
+    if (shieldInside(params.shield1Arc, secA, thetaDeg, width)) mask |= 1n << BigInt(i);
+    if (shieldInside(params.shield2Arc, secA, thetaDeg, width)) mask |= 1n << BigInt(i + n);
   }
   return mask;
 }
@@ -196,23 +222,26 @@ function exchangeZone(
   arc: ArcDeg,
   t4a: Float64Array,
   t4b: Float64Array,
+  n: number,
 ): number {
+  const face2 = face2At(n);
+  const width = 360 / n;
   const env = y[envIndex];
   const env4 = env * env * env * env;
   const sigma = RIMAEL_SIGMA;
   let leave = 0;
-  for (let i = 0; i < RIMAEL_SECTIONS; i += 1) {
-    const secA = i * SECTION_DEG;
-    const f = viewFraction(arc, secA, secA + SECTION_DEG, thetaDeg);
+  for (let i = 0; i < n; i += 1) {
+    const secA = i * width;
+    const f = viewFraction(arc, secA, secA + width, thetaDeg);
     if (!(f > 0)) continue;
     const t1 = y[FACE1 + i];
-    const t2 = y[FACE2 + i];
+    const t2 = y[face2 + i];
     const qRad1 = gr > 0 ? f * gr * sigma * (env4 - t4a[i]) : 0;
     const qRad2 = gr > 0 ? f * gr * sigma * (env4 - t4b[i]) : 0;
     const qCond1 = g > 0 ? f * g * (env - t1) : 0;
     const qCond2 = g > 0 ? f * g * (env - t2) : 0;
     out[FACE1 + i] += qRad1 + qCond1;
-    out[FACE2 + i] += qRad2 + qCond2;
+    out[face2 + i] += qRad2 + qCond2;
     leave += qRad1 + qRad2 + qCond1 + qCond2;
   }
   return leave;
@@ -224,31 +253,35 @@ export function reactorDerivative(
   thetaDeg: number,
   heatW: number,
   out: Float64Array,
-  t4a: Float64Array = new Float64Array(RIMAEL_SECTIONS),
-  t4b: Float64Array = new Float64Array(RIMAEL_SECTIONS),
+  t4a?: Float64Array,
+  t4b?: Float64Array,
 ): void {
+  const n = sectionCount(params);
+  const face2 = face2At(n);
+  const a = t4a && t4a.length === n ? t4a : new Float64Array(n);
+  const b = t4b && t4b.length === n ? t4b : new Float64Array(n);
   out.fill(0);
-  for (let i = 0; i < RIMAEL_SECTIONS; i += 1) {
+  for (let i = 0; i < n; i += 1) {
     const t1 = y[FACE1 + i];
-    const t2 = y[FACE2 + i];
-    t4a[i] = t1 * t1 * t1 * t1;
-    t4b[i] = t2 * t2 * t2 * t2;
+    const t2 = y[face2 + i];
+    a[i] = t1 * t1 * t1 * t1;
+    b[i] = t2 * t2 * t2 * t2;
     const through = params.gThrough * (t1 - t2);
     out[FACE1 + i] = -through;
-    out[FACE2 + i] = through;
+    out[face2 + i] = through;
   }
   const intoFuel =
     heatW -
-    exchangeZone(y, out, thetaDeg, FUEL, params.grFuel, params.gFuel, params.fuelArc, t4a, t4b);
+    exchangeZone(y, out, thetaDeg, FUEL, params.grFuel, params.gFuel, params.fuelArc, a, b, n);
   const intoShield =
-    -exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield1Arc, t4a, t4b) -
-    exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield2Arc, t4a, t4b);
+    -exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield1Arc, a, b, n) -
+    exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield2Arc, a, b, n);
   const intoShell =
     -params.areaCm2 * fluxAt(params, y[SHELL] - 273.15) -
-    exchangeZone(y, out, thetaDeg, SHELL, params.grTpv, params.gDiskShell, params.tpvArc, t4a, t4b);
-  for (let i = 0; i < RIMAEL_SECTIONS; i += 1) {
+    exchangeZone(y, out, thetaDeg, SHELL, params.grTpv, params.gDiskShell, params.tpvArc, a, b, n);
+  for (let i = 0; i < n; i += 1) {
     out[FACE1 + i] /= params.cFace;
-    out[FACE2 + i] /= params.cFace;
+    out[face2 + i] /= params.cFace;
   }
   out[FUEL] = intoFuel / params.cFuel;
   out[SHIELD] = intoShield / params.cShield;
@@ -319,8 +352,9 @@ export function liveFuelPowerW(input: {
 }
 
 export function pointFromState(params: RimaelParams, t: number, y: ArrayLike<number>, powerW: number, rps: number): RimaelPoint {
-  const sectionK = Array.from({ length: RIMAEL_SECTIONS }, (_, i) => y[FACE1 + i]);
-  const diskK = sectionK.reduce((sum, value) => sum + value, 0) / RIMAEL_SECTIONS;
+  const n = sectionCount(params);
+  const sectionK = Array.from({ length: n }, (_, i) => y[FACE1 + i]);
+  const diskK = sectionK.reduce((sum, value) => sum + value, 0) / n;
   return {
     timeS: t,
     fuelK: y[FUEL],
@@ -347,6 +381,7 @@ export class RimaelIntegrator {
   rps: number;
   steps = 0;
   private h: number;
+  private readonly nState: number;
   private readonly k: Float64Array[];
   private readonly yStage: Float64Array;
   private readonly y5: Float64Array;
@@ -356,18 +391,21 @@ export class RimaelIntegrator {
   private readonly atol: number;
 
   constructor(params: RimaelParams, drive?: Partial<Drive>) {
+    const n = sectionCount(params);
+    const nState = stateCount(n);
     this.params = params;
+    this.nState = nState;
     this.y = initialState(params);
     this.heatW = drive?.heatW ?? params.p0;
     this.rps = drive?.rps ?? params.rps;
     this.h = 1e-3;
     this.rtol = 1e-8;
     this.atol = 1e-6;
-    this.k = Array.from({ length: 7 }, () => new Float64Array(N_STATE));
-    this.yStage = new Float64Array(N_STATE);
-    this.y5 = new Float64Array(N_STATE);
-    this.t4a = new Float64Array(RIMAEL_SECTIONS);
-    this.t4b = new Float64Array(RIMAEL_SECTIONS);
+    this.k = Array.from({ length: 7 }, () => new Float64Array(nState));
+    this.yStage = new Float64Array(nState);
+    this.y5 = new Float64Array(nState);
+    this.t4a = new Float64Array(n);
+    this.t4b = new Float64Array(n);
   }
 
   setDrive(heatW: number, rps: number): void {
@@ -382,7 +420,7 @@ export class RimaelIntegrator {
     while (this.t < tEnd - 1e-12) {
       let h = Math.min(this.h, hMax, tEnd - this.t);
       const theta0 = 360 * this.rps * this.t;
-      const mask0 = this.rps > 0 ? shieldMask(this.params, theta0) : 0;
+      const mask0 = this.rps > 0 ? shieldMask(this.params, theta0) : 0n;
       if (this.rps > 0) {
         const theta1 = 360 * this.rps * (this.t + h);
         if (shieldMask(this.params, theta1) !== mask0) {
@@ -427,7 +465,7 @@ export class RimaelIntegrator {
       for (let j = 0; j < row.length; j += 1) {
         const coeff = h * row[j];
         const kj = k[j];
-        for (let n = 0; n < N_STATE; n += 1) yStage[n] += coeff * kj[n];
+        for (let n = 0; n < this.nState; n += 1) yStage[n] += coeff * kj[n];
       }
       reactorDerivative(params, yStage, 360 * rps * (t + C_STAGE[stage] * h), heat, k[stage], this.t4a, this.t4b);
     }
@@ -436,18 +474,18 @@ export class RimaelIntegrator {
       const coeff = h * B5[j];
       if (coeff === 0) continue;
       const kj = k[j];
-      for (let n = 0; n < N_STATE; n += 1) y5[n] += coeff * kj[n];
+      for (let n = 0; n < this.nState; n += 1) y5[n] += coeff * kj[n];
     }
     reactorDerivative(params, y5, 360 * rps * (t + h), heat, k[6], this.t4a, this.t4b);
     let sum = 0;
-    for (let n = 0; n < N_STATE; n += 1) {
+    for (let n = 0; n < this.nState; n += 1) {
       let y4 = y[n];
       for (let j = 0; j < 7; j += 1) y4 += h * B4[j] * k[j][n];
       const scale = this.atol + this.rtol * Math.max(Math.abs(y[n]), Math.abs(y5[n]));
       const e = (y5[n] - y4) / scale;
       sum += e * e;
     }
-    return Math.sqrt(sum / N_STATE);
+    return Math.sqrt(sum / this.nState);
   }
 }
 

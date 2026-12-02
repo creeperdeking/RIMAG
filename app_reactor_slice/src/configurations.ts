@@ -41,8 +41,8 @@ export const NUMERIC_FIELDS = {
   rimael_run_min: [0.1, 180, 0.01, 11.67],
   /** Disk speed until the 4 min stop [rev/s]. */
   rimael_disk_rps: [0, 20, 0.01, 0.2],
-  /** Chart series: disk section 0…11. */
-  rimael_section: [0, 11, 1, 0],
+  /** Chart series: disk section 0…23. */
+  rimael_section: [0, 23, 1, 0],
   stack_m: [0.1, 20.0, 0.1, 1.0],
   /** 1 or 3 disks. The step skips 2. */
   columns: [1.0, 3.0, 2.0, 1.0],

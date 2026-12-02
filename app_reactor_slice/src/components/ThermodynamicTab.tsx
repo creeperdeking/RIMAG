@@ -38,7 +38,7 @@ type FuelTrace = {
   diskTempC?: number[];
   shellTempC?: number[];
   section0TempC?: number[];
-  /** Twelve section temperatures. Index 0 is the window that starts at 0°. */
+  /** Section temperatures. Index 0 is the window that starts at 0°. */
   sectionTempsC?: number[][];
   stopTimeS: number;
   fuelTempStartC: number;
@@ -264,7 +264,7 @@ function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
   return [];
 }
 
-/** Mean of the twelve section temperatures. The model records this as disk.T_mean. */
+/** Mean of the section temperatures. The model records this as disk.T_mean. */
 function diskAverageSeries(trace: FuelTrace): number[] {
   if (trace.diskTempC && trace.diskTempC.length === trace.timeS.length) return trace.diskTempC;
   const sections = trace.sectionTempsC;
@@ -578,7 +578,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   <>
                     <div>
                       Fuel temperature is the OpenMC fuel temperature and the initial <code>FuelPlate.T</code> of Run
-                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the twelve disk sections meets the
+                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the {RIMAEL_N_SECTIONS} disk sections meets the
                       fuel, the shield, and the shell only while its window overlaps that arc. Across the helium gap,{" "}
                       <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>. From the shell to the cells the gap is
                       vacuum, so that step is radiation only, and the absorbed fraction of the blackbody is{" "}
@@ -714,7 +714,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   >
                     {Array.from({ length: RIMAEL_N_SECTIONS }, (_, index) => (
                       <option key={index} value={index}>
-                        Section {index} · {index * 30}°
+                        Section {index} · {index * (360 / RIMAEL_N_SECTIONS)}°
                       </option>
                     ))}
                   </Form.Select>
@@ -727,7 +727,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                         including on the shield arcs. The shield is one graphite mass that starts at the disk
                         temperature. The vacuum shell is its own node, and the cells at{" "}
                         {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
-                        the speed above for the whole run. The menu picks which of the twelve sections is drawn.
+                        the speed above for the whole run. The menu picks which of the {RIMAEL_N_SECTIONS} sections is drawn.
                         Section 0 is the window that starts at 0°, on the fuel. While the disk turns, every section
                         spends the same share of the turn on each arc, so it stays near the disk mean. The integration
                         runs in this browser.
@@ -755,7 +755,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
                   {sectionSeries(trace, sectionIndex).length === 0 && (
                     <div className="small text-secondary mt-2">
-                      This run did not record section {sectionIndex}. Run Sim again to load all twelve.
+                      This run did not record section {sectionIndex}. Run Sim again to load all {RIMAEL_N_SECTIONS}.
                     </div>
                   )}
                 </>

@@ -3,7 +3,7 @@ import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
-import { RimaelLive, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
+import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
 import { buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
@@ -47,12 +47,11 @@ export type LiveSample = {
   shieldC: number;
   /** Temperature of the section whose window starts at 0° [°C]. */
   section0C: number;
-  /** Twelve section temperatures [°C]. Index 0 starts at 0°. Null if that sample did not record it. */
+  /** Section temperatures [°C]. Index 0 starts at 0°. Null if that sample did not record it. */
   sectionTempsC?: (number | null)[];
 };
 
-const N_SECTIONS = 12;
-const SECTION_DEG = 30;
+const N_SECTIONS = RIMAEL_SECTIONS;
 const UNKNOWN_SECTION = "#292524";
 
 function emptySections(): (number | null)[] {
@@ -112,7 +111,7 @@ function sectionsAverageC(sections: (number | null)[]): number | null {
   return known.reduce((sum, value) => sum + value, 0) / known.length;
 }
 
-/** Spin the twelve sectors and paint each with the blackbody color of its temperature. */
+/** Spin the sectors and paint each with the blackbody color of its temperature. */
 function applyDiskPaint(
   svg: SVGSVGElement | null,
   angleDeg: number,
@@ -145,7 +144,7 @@ function applyDiskPaint(
   });
   const average = svg.querySelector<SVGTextElement>("[data-disk-average]");
   if (average) {
-    const text = moving ? diskTempText(sectionsAverageC(sections)) : "";
+    const text = moving || SECTION_DEG < 20 ? diskTempText(sectionsAverageC(sections)) : "";
     if (average.textContent !== text) average.textContent = text;
   }
 }
@@ -304,8 +303,9 @@ const DiskView = React.memo(function DiskView({
       )}
       <g data-rotor="">
         {Array.from({ length: N_SECTIONS }, (_, index) => {
-          const a0 = fuelOnTop + index * SECTION_DEG + 0.6;
-          const a1 = fuelOnTop + (index + 1) * SECTION_DEG - 0.6;
+          const gap = Math.min(0.6, SECTION_DEG * 0.02);
+          const a0 = fuelOnTop + index * SECTION_DEG + gap;
+          const a1 = fuelOnTop + (index + 1) * SECTION_DEG - gap;
           return (
             <path
               key={index}
@@ -327,10 +327,11 @@ const DiskView = React.memo(function DiskView({
           </DiskTempLabel>
         );
       })}
-      {Array.from({ length: N_SECTIONS }, (_, index) => {
-        const [x, y] = polar(sectionLabelR, fuelOnTop + (index + 0.5) * SECTION_DEG);
-        return <DiskTempLabel key={`section-label-${index}`} x={x} y={y} section={index} size={0.078} />;
-      })}
+      {SECTION_DEG >= 20 &&
+        Array.from({ length: N_SECTIONS }, (_, index) => {
+          const [x, y] = polar(sectionLabelR, fuelOnTop + (index + 0.5) * SECTION_DEG);
+          return <DiskTempLabel key={`section-label-${index}`} x={x} y={y} section={index} size={0.078} />;
+        })}
       <text
         className="rimael-disk-label"
         data-disk-average=""
@@ -1032,7 +1033,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
                 the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
                 the nominal power. Several times a second it reads the fission power and disk
-                speed you set here and updates the fuel, shield, shell, and twelve section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
+                speed you set here and updates the fuel, shield, shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Marks show one quarter,
                 half (orange), three quarters, and the full geometry power in red. The slider stops at twice that. Decay heat is always
