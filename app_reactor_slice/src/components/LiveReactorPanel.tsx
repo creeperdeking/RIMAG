@@ -32,6 +32,12 @@ function formatCommandKw(kw: number): string {
   return kw >= 1000 ? String(Number(kw.toPrecision(8))) : kw.toFixed(1);
 }
 
+/** Whole-reactor electricity, always in megawatts. */
+function formatElectricMw(kw: number): string {
+  if (!Number.isFinite(kw)) return "—";
+  return `${Number((kw / 1000).toPrecision(4))} MW`;
+}
+
 export type LiveSample = {
   timeS: number;
   powerW: number;
@@ -1160,6 +1166,13 @@ const LiveReactorPanel: React.FC<Props> = ({
       </div>
         </div>
         <div className="live-reactor-visual">
+      <div
+        className="live-electric-readout"
+        aria-live="polite"
+        title="Whole-reactor electricity from the shell temperature"
+      >
+        {sample ? formatElectricMw(electricKw(sample.shellC)) : "— MW"}
+      </div>
       <DiskView
         innerFrac={innerFrac}
         angleRef={angleRef}

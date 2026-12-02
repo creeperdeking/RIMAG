@@ -805,6 +805,22 @@ button.simulation-run-list-item {
   margin-bottom: 1rem;
 }
 
+.live-reactor-visual {
+  position: relative;
+}
+
+.live-electric-readout {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.15rem;
+  z-index: 1;
+  color: #a16207;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
 .live-reactor-visual .rimael-live-disk {
   width: 100%;
   max-width: none;
