@@ -228,7 +228,7 @@ function shieldMask(params: RimaelParams, thetaDeg: number): bigint {
 
 /**
  * dy/dt. `heatW` is the fuel power actually applied (fission plus decay).
- * `thetaDeg` is `360 · rps · time`, the same expression as `diskAngle` before `mod360`.
+ * `thetaDeg` is the disk angle. At a constant speed it is `360 · rps · time`.
  */
 function exchangeZone(
   y: ArrayLike<number>,
@@ -403,6 +403,8 @@ export class RimaelIntegrator {
   t = 0;
   heatW: number;
   rps: number;
+  /** Added to `360 · rps · time` so a speed change does not jump the disk. */
+  private angleOffsetDeg = 0;
   steps = 0;
   private h: number;
   private readonly nState: number;
@@ -432,9 +434,18 @@ export class RimaelIntegrator {
     this.t4b = new Float64Array(n);
   }
 
+  /** Disk angle [deg]. A new speed continues from the angle the disk already has. */
+  thetaDeg(time = this.t): number {
+    return 360 * this.rps * time + this.angleOffsetDeg;
+  }
+
   setDrive(heatW: number, rps: number): void {
     this.heatW = heatW;
-    this.rps = rps;
+    if (rps !== this.rps) {
+      const theta = this.thetaDeg(this.t);
+      this.rps = rps;
+      this.angleOffsetDeg = theta - 360 * rps * this.t;
+    }
     this.h = Math.min(this.h, 1e-3);
   }
 
@@ -443,16 +454,16 @@ export class RimaelIntegrator {
     const hMax = 0.2;
     while (this.t < tEnd - 1e-12) {
       let h = Math.min(this.h, hMax, tEnd - this.t);
-      const theta0 = 360 * this.rps * this.t;
+      const theta0 = this.thetaDeg(this.t);
       const mask0 = this.rps > 0 ? shieldMask(this.params, theta0) : 0n;
       if (this.rps > 0) {
-        const theta1 = 360 * this.rps * (this.t + h);
+        const theta1 = this.thetaDeg(this.t + h);
         if (shieldMask(this.params, theta1) !== mask0) {
           let lo = this.t;
           let hi = this.t + h;
           for (let i = 0; i < 50; i += 1) {
             const mid = 0.5 * (lo + hi);
-            if (shieldMask(this.params, 360 * this.rps * mid) !== mask0) hi = mid;
+            if (shieldMask(this.params, this.thetaDeg(mid)) !== mask0) hi = mid;
             else lo = mid;
           }
           if (hi - this.t <= 1e-10) {
@@ -480,9 +491,8 @@ export class RimaelIntegrator {
   private step(h: number): number {
     const { y, k, yStage, y5, params } = this;
     const heat = this.heatW;
-    const rps = this.rps;
     const t = this.t;
-    reactorDerivative(params, y, 360 * rps * t, heat, k[0], this.t4a, this.t4b);
+    reactorDerivative(params, y, this.thetaDeg(t), heat, k[0], this.t4a, this.t4b);
     for (let stage = 1; stage <= 5; stage += 1) {
       yStage.set(y);
       const row = A_STAGE[stage - 1];
@@ -491,7 +501,7 @@ export class RimaelIntegrator {
         const kj = k[j];
         for (let n = 0; n < this.nState; n += 1) yStage[n] += coeff * kj[n];
       }
-      reactorDerivative(params, yStage, 360 * rps * (t + C_STAGE[stage] * h), heat, k[stage], this.t4a, this.t4b);
+      reactorDerivative(params, yStage, this.thetaDeg(t + C_STAGE[stage] * h), heat, k[stage], this.t4a, this.t4b);
     }
     y5.set(y);
     for (let j = 0; j < 6; j += 1) {
@@ -500,7 +510,7 @@ export class RimaelIntegrator {
       const kj = k[j];
       for (let n = 0; n < this.nState; n += 1) y5[n] += coeff * kj[n];
     }
-    reactorDerivative(params, y5, 360 * rps * (t + h), heat, k[6], this.t4a, this.t4b);
+    reactorDerivative(params, y5, this.thetaDeg(t + h), heat, k[6], this.t4a, this.t4b);
     let sum = 0;
     for (let n = 0; n < this.nState; n += 1) {
       let y4 = y[n];

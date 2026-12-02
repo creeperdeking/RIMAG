@@ -923,11 +923,12 @@ const LiveReactorPanel: React.FC<Props> = ({
       }
       const turning = liveRef.current && !pausedRef.current && rpsRef.current > 0;
       movingRef.current = turning;
-      // The model puts section 0 at 360·rps·time from the fuel arc. While the
-      // disk is paused, stopped, or turning at 1×, draw that angle. A faster
-      // time scale holds the picture still until one of those happens.
+      // The model angle keeps turning from wherever the disk already is, so a
+      // speed change does not rewind it. While the disk is paused, stopped, or
+      // turning at 1×, draw that angle. A faster time scale holds the picture
+      // still until one of those happens.
       if (sim && (pausedRef.current || !(rpsRef.current > 0) || scaleRef.current === 1)) {
-        const spun = 360 * sim.sim.rps * sim.sim.t;
+        const spun = sim.sim.thetaDeg();
         travelRef.current = spun;
         angleRef.current = mod360(spun);
       }

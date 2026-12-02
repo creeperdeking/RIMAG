@@ -122,3 +122,16 @@ for (const ref of REFERENCE) {
     assert.ok(Math.abs(point.shield1K - point.shield2K) > 1, "the two shield arcs keep separate temperatures");
   }
 }
+
+const spin = new RimaelIntegrator(params, { rps: 0.2 });
+spin.advance(2);
+const held = spin.thetaDeg();
+assert.ok(Math.abs(held - 360 * 0.2 * 2) < 1e-6);
+spin.setDrive(spin.heatW, 0.05);
+assert.ok(Math.abs(spin.thetaDeg() - held) < 1e-6, "a new disk speed keeps the current angle");
+spin.advance(2.5);
+assert.ok(Math.abs(spin.thetaDeg() - (held + 360 * 0.05 * 0.5)) < 1e-3);
+spin.setDrive(spin.heatW, 0);
+const stopped = spin.thetaDeg();
+spin.advance(4);
+assert.ok(Math.abs(spin.thetaDeg() - stopped) < 1e-6, "a stopped disk stays where it stopped");
