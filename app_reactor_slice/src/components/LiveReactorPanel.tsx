@@ -337,6 +337,8 @@ function formatAxisTicks(values: number[], maxDigits = 2): string[] {
 }
 
 const CHART_POINTS = 240;
+/** Axis stays in seconds until the viewed time reaches this. */
+const AXIS_MINUTES_FROM_S = 4 * 60;
 
 const ELECTRIC_COLOR = "#a16207";
 /** Electric axis tick, in kW. 50 MW. */
@@ -464,12 +466,13 @@ function LiveChart({
   );
   const yLabels = formatAxisTicks(yTicks);
   const electricLabels = electricTicks.map((kw) => String(kw / 1000));
-  const xLabels = formatAxisTicks(xTicks.map((seconds) => seconds / 60));
+  const axisInSeconds = model.t1 < AXIS_MINUTES_FROM_S;
+  const xLabels = formatAxisTicks(axisInSeconds ? xTicks : xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
     return {
-      title: `${(time / 60).toFixed(2)} min`,
+      title: axisInSeconds ? `${time.toFixed(time < 10 ? 1 : 0)} s` : `${(time / 60).toFixed(2)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
         const text = value == null ? "—" : item.name === "Electric" ? formatPower(value) : `${value.toFixed(2)} °C`;
@@ -586,7 +589,7 @@ function LiveChart({
         )}
       </g>
       <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
-        model time (min)
+        {axisInSeconds ? "model time (s)" : "model time (min)"}
       </text>
       <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
         electric (MW)
@@ -858,6 +861,19 @@ const LiveReactorPanel: React.FC<Props> = ({
     setScramming(true);
   };
 
+  const rpsBeforeRef = useRef(rpsNow);
+  useEffect(() => {
+    const previous = rpsBeforeRef.current;
+    rpsBeforeRef.current = rpsNow;
+    if (!(previous > 0) || rpsNow > 0) return;
+    if (!liveRef.current || scramRef.current) return;
+    const startKw = Number(powerRef.current);
+    if (!Number.isFinite(startKw) || startKw <= 0) return;
+    scramClockRef.current = { startW: modelPowerRef.current(startKw), elapsedS: 0 };
+    scramRef.current = true;
+    setScramming(true);
+  }, [rpsNow]);
+
   const onReset = () => {
     liveRef.current = false;
     scramRef.current = false;
@@ -930,7 +946,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 geometry power, and the slider stops at twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the ramp sooner. The amber curve is the electricity the whole reactor produces from the
+                finishes the ramp sooner. Setting the disk speed to zero scrams the reactor. The amber curve is the electricity the whole reactor produces from the
                 shell temperature, both faces of every disk. Reset chart drops the plot and starts its time axis
                 from the current moment. The reactor keeps running.
               </>
