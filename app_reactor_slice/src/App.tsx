@@ -961,6 +961,7 @@ const Explorer: React.FC = () => {
       moderatorThicknessCm={moderatorThicknessCm}
       absorberThicknessCm={absorberThicknessCm}
       operatingPoint={operatingPoint}
+      reactorPowerKw={thermalPower}
       renderSlider={renderSlider}
       onNumericChange={setNumber}
     />

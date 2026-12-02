@@ -82,6 +82,8 @@ type Props = {
   absorberThicknessCm: number;
   /** Shell temperature, power, efficiency, and reflectance at the fixed fuel temperature. */
   operatingPoint: AirbridgeOperatingPoint;
+  /** Whole-reactor thermal power from the geometry results [kW]. Null when layers do not match. */
+  reactorPowerKw: number | null;
   renderSlider: (key: NumericKey, label: string, format: (value: number) => string) => React.ReactNode;
   /** Apply a numeric setup field (the air-bridge cell choice). */
   onNumericChange?: (key: NumericKey, value: number) => void;
@@ -414,6 +416,7 @@ const ThermodynamicTab: React.FC<Props> = ({
   moderatorThicknessCm,
   absorberThicknessCm,
   operatingPoint,
+  reactorPowerKw,
   onNumericChange,
 }) => {
   const [running, setRunning] = useState(false);
@@ -659,6 +662,7 @@ const ThermodynamicTab: React.FC<Props> = ({
               absorber_thickness_cm: absorberThicknessCm,
             }}
             nominalPowerW={fuelHeatingPowerW}
+            reactorPowerKw={reactorPowerKw}
             diskRps={diskRps}
             innerRadiusM={diskInnerRadiusM}
             outerRadiusM={diskOuterRadiusM}

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
+import { formatPower } from "../configurations";
 import { diskElectricKw } from "../data/tpvEmpiricalLimits";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
@@ -123,7 +124,10 @@ type StreamEvent =
 
 type Props = {
   geometryBody: Record<string, number>;
+  /** One disk at the geometry operating point [W]. This is what the live model receives at full reactor power. */
   nominalPowerW: number;
+  /** Whole-reactor thermal power from the geometry results [kW]. Null when the stack has no matched layers. */
+  reactorPowerKw: number | null;
   diskRps: string;
   innerRadiusM: number;
   outerRadiusM: number;
@@ -574,6 +578,7 @@ function LiveChart({
 const LiveReactorPanel: React.FC<Props> = ({
   geometryBody,
   nominalPowerW,
+  reactorPowerKw,
   diskRps,
   innerRadiusM,
   outerRadiusM,
@@ -584,10 +589,26 @@ const LiveReactorPanel: React.FC<Props> = ({
   batchRunning,
   speedControl,
 }) => {
-  const nominalKw = nominalPowerW > 0 ? nominalPowerW / 1000 : 0;
+  const diskPowerW = nominalPowerW > 0 ? nominalPowerW : 0;
+  const geometryKw = reactorPowerKw != null && reactorPowerKw > 0 ? reactorPowerKw : diskPowerW / 1000;
+  const geometryKwRef = useRef(geometryKw);
+  geometryKwRef.current = geometryKw;
+  const diskPowerWRef = useRef(diskPowerW);
+  diskPowerWRef.current = diskPowerW;
+  const modelPowerW = (reactorKw: number) => {
+    if (!(geometryKw > 0) || !(diskPowerW > 0)) return Math.max(0, reactorKw) * 1000;
+    return Math.max(0, reactorKw) * (diskPowerW / geometryKw);
+  };
+  const reactorKwFromModel = (modelW: number) => {
+    const geo = geometryKwRef.current;
+    const diskW = diskPowerWRef.current;
+    if (!(geo > 0) || !(diskW > 0)) return modelW / 1000;
+    return (modelW / diskW) * geo;
+  };
   const [powerText, setPowerText] = useState(() => {
     const stored = storedNumber(POWER_KEY);
-    return (stored != null && stored >= 0 ? stored : nominalKw).toFixed(1);
+    const initial = stored != null && stored >= 0 ? stored : geometryKw;
+    return initial >= 1000 ? String(Number(initial.toPrecision(8))) : initial.toFixed(1);
   });
   const [scale, setScale] = useState(() => {
     const stored = storedNumber(SCALE_KEY);
@@ -664,7 +685,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         });
       } else if (data.type === "control") {
         if (!liveRef.current || (!data.scramming && !scramRef.current)) return;
-        const text = (data.powerW / 1000).toFixed(1);
+        const text = reactorKwFromModel(data.powerW).toFixed(1);
         setPowerText(text);
         remember(POWER_KEY, text);
         scramRef.current = Boolean(data.scramming);
@@ -721,7 +742,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     if (!Number.isFinite(rps) || (sendPower && (!Number.isFinite(powerKw) || powerKw < 0))) return;
     const handle = window.setTimeout(() => {
       const body: Record<string, number> = { disk_rps: rps, time_scale: scale };
-      if (sendPower) body.power_w = powerKw * 1000;
+      if (sendPower) body.power_w = modelPowerW(powerKw);
       void fetch("/api/rimael/live/control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -729,12 +750,12 @@ const LiveReactorPanel: React.FC<Props> = ({
       });
     }, 150);
     return () => window.clearTimeout(handle);
-  }, [live, diskRps, scale, scramming, scramming ? "" : powerText]);
+  }, [live, diskRps, scale, scramming, scramming ? "" : powerText, geometryKw, diskPowerW]);
 
   const electricKw = (shellC: number) =>
     diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity);
   const powerKw = Number(powerText);
-  const sliderMax = Math.max(10, nominalKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
+  const sliderMax = Math.max(10, geometryKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
   const knownSections = (sample ? sectionsOf(sample) : []).filter((value): value is number => value != null);
@@ -744,7 +765,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   const onStart = async () => {
     const rps = Math.min(1, Math.max(0, Number(diskRps)));
     if (!Number.isFinite(powerKw) || powerKw < 0) {
-      setError("Reactor power must be zero or a positive number of kilowatts.");
+      setError("Reactor power must be zero or positive.");
       return;
     }
     if (!Number.isFinite(rps)) {
@@ -762,7 +783,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...bodyRef.current,
-          power_w: powerKw * 1000,
+          power_w: modelPowerW(powerKw),
           disk_rps: rps,
           time_scale: scale,
         }),
@@ -792,7 +813,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        power_w: powerKw * 1000,
+        power_w: modelPowerW(powerKw),
         disk_rps: rpsRef.current,
         time_scale: scaleRef.current,
       }),
@@ -800,12 +821,12 @@ const LiveReactorPanel: React.FC<Props> = ({
   };
 
   const resetPowerToGeometry = () => {
-    if (!(nominalKw > 0)) return;
-    const text = nominalKw.toFixed(1);
+    if (!(geometryKw > 0)) return;
+    const text = geometryKw >= 1000 ? String(Number(geometryKw.toPrecision(8))) : geometryKw.toFixed(1);
     if (scramRef.current) {
       scramRef.current = false;
       setScramming(false);
-      postPower(nominalKw);
+      postPower(geometryKw);
     }
     setPowerText(text);
     remember(POWER_KEY, text);
@@ -921,17 +942,17 @@ const LiveReactorPanel: React.FC<Props> = ({
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
           <div className="d-flex align-items-center gap-2 mb-1">
             <Form.Label className="small mb-0">
-              Reactor power {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
+              Reactor power {Number.isFinite(powerKw) ? formatPower(powerKw) : "—"}
             </Form.Label>
             <Button
               size="sm"
               variant="outline-secondary"
               className="py-0 px-2"
               disabled={
-                !(nominalKw > 0) ||
-                (Number.isFinite(powerKw) && powerKw.toFixed(1) === nominalKw.toFixed(1))
+                !(geometryKw > 0) ||
+                (Number.isFinite(powerKw) && formatPower(powerKw) === formatPower(geometryKw))
               }
-              title={nominalKw > 0 ? `Reset to ${nominalKw.toFixed(1)} kW from the geometry results` : undefined}
+              title={geometryKw > 0 ? `Reset to ${formatPower(geometryKw)} from the geometry results` : undefined}
               onClick={resetPowerToGeometry}
             >
               Geometry
@@ -940,7 +961,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           <Form.Range
             min={0}
             max={sliderMax}
-            step={nominalKw > 50 ? 1 : 0.1}
+            step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
             value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
             aria-label="Reactor power (kW)"
             onChange={(event) => {
@@ -958,7 +979,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="small text-secondary mb-2">
         {message}
         {sample
-          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · electric ${formatKw(electricKw(sample.shellC))} · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
+          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · electric ${formatKw(electricKw(sample.shellC))} · ${sample.rps.toFixed(3)} rev/s · ${formatPower(reactorKwFromModel(sample.powerW))}`
           : ""}
         {lo != null && hi != null ? ` · sections ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
       </div>
