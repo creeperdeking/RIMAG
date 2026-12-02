@@ -666,6 +666,11 @@ const LiveReactorPanel: React.FC<Props> = ({
   const powerRef = useRef(powerText);
   powerRef.current = powerText;
   const simRef = useRef<RimaelLive | null>(null);
+  /** Model time that the chart calls zero. Later samples are stored relative to it. */
+  const chartOriginRef = useRef(0);
+  /** Bumps when the chart history is discarded, so a frame already in flight cannot write it back. */
+  const chartGenerationRef = useRef(0);
+  const [chartGeneration, setChartGeneration] = useState(0);
   const commandWRef = useRef(0);
   const scramClockRef = useRef<{ startW: number; elapsedS: number } | null>(null);
   const kwFromModelRef = useRef(reactorKwFromModel);
@@ -709,11 +714,17 @@ const LiveReactorPanel: React.FC<Props> = ({
         }
         const taken = sim.advance(stepWall * scaleRef.current, () => commandWRef.current, () => rpsRef.current);
         if (taken.length) {
-          const converted = taken.map(sampleFromPoint);
+          const generation = chartGenerationRef.current;
+          const origin = chartOriginRef.current;
+          const converted = taken.map((point) => {
+            const item = sampleFromPoint(point);
+            return { ...item, timeS: point.timeS - origin };
+          });
           const latest = converted[converted.length - 1];
           sectionsRef.current = sectionsOf(latest);
           setSample(latest);
           setSamples((prev) => {
+            if (generation !== chartGenerationRef.current) return prev;
             const next = prev.slice();
             for (const item of converted) {
               const lastSample = next[next.length - 1];
@@ -768,6 +779,9 @@ const LiveReactorPanel: React.FC<Props> = ({
     }
     setStarting(true);
     setError(null);
+    chartOriginRef.current = 0;
+    chartGenerationRef.current += 1;
+    setChartGeneration(chartGenerationRef.current);
     setSamples([]);
     setSample(null);
     resetDisk();
@@ -841,9 +855,27 @@ const LiveReactorPanel: React.FC<Props> = ({
     setStarting(false);
     setLive(false);
     setSample(null);
+    chartOriginRef.current = 0;
+    chartGenerationRef.current += 1;
+    setChartGeneration(chartGenerationRef.current);
     setSamples([]);
     setError(null);
     resetDisk();
+  };
+
+  const onResetChart = () => {
+    const sim = simRef.current;
+    const now = sim ? sim.point().timeS : 0;
+    chartOriginRef.current = now;
+    chartGenerationRef.current += 1;
+    setChartGeneration(chartGenerationRef.current);
+    if (!sim) {
+      setSamples([]);
+      return;
+    }
+    const present = sampleFromPoint(sim.point());
+    present.timeS = 0;
+    setSamples([present]);
   };
 
   return (
@@ -886,7 +918,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the ramp sooner. The amber curve is the electricity the whole reactor produces from the
-                shell temperature, both faces of every disk.
+                shell temperature, both faces of every disk. Reset chart drops the plot and starts its time axis
+                from the current moment. The reactor keeps running.
               </>
             }
           />
@@ -954,7 +987,18 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
-      <LiveChart samples={samples} electricKw={electricKw} />
+      <LiveChart key={chartGeneration} samples={samples} electricKw={electricKw} />
+      <div className="mt-2">
+        <Button
+          size="sm"
+          variant="outline-secondary"
+          disabled={samples.length === 0}
+          title="Clear the plot and start its time axis from now. The reactor keeps running."
+          onClick={onResetChart}
+        >
+          Reset chart
+        </Button>
+      </div>
         </div>
         <div className="live-reactor-visual">
       <DiskView
