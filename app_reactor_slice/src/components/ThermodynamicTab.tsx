@@ -320,7 +320,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = ((x - pad.left) / plotW) * xMax;
     return {
-      title: `${time.toFixed(2)} s`,
+      title: `${(time / 60).toFixed(2)} min`,
       rows: paths.map((item) => {
         const value = interpolateSeries(trace.timeS, item.values, time);
         return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
@@ -366,7 +366,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
           <g key={`x-${value}`}>
             <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotH} stroke="#e9ecef" />
             <text x={x} y={height - 12} textAnchor="middle" className="rimael-chart-label">
-              {value.toFixed(0)}
+              {(value / 60).toFixed(xMax >= 600 ? 1 : 2)}
             </text>
           </g>
         );
@@ -375,7 +375,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
         <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
       ))}
       <text x={width / 2} y={height - 2} textAnchor="middle" className="rimael-chart-axis">
-        time (s)
+        time (min)
       </text>
       <text
         x={14}

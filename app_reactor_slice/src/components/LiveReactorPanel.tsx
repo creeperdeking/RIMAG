@@ -289,12 +289,12 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
   const yLabels = formatAxisTicks(yTicks);
-  const xLabels = formatAxisTicks(xTicks);
+  const xLabels = formatAxisTicks(xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
     return {
-      title: `${time.toFixed(2)} s`,
+      title: `${(time / 60).toFixed(2)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
         return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
@@ -344,7 +344,7 @@ function LiveChart({ samples }: { samples: LiveSample[] }) {
         item.path ? <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} /> : null,
       )}
       <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
-        model time (s)
+        model time (min)
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
         temperature (°C)
@@ -612,7 +612,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="small text-secondary mb-2">
         Disk speed is the field above. {message}
         {sample
-          ? ` · t = ${sample.timeS.toFixed(1)} s · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
+          ? ` · t = ${(sample.timeS / 60).toFixed(2)} min · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
           : ""}
         {lo != null && hi != null ? ` · sections ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
       </div>
