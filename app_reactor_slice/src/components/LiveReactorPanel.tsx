@@ -908,10 +908,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         tpvArcFrac={tpvArcFrac}
         shield2ArcFrac={shield2ArcFrac}
       />
-      <div className="d-flex flex-wrap gap-3 small text-secondary mt-2">
-        <span>Each sector is the blackbody color of its temperature. Above 1× the disk holds still.</span>
-        <span>Outer ring: fuel, shield, TPV, shield.</span>
-      </div>
         </div>
       </div>
     </div>
