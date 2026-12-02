@@ -63,10 +63,12 @@ function rampCommandKw(appliedKw: number, targetKw: number, ratedKw: number, mod
   return targetKw;
 }
 
-/** Whole-reactor electricity, always in megawatts. */
+/** Whole-reactor electricity, always in megawatts. Above 10 MW the decimal is rounded away. */
 function formatElectricMw(kw: number): string {
   if (!Number.isFinite(kw)) return "—";
-  return `${Number((kw / 1000).toPrecision(4))} MW`;
+  const mw = kw / 1000;
+  if (mw > 10) return `${Math.round(mw)} MW`;
+  return `${Number(mw.toPrecision(4))} MW`;
 }
 
 export type LiveSample = {
@@ -615,7 +617,7 @@ function LiveChart({
       title: axisInSeconds ? `${time.toFixed(time < 10 ? 1 : 0)} s` : `${(time / 60).toFixed(2)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
-        const text = value == null ? "—" : item.name === "Electric" ? formatPower(value) : `${value.toFixed(2)} °C`;
+        const text = value == null ? "—" : item.name === "Electric" ? formatElectricMw(value) : `${value.toFixed(2)} °C`;
         return { color: item.color, label: item.name, value: text };
       }),
       guideX: x,
