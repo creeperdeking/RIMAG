@@ -85,8 +85,6 @@ type Props = {
   renderSlider: (key: NumericKey, label: string, format: (value: number) => string) => React.ReactNode;
   /** Apply a numeric setup field (the air-bridge cell choice). */
   onNumericChange?: (key: NumericKey, value: number) => void;
-  /** Geometry columns. The live view draws one disk at 1/columns of the layer power. */
-  columns?: number;
 };
 
 function polylinePath(points: TpvPoint[], xOf: (t: number) => number, yOf: (v: number) => number): string {
@@ -417,7 +415,6 @@ const ThermodynamicTab: React.FC<Props> = ({
   absorberThicknessCm,
   operatingPoint,
   onNumericChange,
-  columns = 1,
 }) => {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -663,7 +660,6 @@ const ThermodynamicTab: React.FC<Props> = ({
             }}
             nominalPowerW={fuelHeatingPowerW}
             diskRps={diskRps}
-            columns={columns}
             innerRadiusM={diskInnerRadiusM}
             outerRadiusM={diskOuterRadiusM}
             fuelArcFrac={circuitArcs.fuelArcFrac}

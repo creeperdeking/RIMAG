@@ -102,7 +102,6 @@ type Props = {
   geometryBody: Record<string, number>;
   nominalPowerW: number;
   diskRps: string;
-  columns: number;
   innerRadiusM: number;
   outerRadiusM: number;
   fuelArcFrac: number;
@@ -495,7 +494,6 @@ const LiveReactorPanel: React.FC<Props> = ({
   geometryBody,
   nominalPowerW,
   diskRps,
-  columns,
   innerRadiusM,
   outerRadiusM,
   fuelArcFrac,
@@ -505,10 +503,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   batchRunning,
   speedControl,
 }) => {
-  const columnCount = Math.max(1, Math.round(columns) || 1);
-  // Geometry heat is one disk. With several columns that disk carries one share of the layer.
   const nominalKw = nominalPowerW > 0 ? nominalPowerW / 1000 : 0;
-  const totalKw = nominalKw * columnCount;
   const [powerText, setPowerText] = useState(() => {
     const stored = storedNumber(POWER_KEY);
     return (stored != null && stored >= 0 ? stored : nominalKw).toFixed(1);
@@ -817,42 +812,14 @@ const LiveReactorPanel: React.FC<Props> = ({
         </div>
       </div>
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
-        <Form.Group controlId="live-power-kw">
-          <Form.Label className="small mb-1">Reactor power (kW)</Form.Label>
-          <Form.Control
-            size="sm"
-            type="number"
-            min={0}
-            step={1}
-            value={powerText}
-            style={{ width: "7rem" }}
-            onChange={(event) => {
-              if (scramRef.current) {
-                scramRef.current = false;
-                setScramming(false);
-                const value = Number(event.target.value);
-                postPower(Number.isFinite(value) && value >= 0 ? value : Number(powerRef.current));
-              }
-              setPowerText(event.target.value);
-              const value = Number(event.target.value);
-              if (Number.isFinite(value) && value >= 0) remember(POWER_KEY, String(value));
-            }}
-          />
-        </Form.Group>
-        <Form.Group controlId="live-power-range" className="flex-grow-1" style={{ minWidth: "10rem" }}>
-          <Form.Label className="small mb-1">
-            {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
-            {nominalKw > 0
-              ? columnCount > 1
-                ? ` · operating point ${nominalKw.toFixed(1)} kW, 1/${columnCount} of ${totalKw.toFixed(1)} kW`
-                : ` · operating point ${nominalKw.toFixed(1)} kW`
-              : ""}
-          </Form.Label>
+        <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
+          <Form.Label className="visually-hidden">Reactor power (kW)</Form.Label>
           <Form.Range
             min={0}
             max={sliderMax}
             step={nominalKw > 50 ? 1 : 0.1}
             value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
+            aria-label="Reactor power (kW)"
             onChange={(event) => {
               if (scramRef.current) {
                 scramRef.current = false;
