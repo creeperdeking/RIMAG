@@ -795,7 +795,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     const tick = (now: number) => {
       const wall = Math.max(0, (now - last) / 1000);
       last = now;
-      const paintDt = Math.min(0.05, wall);
       const stepWall = Math.min(0.25, wall);
       const sim = simRef.current;
       if (liveRef.current && sim && !pausedRef.current) {
@@ -844,10 +843,13 @@ const LiveReactorPanel: React.FC<Props> = ({
       }
       const turning = liveRef.current && !pausedRef.current && rpsRef.current > 0;
       movingRef.current = turning;
-      if (turning && scaleRef.current === 1) {
-        const delta = 360 * rpsRef.current * paintDt;
-        travelRef.current += delta;
-        angleRef.current = mod360(travelRef.current);
+      // The model puts section 0 at 360·rps·time from the fuel arc. While the
+      // disk is paused, stopped, or turning at 1×, draw that angle. A faster
+      // time scale holds the picture still until one of those happens.
+      if (sim && (pausedRef.current || !(rpsRef.current > 0) || scaleRef.current === 1)) {
+        const spun = 360 * sim.sim.rps * sim.sim.t;
+        travelRef.current = spun;
+        angleRef.current = mod360(spun);
       }
       applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, turning);
       frame = window.requestAnimationFrame(tick);
