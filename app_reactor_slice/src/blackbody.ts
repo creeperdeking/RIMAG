@@ -1,7 +1,9 @@
 /**
- * sRGB of a blackbody. Chromaticity is the CIE 1931 integral of Planck's law.
- * Brightness is that spectrum's photopic luminance against a fixed exposure,
- * so a small temperature difference stays a small color difference.
+ * sRGB of a blackbody, as published for on-screen swatches.
+ * Chromaticity is Planck's law integrated against the CIE 1931 2° observer,
+ * then the sRGB D65 matrix. Linear RGB is scaled so its brightest channel is 1
+ * and negative channels are clipped: the brightest in-gamut color of that
+ * chromaticity, which is how Mitchell Charity's blackbody table is built.
  */
 
 /** CIE 1931 2° color matching functions, 5 nm from 380 to 780 nm: [nm, x̄, ȳ, z̄]. */
@@ -114,15 +116,14 @@ function xyz(tempK: number): [number, number, number] {
   return [x, y, z];
 }
 
-function linearSrgb(tempK: number): [number, number, number, number] {
+/** Linear sRGB (D65). Negative channels are outside the gamut and are clipped by the caller. */
+function linearSrgb(tempK: number): [number, number, number] {
   const [x, y, z] = xyz(tempK);
   const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z;
   const g = -0.969266 * x + 1.8760108 * y + 0.041556 * z;
   const b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
-  return [Math.max(0, r), Math.max(0, g), Math.max(0, b), y];
+  return [r, g, b];
 }
-
-const Y_AT_1600_K = linearSrgb(1600)[3];
 
 function gamma(channel: number): number {
   const u = Math.min(1, Math.max(0, channel));
@@ -138,15 +139,13 @@ export function blackbodyCss(tempK: number): string {
   const key = Math.max(1, Math.min(20000, Math.round(tempK)));
   const cached = cssCache.get(key);
   if (cached) return cached;
-  const [r, g, b, y] = linearSrgb(key);
-  const peak = Math.max(r, g, b);
-  if (!(peak > 0) || !(y > 0)) {
+  const [r, g, b] = linearSrgb(key);
+  const peak = Math.max(0, r, g, b);
+  if (!(peak > 0)) {
     cssCache.set(key, "#000000");
     return "#000000";
   }
-  const brightness = (y / Y_AT_1600_K) ** 0.35;
-  const shown = brightness / (1 + brightness);
-  const channels = [r, g, b].map((channel) => Math.round(255 * gamma((channel / peak) * shown)));
+  const channels = [r, g, b].map((channel) => Math.round(255 * gamma(Math.max(0, channel) / peak)));
   const css = `rgb(${channels[0]},${channels[1]},${channels[2]})`;
   cssCache.set(key, css);
   return css;
