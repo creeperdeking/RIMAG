@@ -768,7 +768,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         <div className="live-reactor-controls">
       {speedControl}
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2 position-relative">
-        <div className="d-flex align-items-center gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
           </Button>
@@ -809,7 +808,21 @@ const LiveReactorPanel: React.FC<Props> = ({
               </>
             }
           />
-        </div>
+          <div className="btn-group btn-group-sm ms-auto" role="group" aria-label="Time scale">
+            {SCALES.map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={scale === value ? "primary" : "outline-primary"}
+                onClick={() => {
+                  setScale(value);
+                  remember(SCALE_KEY, String(value));
+                }}
+              >
+                {value}×
+              </Button>
+            ))}
+          </div>
       </div>
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
@@ -831,24 +844,6 @@ const LiveReactorPanel: React.FC<Props> = ({
             }}
           />
         </Form.Group>
-        <div>
-          <div className="small mb-1">Time scale</div>
-          <div className="btn-group btn-group-sm" role="group" aria-label="Model time scale">
-            {SCALES.map((value) => (
-              <Button
-                key={value}
-                size="sm"
-                variant={scale === value ? "primary" : "outline-primary"}
-                onClick={() => {
-                  setScale(value);
-                  remember(SCALE_KEY, String(value));
-                }}
-              >
-                {value}×
-              </Button>
-            ))}
-          </div>
-        </div>
       </div>
       <div className="small text-secondary mb-2">
         {message}
