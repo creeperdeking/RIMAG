@@ -766,7 +766,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     <div>
       <div className="live-reactor-split">
         <div className="live-reactor-controls">
-      {speedControl}
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2 position-relative">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
@@ -824,6 +823,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             ))}
           </div>
       </div>
+      {speedControl}
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
           <Form.Label className="visually-hidden">Reactor power (kW)</Form.Label>
