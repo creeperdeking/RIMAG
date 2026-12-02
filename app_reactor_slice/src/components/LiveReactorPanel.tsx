@@ -16,12 +16,16 @@ const START_KEY = "rimael-live-start";
 const SCALES = [1, 10, 60] as const;
 /** Cold metal, the same temperature as the TPV cell. */
 const AMBIENT_K = 298.15;
-type StartCondition = "cold" | "nominal" | "hot-scram";
+type StartCondition = "cold" | "nominal" | "hot-scram" | "hot-scram-stopped";
+
+function isStartCondition(value: string): value is StartCondition {
+  return value === "cold" || value === "nominal" || value === "hot-scram" || value === "hot-scram-stopped";
+}
 
 function storedStart(): StartCondition {
   try {
     const value = window.localStorage.getItem(START_KEY);
-    if (value === "cold" || value === "nominal" || value === "hot-scram") return value;
+    if (value != null && isStartCondition(value)) return value;
   } catch {
     /* storage may be unavailable */
   }
@@ -240,6 +244,8 @@ type Props = {
   batchRunning: boolean;
   /** Disk-speed control, placed with the other controls on the left. */
   speedControl?: React.ReactNode;
+  /** Sets the disk speed slider, in revolutions per second. */
+  onDiskRps?: (rps: number) => void;
 };
 
 function storedNumber(key: string): number | null {
@@ -763,6 +769,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   shield2ArcFrac,
   batchRunning,
   speedControl,
+  onDiskRps,
 }) => {
   const diskPowerW = nominalPowerW > 0 ? nominalPowerW : 0;
   const geometryKw = reactorPowerKw != null && reactorPowerKw > 0 ? reactorPowerKw : diskPowerW / 1000;
@@ -816,6 +823,11 @@ const LiveReactorPanel: React.FC<Props> = ({
   const liveRef = useRef(live);
   liveRef.current = live;
   const [startCondition, setStartCondition] = useState<StartCondition>(storedStart);
+  const onDiskRpsRef = useRef(onDiskRps);
+  onDiskRpsRef.current = onDiskRps;
+  /** Disk speed to put back when leaving the stopped-disk scenario. */
+  const diskSpeedBeforeStopRef = useRef<number | null>(null);
+  const parkedDiskRef = useRef(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -960,8 +972,32 @@ const LiveReactorPanel: React.FC<Props> = ({
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
 
+  const chooseStart = (value: StartCondition) => {
+    if (value === "hot-scram-stopped") {
+      const current = Number(diskRps);
+      if (current > 0) diskSpeedBeforeStopRef.current = current;
+      onDiskRpsRef.current?.(0);
+    } else if (startCondition === "hot-scram-stopped") {
+      const saved = diskSpeedBeforeStopRef.current;
+      diskSpeedBeforeStopRef.current = null;
+      if (saved != null && saved > 0 && !(Number(diskRps) > 0)) onDiskRpsRef.current?.(saved);
+    }
+    setStartCondition(value);
+    remember(START_KEY, value);
+  };
+
+  useEffect(() => {
+    if (startCondition !== "hot-scram-stopped" || parkedDiskRef.current) return;
+    parkedDiskRef.current = true;
+    const current = Number(diskRps);
+    if (current > 0) diskSpeedBeforeStopRef.current = current;
+    onDiskRpsRef.current?.(0);
+  }, [startCondition, diskRps]);
+
   const onStart = async () => {
-    const rps = Math.min(MAX_DISK_RPS, Math.max(0, Number(diskRps)));
+    const stoppedDisk = startCondition === "hot-scram-stopped";
+    const rps = stoppedDisk ? 0 : Math.min(MAX_DISK_RPS, Math.max(0, Number(diskRps)));
+    if (stoppedDisk) onDiskRpsRef.current?.(0);
     if (!Number.isFinite(powerKw) || powerKw < 0) {
       setError("Reactor power must be zero or positive.");
       return;
@@ -981,7 +1017,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     resetDisk();
     try {
       let commandKw = Math.max(0, powerKw);
-      if (startCondition === "cold" || startCondition === "hot-scram") commandKw = 0;
+      if (startCondition === "cold" || startCondition === "hot-scram" || stoppedDisk) commandKw = 0;
       else if (startCondition === "nominal" && fissionSetKw > 0) commandKw = fissionSetKw;
       const commandText = formatCommandKw(commandKw);
       setPowerText(commandText);
@@ -995,7 +1031,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       if (startCondition === "cold") {
         params = { ...params, fuelK: AMBIENT_K, shieldK: AMBIENT_K, shellK: AMBIENT_K, diskK: AMBIENT_K };
         startClock = { useP0Fallback: false };
-      } else if (startCondition === "hot-scram" && fissionSetKw > 0) {
+      } else if ((startCondition === "hot-scram" || stoppedDisk) && fissionSetKw > 0) {
         startClock = { pRef: modelPowerW(fissionSetKw), tOff: 0 };
       }
       const session = new RimaelLive(params, commandW, rps, liveStepSeconds(scaleRef.current), startClock);
@@ -1117,17 +1153,17 @@ const LiveReactorPanel: React.FC<Props> = ({
             aria-label="Starting condition"
             value={startCondition}
             disabled={live || starting}
-            style={{ width: "11rem", flex: "0 0 auto" }}
+            style={{ width: "18.5rem", flex: "0 0 auto" }}
             onChange={(event) => {
               const value = event.target.value;
-              if (value !== "cold" && value !== "nominal" && value !== "hot-scram") return;
-              setStartCondition(value);
-              remember(START_KEY, value);
+              if (!isStartCondition(value)) return;
+              chooseStart(value);
             }}
           >
             <option value="cold">Cold start</option>
             <option value="nominal">Nominal power</option>
             <option value="hot-scram">Hot scram</option>
+            <option value="hot-scram-stopped">Hot scram with stopped disk</option>
           </Form.Select>
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
@@ -1160,7 +1196,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 The reactor integrates in this browser. The starting condition is applied when you press Start.
                 Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
                 the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
-                the nominal power. Several times a second it reads the fission power and disk
+                the nominal power. Hot scram with stopped disk is that same state with the disk speed at zero.
+                Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. The slider sets the fission target, and the

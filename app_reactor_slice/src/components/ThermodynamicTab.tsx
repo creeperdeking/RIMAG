@@ -672,6 +672,11 @@ const ThermodynamicTab: React.FC<Props> = ({
             reactorElectricKw={reactorElectricKw}
             reactorDisks={reactorDisks}
             diskRps={diskRps}
+            onDiskRps={(rps) => {
+              const clamped = clampDiskRps(rps);
+              setDiskRps(clamped.toFixed(2));
+              onNumericChange?.("rimael_disk_rps", clamped);
+            }}
             innerRadiusM={diskInnerRadiusM}
             outerRadiusM={diskOuterRadiusM}
             fuelArcFrac={circuitArcs.fuelArcFrac}
