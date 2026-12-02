@@ -85,7 +85,7 @@ type Props = {
   renderSlider: (key: NumericKey, label: string, format: (value: number) => string) => React.ReactNode;
   /** Apply a numeric setup field (the air-bridge cell choice). */
   onNumericChange?: (key: NumericKey, value: number) => void;
-  /** Geometry columns. Each column draws the same modeled disk. */
+  /** Geometry columns. The live view draws one disk at 1/columns of the layer power. */
   columns?: number;
 };
 

@@ -149,7 +149,6 @@ function arcPath(a0: number, a1: number, r0: number, r1: number): string {
 }
 
 const DiskView = React.memo(function DiskView({
-  columns,
   innerFrac,
   angleRef,
   svgRef,
@@ -159,7 +158,6 @@ const DiskView = React.memo(function DiskView({
   tpvArcFrac,
   shield2ArcFrac,
 }: {
-  columns: number;
   innerFrac: number;
   /** Live rotation, degrees. The animation writes this; render must not snap it back to 0. */
   angleRef: React.MutableRefObject<number>;
@@ -171,9 +169,7 @@ const DiskView = React.memo(function DiskView({
   tpvArcFrac: number;
   shield2ArcFrac: number;
 }) {
-  const n = Math.min(3, Math.max(1, Math.round(columns) || 1));
-  const pitch = 2.7;
-  const width = n * pitch + 0.4;
+  const width = 3.1;
   const fuelEnd = fuelArcFrac * 360;
   const shield1End = fuelEnd + shield1ArcFrac * 360;
   const tpvEnd = shield1End + tpvArcFrac * 360;
@@ -193,37 +189,31 @@ const DiskView = React.memo(function DiskView({
   return (
     <svg
       ref={svgRef}
+      className="rimael-live-disk"
       viewBox={`${-width / 2} -1.55 ${width} 3.15`}
       role="img"
       aria-label="Turning disk sectors, each the blackbody color of its temperature"
     >
-      {Array.from({ length: n }, (_, disk) => {
-        const cx = (disk - (n - 1) / 2) * pitch;
-        return (
-          <g key={disk} transform={`translate(${cx} 0)`}>
-            {stator.map((arc) =>
-              arc.a1 - arc.a0 > 0.5 ? (
-                <path key={arc.name + arc.a0} d={arcPath(arc.a0, arc.a1, 1.08, 1.34)} fill={arc.fill} />
-              ) : null,
-            )}
-            <g data-rotor="">
-              {Array.from({ length: N_SECTIONS }, (_, index) => {
-                const a0 = fuelOnTop + index * SECTION_DEG + 0.6;
-                const a1 = fuelOnTop + (index + 1) * SECTION_DEG - 0.6;
-                return (
-                  <path
-                    key={index}
-                    data-section={index}
-                    d={arcPath(a0, a1, innerFrac, 1)}
-                    fill={UNKNOWN_SECTION}
-                  />
-                );
-              })}
-            </g>
-            <circle r={innerFrac * 0.72} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.02} />
-          </g>
-        );
-      })}
+      {stator.map((arc) =>
+        arc.a1 - arc.a0 > 0.5 ? (
+          <path key={arc.name + arc.a0} d={arcPath(arc.a0, arc.a1, 1.08, 1.34)} fill={arc.fill} />
+        ) : null,
+      )}
+      <g data-rotor="">
+        {Array.from({ length: N_SECTIONS }, (_, index) => {
+          const a0 = fuelOnTop + index * SECTION_DEG + 0.6;
+          const a1 = fuelOnTop + (index + 1) * SECTION_DEG - 0.6;
+          return (
+            <path
+              key={index}
+              data-section={index}
+              d={arcPath(a0, a1, innerFrac, 1)}
+              fill={UNKNOWN_SECTION}
+            />
+          );
+        })}
+      </g>
+      <circle r={innerFrac * 0.72} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.02} />
     </svg>
   );
 });
@@ -514,7 +504,10 @@ const LiveReactorPanel: React.FC<Props> = ({
   shield2ArcFrac,
   batchRunning,
 }) => {
+  const columnCount = Math.max(1, Math.round(columns) || 1);
+  // Geometry heat is one disk. With several columns that disk carries one share of the layer.
   const nominalKw = nominalPowerW > 0 ? nominalPowerW / 1000 : 0;
+  const totalKw = nominalKw * columnCount;
   const [powerText, setPowerText] = useState(() => {
     const stored = storedNumber(POWER_KEY);
     return (stored != null && stored >= 0 ? stored : nominalKw).toFixed(1);
@@ -845,7 +838,11 @@ const LiveReactorPanel: React.FC<Props> = ({
         <Form.Group controlId="live-power-range" className="flex-grow-1" style={{ minWidth: "10rem" }}>
           <Form.Label className="small mb-1">
             {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
-            {nominalKw > 0 ? ` · operating point ${nominalKw.toFixed(1)} kW` : ""}
+            {nominalKw > 0
+              ? columnCount > 1
+                ? ` · operating point ${nominalKw.toFixed(1)} kW, 1/${columnCount} of ${totalKw.toFixed(1)} kW`
+                : ` · operating point ${nominalKw.toFixed(1)} kW`
+              : ""}
           </Form.Label>
           <Form.Range
             min={0}
@@ -895,7 +892,6 @@ const LiveReactorPanel: React.FC<Props> = ({
         </Alert>
       )}
       <DiskView
-        columns={columns}
         innerFrac={innerFrac}
         angleRef={angleRef}
         svgRef={svgRef}
