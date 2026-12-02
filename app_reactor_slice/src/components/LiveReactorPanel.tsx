@@ -79,8 +79,19 @@ function diskTempText(tempC: number | null | undefined): string {
   return `${Math.round(tempC)}°`;
 }
 
+function sectionsAverageC(sections: (number | null)[]): number | null {
+  const known = sections.filter((value): value is number => value != null && Number.isFinite(value));
+  if (known.length === 0) return null;
+  return known.reduce((sum, value) => sum + value, 0) / known.length;
+}
+
 /** Spin the twelve sectors and paint each with the blackbody color of its temperature. */
-function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, sections: (number | null)[]): void {
+function applyDiskPaint(
+  svg: SVGSVGElement | null,
+  angleDeg: number,
+  sections: (number | null)[],
+  moving: boolean,
+): void {
   if (!svg) return;
   const transform = `rotate(${(-angleDeg).toFixed(2)})`;
   svg.querySelectorAll("[data-rotor]").forEach((node) => {
@@ -102,9 +113,14 @@ function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, sections: (
     const [x, y] = polar(radius, mid);
     node.setAttribute("x", x.toFixed(3));
     node.setAttribute("y", y.toFixed(3));
-    const text = diskTempText(sections[index]);
+    const text = moving ? "" : diskTempText(sections[index]);
     if (node.textContent !== text) node.textContent = text;
   });
+  const average = svg.querySelector<SVGTextElement>("[data-disk-average]");
+  if (average) {
+    const text = moving ? diskTempText(sectionsAverageC(sections)) : "";
+    if (average.textContent !== text) average.textContent = text;
+  }
 }
 
 type ReadyEvent = {
@@ -224,6 +240,7 @@ const DiskView = React.memo(function DiskView({
   fuelC,
   shieldC,
   shellC,
+  movingRef,
 }: {
   innerFrac: number;
   /** Live rotation, degrees. The animation writes this; render must not snap it back to 0. */
@@ -238,6 +255,8 @@ const DiskView = React.memo(function DiskView({
   fuelC: number | null;
   shieldC: number | null;
   shellC: number | null;
+  /** True while the drawn disk is turning. Section numbers are hidden and the center shows the average. */
+  movingRef: React.MutableRefObject<boolean>;
 }) {
   const width = 3.1;
   const fuelEnd = fuelArcFrac * 360;
@@ -254,7 +273,7 @@ const DiskView = React.memo(function DiskView({
   ];
   const sectionLabelR = (innerFrac + 1) / 2;
   useLayoutEffect(() => {
-    applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
+    applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, movingRef.current);
   });
 
   return (
@@ -301,6 +320,22 @@ const DiskView = React.memo(function DiskView({
         const [x, y] = polar(sectionLabelR, fuelOnTop + (index + 0.5) * SECTION_DEG);
         return <DiskTempLabel key={`section-label-${index}`} x={x} y={y} section={index} size={0.078} />;
       })}
+      <text
+        className="rimael-disk-label"
+        data-disk-average=""
+        x={0}
+        y={0}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={Math.min(0.16, innerFrac * 0.34)}
+        fontWeight={700}
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+        fill="#1c1917"
+        stroke="#ffffff"
+        strokeWidth={0.02}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+      />
     </svg>
   );
 });
@@ -622,6 +657,8 @@ const LiveReactorPanel: React.FC<Props> = ({
   bodyRef.current = geometryBody;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const angleRef = useRef(0);
+  /** The drawn disk is turning, so section numbers give way to the center average. */
+  const movingRef = useRef(false);
   /** Unwrapped disk angle, degrees from the start of the run. */
   const travelRef = useRef(0);
   const sectionsRef = useRef<(number | null)[]>(emptySections());
@@ -642,7 +679,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     angleRef.current = 0;
     travelRef.current = 0;
     sectionsRef.current = emptySections();
-    applyDiskPaint(svgRef.current, 0, sectionsRef.current);
+    applyDiskPaint(svgRef.current, 0, sectionsRef.current, false);
   };
 
   useEffect(() => {
@@ -660,7 +697,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             travelRef.current = travel;
             angleRef.current = mod360(travel);
             sectionsRef.current = sectionsOf(latest);
-            applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
+            applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, false);
           }
         }
       } else if (data.type === "sample") {
@@ -717,12 +754,14 @@ const LiveReactorPanel: React.FC<Props> = ({
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      if (liveRef.current && rpsRef.current > 0 && scaleRef.current === 1) {
+      const moving = liveRef.current && rpsRef.current > 0 && scaleRef.current === 1;
+      movingRef.current = moving;
+      if (moving) {
         const delta = 360 * rpsRef.current * dt;
         travelRef.current += delta;
         angleRef.current = mod360(travelRef.current);
       }
-      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
+      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, moving);
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
@@ -996,6 +1035,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         fuelC={sample?.fuelC ?? null}
         shieldC={sample?.shieldC ?? null}
         shellC={sample?.shellC ?? null}
+        movingRef={movingRef}
       />
         </div>
       </div>
