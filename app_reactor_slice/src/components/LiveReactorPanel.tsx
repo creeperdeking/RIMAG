@@ -1289,6 +1289,7 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
+      <div className="live-reactor-chart">
       <LiveChart
         key={chartGeneration}
         samples={samples}
@@ -1318,6 +1319,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         >
           Reset chart
         </Button>
+      </div>
       </div>
         </div>
         <div className="live-reactor-visual">

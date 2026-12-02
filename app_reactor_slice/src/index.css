@@ -879,6 +879,12 @@ button.simulation-run-list-item {
   max-width: none;
 }
 
+.live-reactor-chart {
+  margin-top: 0.75rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid #e7e5e4;
+}
+
 @media (max-width: 900px) {
   .live-reactor-split {
     grid-template-columns: 1fr;
