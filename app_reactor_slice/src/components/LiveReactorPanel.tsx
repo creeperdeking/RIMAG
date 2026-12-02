@@ -799,6 +799,18 @@ const LiveReactorPanel: React.FC<Props> = ({
     });
   };
 
+  const resetPowerToGeometry = () => {
+    if (!(nominalKw > 0)) return;
+    const text = nominalKw.toFixed(1);
+    if (scramRef.current) {
+      scramRef.current = false;
+      setScramming(false);
+      postPower(nominalKw);
+    }
+    setPowerText(text);
+    remember(POWER_KEY, text);
+  };
+
   const onStop = async () => {
     liveRef.current = false;
     scramRef.current = false;
@@ -907,9 +919,24 @@ const LiveReactorPanel: React.FC<Props> = ({
       {speedControl}
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
-          <Form.Label className="small mb-1">
-            Reactor power {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
-          </Form.Label>
+          <div className="d-flex align-items-center gap-2 mb-1">
+            <Form.Label className="small mb-0">
+              Reactor power {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
+            </Form.Label>
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              className="py-0 px-2"
+              disabled={
+                !(nominalKw > 0) ||
+                (Number.isFinite(powerKw) && powerKw.toFixed(1) === nominalKw.toFixed(1))
+              }
+              title={nominalKw > 0 ? `Reset to ${nominalKw.toFixed(1)} kW from the geometry results` : undefined}
+              onClick={resetPowerToGeometry}
+            >
+              Geometry
+            </Button>
+          </div>
           <Form.Range
             min={0}
             max={sliderMax}
