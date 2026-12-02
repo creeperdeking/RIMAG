@@ -195,6 +195,8 @@ type Props = {
   reactorPowerKw: number | null;
   /** Disks in the reactor: columns × slices. Electricity is scaled from the simulated disk to all of them. */
   reactorDisks: number;
+  /** Whole-reactor electricity from the geometry results [kW]. Null when the stack has no matched layers. */
+  reactorElectricKw: number | null;
   diskRps: string;
   innerRadiusM: number;
   outerRadiusM: number;
@@ -437,14 +439,23 @@ const ELECTRIC_COLOR = "#a16207";
 /** Electric axis tick, in kW. 50 MW. */
 const ELECTRIC_STEP_KW = 50_000;
 
+/** Top of the electric axis: the next 50 MW step above the geometry electric power. */
+function electricAxisTopKw(geometryElectricKw: number): number {
+  const power = Number.isFinite(geometryElectricKw) && geometryElectricKw > 0 ? geometryElectricKw : 0;
+  return (Math.floor(power / ELECTRIC_STEP_KW) + 1) * ELECTRIC_STEP_KW;
+}
+
 function LiveChart({
   samples,
   electricKw,
+  geometryElectricKw,
   absolute,
 }: {
   samples: LiveSample[];
   /** Whole-reactor electricity at a shell temperature [kW]. */
   electricKw: (shellC: number) => number;
+  /** Whole-reactor electricity from the geometry results [kW]. */
+  geometryElectricKw: number;
   /** The time axis stays at zero and the whole run is drawn. */
   absolute: boolean;
 }) {
@@ -543,8 +554,7 @@ function LiveChart({
       return path;
     };
     const electric = windowed.map((sample) => electricKw(sample.shellC));
-    const electricPeak = Math.max(0, ...electric.filter((value) => Number.isFinite(value)));
-    const electricHi = Math.max(ELECTRIC_STEP_KW, Math.ceil(electricPeak / ELECTRIC_STEP_KW) * ELECTRIC_STEP_KW);
+    const electricHi = electricAxisTopKw(geometryElectricKw);
     const yElectric = (kw: number) => pad.top + ((electricHi - kw) / electricHi) * plotH;
     const series = [
       { name: "Fuel", color: "#c2410c", unit: "°C", values: windowed.map((sample) => sample.fuelC), path: line(yOf, (sample) => sample.fuelC) },
@@ -555,7 +565,7 @@ function LiveChart({
       { name: "Electric", color: ELECTRIC_COLOR, unit: "kW", values: electric, path: line(yElectric, (_sample, index) => electric[index]) },
     ];
     return { t0, t1, lo, hi, electricHi, series, times: windowed.map((sample) => sample.timeS) };
-  }, [windowed, viewStart, viewEnd, plotW, plotH, electricKw]);
+  }, [windowed, viewStart, viewEnd, plotW, plotH, electricKw, geometryElectricKw]);
   if (!model) return null;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
@@ -710,6 +720,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   nominalPowerW,
   reactorPowerKw,
   reactorDisks,
+  reactorElectricKw,
   diskRps,
   innerRadiusM,
   outerRadiusM,
@@ -1200,7 +1211,13 @@ const LiveReactorPanel: React.FC<Props> = ({
           {error}
         </Alert>
       )}
-      <LiveChart key={chartGeneration} samples={samples} electricKw={electricKw} absolute={absoluteChart} />
+      <LiveChart
+        key={chartGeneration}
+        samples={samples}
+        electricKw={electricKw}
+        geometryElectricKw={reactorElectricKw != null && reactorElectricKw > 0 ? reactorElectricKw : 0}
+        absolute={absoluteChart}
+      />
       <div className="mt-2 d-flex flex-wrap gap-2">
         <Button
           size="sm"

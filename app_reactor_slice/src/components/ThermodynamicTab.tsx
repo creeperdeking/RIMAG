@@ -85,6 +85,8 @@ type Props = {
   operatingPoint: AirbridgeOperatingPoint;
   /** Whole-reactor thermal power from the geometry results [kW]. Null when layers do not match. */
   reactorPowerKw: number | null;
+  /** Whole-reactor electricity from the geometry results [kW]. Null when layers do not match. */
+  reactorElectricKw: number | null;
   /** Disks in the reactor: columns × slices. */
   reactorDisks: number;
   renderSlider: (key: NumericKey, label: string, format: (value: number) => string) => React.ReactNode;
@@ -421,6 +423,7 @@ const ThermodynamicTab: React.FC<Props> = ({
   absorberThicknessCm,
   operatingPoint,
   reactorPowerKw,
+  reactorElectricKw,
   reactorDisks,
   onNumericChange,
 }) => {
@@ -666,6 +669,7 @@ const ThermodynamicTab: React.FC<Props> = ({
             }}
             nominalPowerW={fuelHeatingPowerW}
             reactorPowerKw={reactorPowerKw}
+            reactorElectricKw={reactorElectricKw}
             reactorDisks={reactorDisks}
             diskRps={diskRps}
             innerRadiusM={diskInnerRadiusM}

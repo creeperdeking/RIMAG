@@ -962,6 +962,7 @@ const Explorer: React.FC = () => {
       absorberThicknessCm={absorberThicknessCm}
       operatingPoint={operatingPoint}
       reactorPowerKw={thermalPower}
+      reactorElectricKw={stackPower}
       reactorDisks={(nSlices ?? 1) * columns}
       renderSlider={renderSlider}
       onNumericChange={setNumber}
