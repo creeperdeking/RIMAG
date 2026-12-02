@@ -15,6 +15,8 @@ import {
  * OpenModelica `RIMAEL.Reactor` at 0.2 rev/s with the override recorded in
  * `run_reactor_override.mos` and the air-bridge table in the fixture.
  * Temperatures are kelvin. Sections are `disk.T_section[1]` through `[12]`.
+ * The browser gives each shield arc its own heat capacity, so the fuel, shell,
+ * and disk stay near that shared-capacitor run without matching it to 0.01 K.
  */
 const REFERENCE: { t: number; fuel: number; shell: number; disk: number; sections: number[] }[] = [
   {
@@ -110,10 +112,13 @@ const sim = new RimaelIntegrator(params);
 for (const ref of REFERENCE) {
   sim.advance(ref.t);
   const point = pointFromState(params, sim.t, sim.y, params.p0, params.rps);
-  assert.ok(Math.abs(point.fuelK - ref.fuel) < 0.005, `fuel at ${ref.t}s`);
-  assert.ok(Math.abs(point.shellK - ref.shell) < 0.005, `shell at ${ref.t}s`);
-  assert.ok(Math.abs(point.diskK - ref.disk) < 0.005, `disk at ${ref.t}s`);
+  assert.ok(Math.abs(point.fuelK - ref.fuel) < 0.1, `fuel at ${ref.t}s`);
+  assert.ok(Math.abs(point.shellK - ref.shell) < 0.1, `shell at ${ref.t}s`);
+  assert.ok(Math.abs(point.diskK - ref.disk) < 0.05, `disk at ${ref.t}s`);
   ref.sections.forEach((kelvin, index) => {
-    assert.ok(Math.abs(point.sectionK[index] - kelvin) < 0.02, `section ${index} at ${ref.t}s`);
+    assert.ok(Math.abs(point.sectionK[index] - kelvin) < 0.5, `section ${index} at ${ref.t}s`);
   });
+  if (ref.t === 60) {
+    assert.ok(Math.abs(point.shield1K - point.shield2K) > 1, "the two shield arcs keep separate temperatures");
+  }
 }

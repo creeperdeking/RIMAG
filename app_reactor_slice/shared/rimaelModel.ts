@@ -1,8 +1,9 @@
 /**
  * Browser transcription of `RIMAEL.Reactor`.
  *
- * Twenty-four disk sections, two faces each, plus the fuel plate, the shield, and
- * the vacuum shell. Overlap, radiation, helium conduction, the through-thickness
+ * Twenty-four disk sections, two faces each, plus the fuel plate, two shield
+ * arcs, and the vacuum shell. Each shield arc keeps its own share of the
+ * graphite heat capacity. Overlap, radiation, helium conduction, the through-thickness
  * link, and the air-bridge table follow the Modelica equations. The Modelica
  * disk has twelve sections; this one uses the same laws on windows half as wide.
  * The integrator is Dormand–Prince 5(4). Shield full-view switches are located,
@@ -20,9 +21,10 @@ export const RIMAEL_SIGMA = (2 * PI ** 5 * BOLTZMANN ** 4) / (15 * PLANCK ** 3 *
 export const RIMAEL_SECTIONS = RIMAEL_N_SECTIONS;
 export const SECTION_DEG = 360 / RIMAEL_SECTIONS;
 const FUEL = 0;
-const SHIELD = 1;
-const SHELL = 2;
-const FACE1 = 3;
+const SHIELD1 = 1;
+const SHIELD2 = 2;
+const SHELL = 3;
+const FACE1 = 4;
 
 function sectionCount(params: { nSections?: number }): number {
   const n = params.nSections ?? RIMAEL_SECTIONS;
@@ -34,7 +36,17 @@ function face2At(n: number): number {
 }
 
 function stateCount(n: number): number {
-  return 3 + n * 2;
+  return 4 + n * 2;
+}
+
+/** The graphite ring is one inventory, split between the two arcs by angle. */
+function shieldHeatCapacities(params: RimaelParams): [number, number] {
+  const first = Math.max(0, params.shield1Arc.len);
+  const second = Math.max(0, params.shield2Arc.len);
+  const sum = first + second;
+  const total = Math.max(0, params.cShield);
+  if (!(sum > 0)) return [total / 2, total / 2];
+  return [(total * first) / sum, (total * second) / sum];
 }
 
 const ARC_EPS = 1e-6;
@@ -82,6 +94,11 @@ export type RimaelPoint = {
   timeS: number;
   fuelK: number;
   shellK: number;
+  /** Temperature of the shield arc that follows the fuel [K]. */
+  shield1K: number;
+  /** Temperature of the shield arc that follows the shell [K]. */
+  shield2K: number;
+  /** Capacity-weighted mean of the two shield arcs [K]. */
   shieldK: number;
   /** Mean of the face-1 temperatures. This is `disk.T_mean`. */
   diskK: number;
@@ -160,7 +177,8 @@ export function initialState(params: RimaelParams): Float64Array {
   const face2 = face2At(n);
   const y = new Float64Array(stateCount(n));
   y[FUEL] = params.fuelK;
-  y[SHIELD] = params.shieldK;
+  y[SHIELD1] = params.shieldK;
+  y[SHIELD2] = params.shieldK;
   y[SHELL] = params.shellK;
   for (let i = 0; i < n; i += 1) {
     y[FACE1 + i] = params.diskK;
@@ -273,9 +291,9 @@ export function reactorDerivative(
   const intoFuel =
     heatW -
     exchangeZone(y, out, thetaDeg, FUEL, params.grFuel, params.gFuel, params.fuelArc, a, b, n);
-  const intoShield =
-    -exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield1Arc, a, b, n) -
-    exchangeZone(y, out, thetaDeg, SHIELD, params.grShield, params.gShield, params.shield2Arc, a, b, n);
+  const [cShield1, cShield2] = shieldHeatCapacities(params);
+  const intoShield1 = -exchangeZone(y, out, thetaDeg, SHIELD1, params.grShield, params.gShield, params.shield1Arc, a, b, n);
+  const intoShield2 = -exchangeZone(y, out, thetaDeg, SHIELD2, params.grShield, params.gShield, params.shield2Arc, a, b, n);
   const intoShell =
     -params.areaCm2 * fluxAt(params, y[SHELL] - 273.15) -
     exchangeZone(y, out, thetaDeg, SHELL, params.grTpv, params.gDiskShell, params.tpvArc, a, b, n);
@@ -284,7 +302,8 @@ export function reactorDerivative(
     out[face2 + i] /= params.cFace;
   }
   out[FUEL] = intoFuel / params.cFuel;
-  out[SHIELD] = intoShield / params.cShield;
+  out[SHIELD1] = cShield1 > 0 ? intoShield1 / cShield1 : 0;
+  out[SHIELD2] = cShield2 > 0 ? intoShield2 / cShield2 : 0;
   out[SHELL] = intoShell / params.cShell;
 }
 
@@ -355,11 +374,16 @@ export function pointFromState(params: RimaelParams, t: number, y: ArrayLike<num
   const n = sectionCount(params);
   const sectionK = Array.from({ length: n }, (_, i) => y[FACE1 + i]);
   const diskK = sectionK.reduce((sum, value) => sum + value, 0) / n;
+  const [cShield1, cShield2] = shieldHeatCapacities(params);
+  const shieldMass = cShield1 + cShield2;
+  const shieldK = shieldMass > 0 ? (cShield1 * y[SHIELD1] + cShield2 * y[SHIELD2]) / shieldMass : (y[SHIELD1] + y[SHIELD2]) / 2;
   return {
     timeS: t,
     fuelK: y[FUEL],
     shellK: y[SHELL],
-    shieldK: y[SHIELD],
+    shield1K: y[SHIELD1],
+    shield2K: y[SHIELD2],
+    shieldK,
     diskK,
     sectionK,
     powerW,

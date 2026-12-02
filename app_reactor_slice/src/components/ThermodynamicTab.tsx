@@ -724,7 +724,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                     text={
                       <>
                         Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on,
-                        including on the shield arcs. The shield is one graphite mass that starts at the disk
+                        including on the shield arcs. Each shield arc has its own share of the graphite mass and starts at the disk
                         temperature. The vacuum shell is its own node, and the cells at{" "}
                         {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
                         the speed above for the whole run. The menu picks which of the {RIMAEL_N_SECTIONS} sections is drawn.

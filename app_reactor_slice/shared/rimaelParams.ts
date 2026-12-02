@@ -218,7 +218,7 @@ export function buildRimael(input: RimaelGeometry, rps?: number): BuiltReactor {
     tpvArcFrac: arcs.tpvArcFrac,
     rps: speed,
     summary: (stopS: number) =>
-      `In the browser · ${(stopS / 60).toFixed(2)} min · ${speed} rev/s · P0=${(fuelHeatingPowerW / 1000).toFixed(1)} kW · shell ${(shellK - 273.15).toFixed(0)} °C · fuel arc ${(100 * arcs.fuelArcFrac).toFixed(1)}% · G_fuel=${gFuel.toFixed(2)} W/K · G_shell=${gDiskShell.toFixed(2)} W/K · G_shield=${gShield.toFixed(2)} W/K · Gr_shield=${grShield.toExponential(3)} · Shield.C=${shield.heatCapacity.toFixed(0)} J/K`,
+      `In the browser · ${(stopS / 60).toFixed(2)} min · ${speed} rev/s · P0=${(fuelHeatingPowerW / 1000).toFixed(1)} kW · shell ${(shellK - 273.15).toFixed(0)} °C · fuel arc ${(100 * arcs.fuelArcFrac).toFixed(1)}% · G_fuel=${gFuel.toFixed(2)} W/K · G_shell=${gDiskShell.toFixed(2)} W/K · G_shield=${gShield.toFixed(2)} W/K · Gr_shield=${grShield.toExponential(3)} · Shield.C=${shield.heatCapacity.toFixed(0)} J/K split over the two arcs`,
   };
 }
 

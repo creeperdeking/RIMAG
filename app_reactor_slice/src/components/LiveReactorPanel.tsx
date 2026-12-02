@@ -45,6 +45,8 @@ export type LiveSample = {
   fuelC: number;
   shellC: number;
   shieldC: number;
+  shield1C: number;
+  shield2C: number;
   /** Temperature of the section whose window starts at 0° [°C]. */
   section0C: number;
   /** Section temperatures [°C]. Index 0 starts at 0°. Null if that sample did not record it. */
@@ -90,6 +92,8 @@ function sampleFromPoint(point: RimaelPoint): LiveSample {
     fuelC: celsius(point.fuelK),
     shellC: celsius(point.shellK),
     shieldC: celsius(point.shieldK),
+    shield1C: celsius(point.shield1K),
+    shield2C: celsius(point.shield2K),
     section0C: sectionTempsC[0],
     sectionTempsC,
   };
@@ -282,7 +286,8 @@ const DiskView = React.memo(function DiskView({
   tpvArcFrac,
   shield2ArcFrac,
   fuelC,
-  shieldC,
+  shield1C,
+  shield2C,
   shellC,
   movingRef,
 }: {
@@ -297,7 +302,8 @@ const DiskView = React.memo(function DiskView({
   tpvArcFrac: number;
   shield2ArcFrac: number;
   fuelC: number | null;
-  shieldC: number | null;
+  shield1C: number | null;
+  shield2C: number | null;
   shellC: number | null;
   /** True while the drawn disk is turning. Section numbers are hidden and the center shows the average. */
   movingRef: React.MutableRefObject<boolean>;
@@ -311,9 +317,9 @@ const DiskView = React.memo(function DiskView({
   const fuelOnTop = 90 - fuelEnd / 2;
   const stator = [
     { a0: fuelOnTop, a1: fuelOnTop + fuelEnd, fill: "rgba(217, 119, 6, 0.55)", name: "Fuel", tempC: fuelC },
-    { a0: fuelOnTop + fuelEnd, a1: fuelOnTop + shield1End, fill: "rgba(100, 116, 139, 0.45)", name: "Shield", tempC: shieldC },
+    { a0: fuelOnTop + fuelEnd, a1: fuelOnTop + shield1End, fill: "rgba(100, 116, 139, 0.45)", name: "Shield 1", tempC: shield1C },
     { a0: fuelOnTop + shield1End, a1: fuelOnTop + tpvEnd, fill: "rgba(37, 99, 235, 0.4)", name: "TPV", tempC: shellC },
-    { a0: fuelOnTop + tpvEnd, a1: fuelOnTop + shield2End, fill: "rgba(71, 85, 105, 0.4)", name: "Shield", tempC: shieldC },
+    { a0: fuelOnTop + tpvEnd, a1: fuelOnTop + shield2End, fill: "rgba(71, 85, 105, 0.4)", name: "Shield 2", tempC: shield2C },
   ];
   const sectionLabelR = (innerFrac + 1) / 2;
   useLayoutEffect(() => {
@@ -506,7 +512,7 @@ function LiveChart({
     const t1 = viewEnd;
     const diskC = windowed.map((sample) => diskAverageC(sample));
     const temps = windowed.flatMap((sample, index) => {
-      const values = [sample.fuelC, sample.shellC, sample.shieldC];
+      const values = [sample.fuelC, sample.shellC, sample.shield1C ?? sample.shieldC, sample.shield2C ?? sample.shieldC];
       const disk = diskC[index];
       if (disk != null) values.push(disk);
       return values;
@@ -543,7 +549,8 @@ function LiveChart({
     const series = [
       { name: "Fuel", color: "#c2410c", unit: "°C", values: windowed.map((sample) => sample.fuelC), path: line(yOf, (sample) => sample.fuelC) },
       { name: "Disk", color: "#0f766e", unit: "°C", values: diskC.map((value) => value ?? Number.NaN), path: line(yOf, (_sample, index) => diskC[index]) },
-      { name: "Shield", color: "#475569", unit: "°C", values: windowed.map((sample) => sample.shieldC), path: line(yOf, (sample) => sample.shieldC) },
+      { name: "Shield 1", color: "#64748b", unit: "°C", values: windowed.map((sample) => sample.shield1C ?? sample.shieldC), path: line(yOf, (sample) => sample.shield1C ?? sample.shieldC) },
+      { name: "Shield 2", color: "#334155", unit: "°C", values: windowed.map((sample) => sample.shield2C ?? sample.shieldC), path: line(yOf, (sample) => sample.shield2C ?? sample.shieldC) },
       { name: "Shell", color: "#2563eb", unit: "°C", values: windowed.map((sample) => sample.shellC), path: line(yOf, (sample) => sample.shellC) },
       { name: "Electric", color: ELECTRIC_COLOR, unit: "kW", values: electric, path: line(yElectric, (_sample, index) => electric[index]) },
     ];
@@ -615,8 +622,8 @@ function LiveChart({
       className={`rimael-fuel-chart${canScroll ? " is-pannable" : ""}${panning ? " is-panning" : ""}`}
       ariaLabel={
         absolute
-          ? "Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, from time zero."
-          : "Live fuel, average disk, shield, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
+          ? "Live fuel, average disk, both shield arcs, and shell temperature, and electricity from the shell temperature, from time zero."
+          : "Live fuel, average disk, both shield arcs, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
       }
       read={read}
     >
@@ -627,7 +634,7 @@ function LiveChart({
       </defs>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {model.series.filter((item) => item.unit === "°C").map((item, index) => (
-        <text key={item.name} x={pad.left + index * 72} y={18} fill={item.color} fontSize={14}>
+        <text key={item.name} x={pad.left + index * 78} y={18} fill={item.color} fontSize={13}>
           {item.name}
         </text>
       ))}
@@ -1085,7 +1092,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                 Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
                 the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
                 the nominal power. Several times a second it reads the fission power and disk
-                speed you set here and updates the fuel, shield, shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
+                speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Marks show one quarter,
                 half (orange), three quarters, and the full geometry power in red. The slider stops at twice that. Decay heat is always
@@ -1236,7 +1243,8 @@ const LiveReactorPanel: React.FC<Props> = ({
         tpvArcFrac={tpvArcFrac}
         shield2ArcFrac={shield2ArcFrac}
         fuelC={sample?.fuelC ?? null}
-        shieldC={sample?.shieldC ?? null}
+        shield1C={sample?.shield1C ?? null}
+        shield2C={sample?.shield2C ?? null}
         shellC={sample?.shellC ?? null}
         movingRef={movingRef}
       />
