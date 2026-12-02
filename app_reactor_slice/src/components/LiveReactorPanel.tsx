@@ -763,7 +763,21 @@ const LiveReactorPanel: React.FC<Props> = ({
     diskElectricKw(shellC, geometryBody.tpv_area_m2, geometryBody.tpv_cell_index, geometryBody.shell_emissivity) *
     (reactorDisks > 0 ? reactorDisks : 1);
   const powerKw = Number(powerText);
-  const sliderMax = Math.max(10, geometryKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
+  const decayFraction = equilibriumDecayFraction();
+  /** Fission command at which the reactor thermal power equals the geometry result. */
+  const fissionSetKw = geometryKw > 0 ? geometryKw / (1 + decayFraction) : 0;
+  const sliderMax = fissionSetKw > 0 ? fissionSetKw * 2 : Math.max(10, Number.isFinite(powerKw) ? powerKw : 10);
+  const geometryMark = fissionSetKw > 0 ? fissionSetKw / sliderMax : null;
+
+  useEffect(() => {
+    if (!(sliderMax > 0) || geometryMark == null) return;
+    const power = Number(powerText);
+    if (!Number.isFinite(power) || power <= sliderMax) return;
+    const text = sliderMax >= 1000 ? String(Number(sliderMax.toPrecision(8))) : sliderMax.toFixed(1);
+    setPowerText(text);
+    remember(POWER_KEY, text);
+  }, [geometryMark, sliderMax, powerText]);
+
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
 
@@ -811,8 +825,6 @@ const LiveReactorPanel: React.FC<Props> = ({
     commandWRef.current = modelPowerW(powerKwValue);
   };
 
-  const decayFraction = equilibriumDecayFraction();
-  const fissionSetKw = geometryKw / (1 + decayFraction);
   const resetPowerToGeometry = () => {
     if (!(geometryKw > 0)) return;
     const text = fissionSetKw >= 1000 ? String(Number(fissionSetKw.toPrecision(8))) : fissionSetKw.toFixed(1);
@@ -914,7 +926,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 The reactor integrates in this browser. Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, shield, shell, and twelve section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. Decay heat is always
+                the disk is the fixed fuel, shield, and TPV arcs. The slider sets fission power. The red mark is the
+                geometry power, and the slider stops at twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the ramp sooner. The amber curve is the electricity the whole reactor produces from the
@@ -964,22 +977,32 @@ const LiveReactorPanel: React.FC<Props> = ({
               Geometry
             </Button>
           </div>
-          <Form.Range
-            min={0}
-            max={sliderMax}
-            step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
-            value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
-            aria-label="Fission power"
-            onChange={(event) => {
-              if (scramRef.current) {
-                scramRef.current = false;
-                setScramming(false);
-                postPower(Number(event.target.value));
-              }
-              setPowerText(event.target.value);
-              remember(POWER_KEY, event.target.value);
-            }}
-          />
+          <div className="live-power-slider">
+            <Form.Range
+              min={0}
+              max={sliderMax}
+              step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
+              value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
+              aria-label="Fission power"
+              title={geometryKw > 0 ? `Geometry power ${formatPower(geometryKw)}. The slider stops at twice that.` : undefined}
+              onChange={(event) => {
+                if (scramRef.current) {
+                  scramRef.current = false;
+                  setScramming(false);
+                  postPower(Number(event.target.value));
+                }
+                setPowerText(event.target.value);
+                remember(POWER_KEY, event.target.value);
+              }}
+            />
+            {geometryMark != null && (
+              <span
+                className="live-power-mark"
+                style={{ left: `calc(${geometryMark} * (100% - 12px) + 6px)` }}
+                title={`Geometry power ${formatPower(geometryKw)}`}
+              />
+            )}
+          </div>
         </Form.Group>
       </div>
       {error && (

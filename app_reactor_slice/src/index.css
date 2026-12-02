@@ -277,6 +277,21 @@ h1, h2, .fw-semibold {
   border: 0;
 }
 
+.live-power-slider {
+  position: relative;
+}
+
+.live-power-mark {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  margin: -7px 0 0 -1px;
+  background: #dc3545;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
 .app-main .control-slider {
   margin-bottom: 0.85rem;
 }
