@@ -795,6 +795,7 @@ button.simulation-run-list-item {
   width: 100%;
   max-width: none;
   margin: 0;
+  shape-rendering: geometricPrecision;
 }
 
 .live-reactor-controls .rimael-fuel-chart {

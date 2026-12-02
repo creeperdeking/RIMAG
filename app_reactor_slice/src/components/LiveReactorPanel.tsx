@@ -131,23 +131,21 @@ function remember(key: string, value: string): void {
   }
 }
 
+/** Annular sector. The two radii are straight; the rims are circular arcs. */
 function arcPath(a0: number, a1: number, r0: number, r1: number): string {
-  const steps = 10;
   const point = (radius: number, deg: number) => {
     const rad = (deg * Math.PI) / 180;
-    return `${(radius * Math.cos(rad)).toFixed(2)},${(-radius * Math.sin(rad)).toFixed(2)}`;
+    return [radius * Math.cos(rad), -radius * Math.sin(rad)] as const;
   };
-  const outer: string[] = [];
-  const inner: string[] = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const deg = a0 + ((a1 - a0) * i) / steps;
-    outer.push(point(r1, deg));
-    inner.push(point(r0, deg));
-  }
-  return `M ${outer[0]} ${outer.slice(1).map((p) => `L ${p}`).join(" ")} ${inner
-    .reverse()
-    .map((p) => `L ${p}`)
-    .join(" ")} Z`;
+  const fmt = (x: number, y: number) => `${x.toFixed(4)} ${y.toFixed(4)}`;
+  const span = ((a1 - a0) % 360 + 360) % 360;
+  const large = span > 180 ? 1 : 0;
+  const [x1, y1] = point(r1, a0);
+  const [x2, y2] = point(r1, a1);
+  const [x3, y3] = point(r0, a1);
+  const [x4, y4] = point(r0, a0);
+  // Increasing angle runs counterclockwise on screen, which is SVG sweep 0.
+  return `M ${fmt(x1, y1)} A ${r1.toFixed(4)} ${r1.toFixed(4)} 0 ${large} 0 ${fmt(x2, y2)} L ${fmt(x3, y3)} A ${r0.toFixed(4)} ${r0.toFixed(4)} 0 ${large} 1 ${fmt(x4, y4)} Z`;
 }
 
 const DiskView = React.memo(function DiskView({
