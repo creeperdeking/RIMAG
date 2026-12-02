@@ -352,6 +352,8 @@ function formatAxisTicks(values: number[], maxDigits = 2): string[] {
 const CHART_POINTS = 240;
 
 const ELECTRIC_COLOR = "#a16207";
+/** Electric axis tick, in kW. 50 MW. */
+const ELECTRIC_STEP_KW = 50_000;
 
 function LiveChart({
   samples,
@@ -455,7 +457,7 @@ function LiveChart({
     };
     const electric = windowed.map((sample) => electricKw(sample.shellC));
     const electricPeak = Math.max(0, ...electric.filter((value) => Number.isFinite(value)));
-    const electricHi = electricPeak > 0 ? electricPeak * 1.08 : 1;
+    const electricHi = Math.max(ELECTRIC_STEP_KW, Math.ceil(electricPeak / ELECTRIC_STEP_KW) * ELECTRIC_STEP_KW);
     const yElectric = (kw: number) => pad.top + ((electricHi - kw) / electricHi) * plotH;
     const series = [
       { name: "Fuel", color: "#c2410c", unit: "°C", values: windowed.map((sample) => sample.fuelC), path: line(yOf, (sample) => sample.fuelC) },
@@ -469,10 +471,12 @@ function LiveChart({
   if (!model) return null;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.lo + fraction * (model.hi - model.lo));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.t0 + fraction * (model.t1 - model.t0));
-  const electricTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => fraction * model.electricHi);
+  const electricTicks = Array.from(
+    { length: Math.round(model.electricHi / ELECTRIC_STEP_KW) + 1 },
+    (_, index) => index * ELECTRIC_STEP_KW,
+  );
   const yLabels = formatAxisTicks(yTicks);
-  const electricMw = model.electricHi >= 1000;
-  const electricLabels = formatAxisTicks(electricTicks.map((value) => (electricMw ? value / 1000 : value)), 3);
+  const electricLabels = electricTicks.map((kw) => String(kw / 1000));
   const xLabels = formatAxisTicks(xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
@@ -598,7 +602,7 @@ function LiveChart({
         model time (min)
       </text>
       <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
-        {electricMw ? "electric (MW)" : "electric (kW)"}
+        electric (MW)
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
         temperature (°C)
