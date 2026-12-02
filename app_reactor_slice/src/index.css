@@ -787,7 +787,7 @@ button.simulation-run-list-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1.5rem 2rem;
-  align-items: center;
+  align-items: start;
   margin-bottom: 1rem;
 }
 
