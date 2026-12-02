@@ -661,7 +661,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   bodyRef.current = geometryBody;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const angleRef = useRef(0);
-  /** The drawn disk is turning, so section numbers give way to the center average. */
+  /** Disk speed is above zero, so section numbers give way to the center average. */
   const movingRef = useRef(false);
   /** Unwrapped disk angle, degrees from the start of the run. */
   const travelRef = useRef(0);
@@ -758,14 +758,14 @@ const LiveReactorPanel: React.FC<Props> = ({
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      const moving = liveRef.current && rpsRef.current > 0 && scaleRef.current === 1;
-      movingRef.current = moving;
-      if (moving) {
+      const turning = liveRef.current && rpsRef.current > 0;
+      movingRef.current = turning;
+      if (turning && scaleRef.current === 1) {
         const delta = 360 * rpsRef.current * dt;
         travelRef.current += delta;
         angleRef.current = mod360(travelRef.current);
       }
-      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, moving);
+      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, turning);
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
