@@ -1161,8 +1161,8 @@ const LiveReactorPanel: React.FC<Props> = ({
               chooseStart(value);
             }}
           >
-            <option value="cold">Cold start</option>
             <option value="nominal">Nominal power</option>
+            <option value="cold">Cold start</option>
             <option value="hot-scram">Hot scram</option>
             <option value="hot-scram-stopped">Hot scram with stopped disk</option>
           </Form.Select>
