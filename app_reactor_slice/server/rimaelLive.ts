@@ -20,6 +20,8 @@ export type LiveSample = {
   shieldC: number;
   /** Temperature of the section whose window starts at 0° [°C]. */
   section0C: number;
+  /** Twelve section temperatures [°C]. Index 0 starts at 0°. Null if that sample did not record it. */
+  sectionTempsC: (number | null)[];
 };
 
 export type LiveEvent =
@@ -84,10 +86,14 @@ function writeControl(powerW: number, rps: number, scale: number, run: boolean):
 
 function parseLine(line: string): LiveSample | null {
   const parts = line.trim().split(/\s+/).map(Number);
-  // time power rps fuel shell shield section0. Older binaries also wrote
-  // the other eleven sections and the disk angle; those are not used.
+  // time power rps fuel shell shield, then twelve section temperatures.
+  // A binary from before that write has only section 0.
   if (parts.length < 7 || parts.slice(0, 7).some((value) => !Number.isFinite(value))) return null;
   const toC = (kelvin: number) => kelvin - 273.15;
+  const sectionTempsC = Array.from({ length: 12 }, (_, index) => {
+    const kelvin = parts[6 + index];
+    return parts.length >= 18 && Number.isFinite(kelvin) ? toC(kelvin) : index === 0 ? toC(parts[6]) : null;
+  });
   return {
     timeS: parts[0],
     powerW: parts[1],
@@ -95,7 +101,8 @@ function parseLine(line: string): LiveSample | null {
     fuelC: toC(parts[3]),
     shellC: toC(parts[4]),
     shieldC: toC(parts[5]),
-    section0C: toC(parts[6]),
+    section0C: sectionTempsC[0] ?? toC(parts[6]),
+    sectionTempsC,
   };
 }
 

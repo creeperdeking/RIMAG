@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
+import { blackbodyCss } from "../blackbody";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 
 const POWER_KEY = "rimael-live-power-kw";
@@ -15,14 +16,26 @@ export type LiveSample = {
   shieldC: number;
   /** Temperature of the section whose window starts at 0° [°C]. */
   section0C: number;
+  /** Twelve section temperatures [°C]. Index 0 starts at 0°. Null if that sample did not record it. */
+  sectionTempsC?: (number | null)[];
 };
 
-/** One degree of lab angle. Section 0 writes its temperature here as it sweeps past. */
-const HEAT_BINS = 360;
+const N_SECTIONS = 12;
 const SECTION_DEG = 30;
+const UNKNOWN_SECTION = "#292524";
 
-function emptySlots(): (number | null)[] {
-  return Array.from({ length: HEAT_BINS }, () => null);
+function emptySections(): (number | null)[] {
+  return Array.from({ length: N_SECTIONS }, () => null);
+}
+
+function sectionsOf(sample: LiveSample): (number | null)[] {
+  const recorded = sample.sectionTempsC;
+  if (!recorded || recorded.length < N_SECTIONS) {
+    const only = emptySections();
+    only[0] = Number.isFinite(sample.section0C) ? sample.section0C : null;
+    return only;
+  }
+  return recorded.slice(0, N_SECTIONS);
 }
 
 function mod360(deg: number): number {
@@ -30,195 +43,35 @@ function mod360(deg: number): number {
   return wrapped < 0 ? wrapped + 360 : wrapped;
 }
 
-function slotIndex(deg: number): number {
-  return Math.floor(mod360(deg)) % HEAT_BINS;
-}
-
-/** Blend a temperature across an unwrapped arc. Does not refresh the picture. */
-function paintQuiet(slots: (number | null)[], fromDeg: number, toDeg: number, fromC: number, toC: number): void {
-  const span = toDeg - fromDeg;
-  if (span < 1e-4) {
-    slots[slotIndex(toDeg)] = toC;
-    return;
-  }
-  const steps = Math.max(1, Math.ceil(span));
-  for (let i = 0; i <= steps; i += 1) {
-    const u = i / steps;
-    slots[slotIndex(fromDeg + span * u)] = fromC + (toC - fromC) * u;
-  }
-}
-
-/**
- * Record section 0's temperature into the open lap.
- * A snapshot is returned only when that lap reaches a multiple of 360°.
- */
-function absorb(
-  draft: (number | null)[],
-  fromAbs: number,
-  toAbs: number,
-  fromC: number,
-  toC: number,
-): { slots: (number | null)[]; at: number } | null {
-  if (!(toAbs > fromAbs)) {
-    draft[slotIndex(fromAbs)] = toC;
-    return null;
-  }
-  let cursor = fromAbs;
-  let snap: { slots: (number | null)[]; at: number } | null = null;
-  const span = toAbs - fromAbs;
-  for (let guard = 0; cursor < toAbs - 1e-6 && guard < 64; guard += 1) {
-    const lapEnd = (Math.floor(cursor / 360) + 1) * 360;
-    const dest = Math.min(toAbs, lapEnd);
-    const u0 = (cursor - fromAbs) / span;
-    const u1 = (dest - fromAbs) / span;
-    paintQuiet(draft, cursor, dest, fromC + (toC - fromC) * u0, fromC + (toC - fromC) * u1);
-    if (dest >= lapEnd - 1e-6) snap = { slots: draft.slice(), at: lapEnd };
-    cursor = dest;
-  }
-  return snap;
-}
-
-let heatGen = 0;
-let paintedGen = -1;
-let paintedGeom = "";
-let heatUrl = "";
-let heatCanvas: HTMLCanvasElement | null = null;
-let lastRenderAt = 0;
-
-function touchHeat(force = false): void {
-  heatGen += 1;
-  if (force) lastRenderAt = 0;
-}
-
-/** Smooth ring. Canvas conic stops blend from one degree to the next, so no wedge edges show. */
-function renderHeat(slots: (number | null)[], fuelOnTop: number, innerFrac: number): string {
-  if (typeof document === "undefined") return "";
-  if (!heatCanvas) {
-    heatCanvas = document.createElement("canvas");
-    heatCanvas.width = 768;
-    heatCanvas.height = 768;
-  }
-  const size = heatCanvas.width;
-  const ctx = heatCanvas.getContext("2d");
-  if (!ctx) return "";
-  const cx = size / 2;
-  const cy = size / 2;
-  const outer = size / 2 - 1;
-  const inner = Math.max(0, innerFrac) * (size / 2);
-  let lo = Infinity;
-  let hi = -Infinity;
-  let known = 0;
-  for (let i = 0; i < slots.length; i += 1) {
-    const value = slots[i];
-    if (value == null) continue;
-    known += 1;
-    if (value < lo) lo = value;
-    if (value > hi) hi = value;
-  }
-  const colorAt = (lab: number) => {
-    const value = slots[slotIndex(lab)];
-    return value == null || known === 0 ? "#cbd5e1" : sectionColor(value, lo, hi);
-  };
-  ctx.clearRect(0, 0, size, size);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, outer, 0, Math.PI * 2);
-  ctx.clip();
-  if (typeof ctx.createConicGradient === "function") {
-    // Canvas angles start at +x and run clockwise. Lab angle grows counter-clockwise from fuelOnTop.
-    const gradient = ctx.createConicGradient((-fuelOnTop * Math.PI) / 180, cx, cy);
-    for (let i = 0; i <= HEAT_BINS; i += 1) {
-      gradient.addColorStop(i / HEAT_BINS, colorAt(-i));
+/** Unwrapped angle, degrees, from the recorded speed. A step backwards starts over. */
+function travelFromHistory(history: LiveSample[]): number {
+  let travel = 0;
+  let prevT: number | null = null;
+  for (const sample of history) {
+    if (prevT != null && sample.timeS + 0.5 < prevT) {
+      travel = 0;
+      prevT = null;
     }
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-  } else {
-    const radius = (outer + inner) / 2;
-    ctx.lineWidth = Math.max(1, outer - inner);
-    for (let i = 0; i < HEAT_BINS; i += 1) {
-      ctx.strokeStyle = colorAt(i);
-      ctx.beginPath();
-      const a0 = -((fuelOnTop + i - 0.35) * Math.PI) / 180;
-      const a1 = -((fuelOnTop + i + 1.35) * Math.PI) / 180;
-      ctx.arc(cx, cy, radius, a0, a1, true);
-      ctx.stroke();
-    }
+    const dt = prevT == null ? 0 : sample.timeS - prevT;
+    if (dt > 1e-6) travel += 360 * Math.max(0, sample.rps) * dt;
+    prevT = sample.timeS;
   }
-  ctx.restore();
-  ctx.globalCompositeOperation = "destination-out";
-  ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(0, inner - 0.5), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalCompositeOperation = "source-over";
-  return heatCanvas.toDataURL();
+  return travel;
 }
 
-/** Spin the section-0 mark, and rebuild the ring only after the temperature memory changes. */
-function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, slots: (number | null)[]): void {
+/** Spin the twelve sectors and paint each with the blackbody color of its temperature. */
+function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, sections: (number | null)[]): void {
   if (!svg) return;
   const transform = `rotate(${(-angleDeg).toFixed(2)})`;
   svg.querySelectorAll("[data-rotor]").forEach((node) => {
     node.setAttribute("transform", transform);
   });
-  const geom = `${svg.getAttribute("data-fuel-on-top")}|${svg.getAttribute("data-inner")}`;
-  const images = svg.querySelectorAll("[data-heat]");
-  const dirty = paintedGen !== heatGen || paintedGeom !== geom || !heatUrl;
-  if (dirty && (heatUrl === "" || performance.now() - lastRenderAt >= 200)) {
-    heatUrl = renderHeat(slots, Number(svg.getAttribute("data-fuel-on-top")), Number(svg.getAttribute("data-inner")));
-    lastRenderAt = performance.now();
-    paintedGen = heatGen;
-    paintedGeom = geom;
-    images.forEach((node) => node.setAttribute("data-painted", ""));
-  }
-  images.forEach((node) => {
-    if (node.getAttribute("data-painted") === "1") return;
-    node.setAttribute("href", heatUrl);
-    node.setAttribute("data-painted", "1");
+  svg.querySelectorAll("[data-section]").forEach((node) => {
+    const index = Number(node.getAttribute("data-section"));
+    const tempC = sections[index];
+    const fill = tempC == null || !Number.isFinite(tempC) ? UNKNOWN_SECTION : blackbodyCss(tempC + 273.15);
+    if (node.getAttribute("fill") !== fill) node.setAttribute("fill", fill);
   });
-}
-
-/**
- * Walk the recording. The shown colors are the last lap section 0 finished.
- * The draft keeps the lap that is still in progress. A step backwards starts over.
- */
-function slotsFromHistory(history: LiveSample[]): {
-  slots: (number | null)[];
-  draft: (number | null)[];
-  travel: number;
-  committed: number;
-} {
-  const draft = emptySlots();
-  let display = emptySlots();
-  let travel = 0;
-  let committed = 0;
-  let prevT: number | null = null;
-  let prevTemp: number | null = null;
-  for (const sample of history) {
-    if (!Number.isFinite(sample.section0C)) continue;
-    if (prevT != null && sample.timeS + 0.5 < prevT) {
-      draft.fill(null);
-      display = emptySlots();
-      travel = 0;
-      committed = 0;
-      prevT = null;
-      prevTemp = null;
-    }
-    const dt = prevT == null ? 0 : sample.timeS - prevT;
-    if (dt > 1e-6) {
-      const next = travel + 360 * Math.max(0, sample.rps) * dt;
-      const snap = absorb(draft, travel, next, prevTemp ?? sample.section0C, sample.section0C);
-      if (snap) {
-        display = snap.slots;
-        committed = snap.at;
-      }
-      travel = next;
-    } else {
-      draft[slotIndex(travel)] = sample.section0C;
-    }
-    prevT = sample.timeS;
-    prevTemp = sample.section0C;
-  }
-  return { slots: display, draft, travel, committed };
 }
 
 type ReadyEvent = {
@@ -267,15 +120,6 @@ function remember(key: string, value: string): void {
   }
 }
 
-function sectionColor(tempC: number, lo: number, hi: number): string {
-  const span = Math.max(8, hi - lo);
-  const t = Math.min(1, Math.max(0, (tempC - lo) / span));
-  const r = Math.round(36 + 214 * t);
-  const g = Math.round(64 + 150 * Math.sin(Math.PI * t));
-  const b = Math.round(196 * (1 - t));
-  return `rgb(${r},${g},${b})`;
-}
-
 function arcPath(a0: number, a1: number, r0: number, r1: number): string {
   const steps = 10;
   const point = (radius: number, deg: number) => {
@@ -300,7 +144,7 @@ const DiskView = React.memo(function DiskView({
   innerFrac,
   angleRef,
   svgRef,
-  slotsRef,
+  sectionsRef,
   fuelArcFrac,
   shield1ArcFrac,
   tpvArcFrac,
@@ -311,8 +155,8 @@ const DiskView = React.memo(function DiskView({
   /** Live rotation, degrees. The animation writes this; render must not snap it back to 0. */
   angleRef: React.MutableRefObject<number>;
   svgRef: React.MutableRefObject<SVGSVGElement | null>;
-  /** Temperature section 0 left at each lab degree. The animation paints the slices from this. */
-  slotsRef: React.MutableRefObject<(number | null)[]>;
+  /** Temperature of each disk section, °C. The animation paints the sectors from this. */
+  sectionsRef: React.MutableRefObject<(number | null)[]>;
   fuelArcFrac: number;
   shield1ArcFrac: number;
   tpvArcFrac: number;
@@ -333,21 +177,16 @@ const DiskView = React.memo(function DiskView({
     { a0: fuelOnTop + shield1End, a1: fuelOnTop + tpvEnd, fill: "rgba(37, 99, 235, 0.4)", name: "TPV" },
     { a0: fuelOnTop + tpvEnd, a1: fuelOnTop + shield2End, fill: "rgba(71, 85, 105, 0.4)", name: "Shield" },
   ];
-  const rim = (fuelOnTop * Math.PI) / 180;
-  const rimCos = Math.cos(rim);
-  const rimSin = -Math.sin(rim);
   useLayoutEffect(() => {
-    applyDiskPaint(svgRef.current, angleRef.current, slotsRef.current);
+    applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
   });
 
   return (
     <svg
       ref={svgRef}
       viewBox={`${-width / 2} -1.55 ${width} 3.15`}
-      data-fuel-on-top={fuelOnTop}
-      data-inner={innerFrac}
       role="img"
-      aria-label="Turning disk colored by the continuous temperature section 0 left behind"
+      aria-label="Turning disk sectors, each the blackbody color of its temperature"
     >
       {Array.from({ length: n }, (_, disk) => {
         const cx = (disk - (n - 1) / 2) * pitch;
@@ -358,18 +197,19 @@ const DiskView = React.memo(function DiskView({
                 <path key={arc.name + arc.a0} d={arcPath(arc.a0, arc.a1, 1.08, 1.34)} fill={arc.fill} />
               ) : null,
             )}
-            <image data-heat="" x={-1} y={-1} width={2} height={2} href="" />
             <g data-rotor="">
-              <path d={arcPath(fuelOnTop, fuelOnTop + SECTION_DEG, 1.015, 1.055)} fill="#0f172a" />
-              <line
-                x1={rimCos}
-                y1={rimSin}
-                x2={1.07 * rimCos}
-                y2={1.07 * rimSin}
-                stroke="#0f172a"
-                strokeWidth={0.03}
-                strokeLinecap="round"
-              />
+              {Array.from({ length: N_SECTIONS }, (_, index) => {
+                const a0 = fuelOnTop + index * SECTION_DEG + 0.6;
+                const a1 = fuelOnTop + (index + 1) * SECTION_DEG - 0.6;
+                return (
+                  <path
+                    key={index}
+                    data-section={index}
+                    d={arcPath(a0, a1, innerFrac, 1)}
+                    fill={UNKNOWN_SECTION}
+                  />
+                );
+              })}
             </g>
             <circle r={innerFrac * 0.72} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.02} />
           </g>
@@ -468,19 +308,13 @@ const LiveReactorPanel: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [sample, setSample] = useState<LiveSample | null>(null);
   const [samples, setSamples] = useState<LiveSample[]>([]);
-  const [slotC, setSlotC] = useState<(number | null)[]>(emptySlots);
   const bodyRef = useRef(geometryBody);
   bodyRef.current = geometryBody;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const angleRef = useRef(0);
   /** Unwrapped disk angle, degrees from the start of the run. */
   const travelRef = useRef(0);
-  /** Unwrapped angle at which the colors now on screen were frozen. */
-  const committedRef = useRef(0);
-  const anchorRef = useRef<{ travel: number; temp: number } | null>(null);
-  const lastTempRef = useRef<number | null>(null);
-  const slotsRef = useRef<(number | null)[]>(emptySlots());
-  const draftRef = useRef<(number | null)[]>(emptySlots());
+  const sectionsRef = useRef<(number | null)[]>(emptySections());
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
   const liveRef = useRef(live);
@@ -489,32 +323,11 @@ const LiveReactorPanel: React.FC<Props> = ({
   const rpsRef = useRef(0);
   rpsRef.current = Number.isFinite(rpsNow) && rpsNow >= 0 ? rpsNow : 0;
 
-  const slotsPosted = useRef(0);
-  const publishSlots = (next: (number | null)[], force = false) => {
-    slotsRef.current = next;
-    const now = performance.now();
-    if (!force && now - slotsPosted.current < 200) return;
-    slotsPosted.current = now;
-    setSlotC(next.slice());
-  };
-
-  const commitLap = (slots: (number | null)[], at: number) => {
-    committedRef.current = at;
-    publishSlots(slots, true);
-    touchHeat(true);
-    applyDiskPaint(svgRef.current, angleRef.current, slotsRef.current);
-  };
-
   const resetDisk = () => {
     angleRef.current = 0;
     travelRef.current = 0;
-    committedRef.current = 0;
-    anchorRef.current = null;
-    lastTempRef.current = null;
-    draftRef.current = emptySlots();
-    publishSlots(emptySlots(), true);
-    touchHeat(true);
-    applyDiskPaint(svgRef.current, 0, slotsRef.current);
+    sectionsRef.current = emptySections();
+    applyDiskPaint(svgRef.current, 0, sectionsRef.current);
   };
 
   useEffect(() => {
@@ -526,38 +339,19 @@ const LiveReactorPanel: React.FC<Props> = ({
         if (data.message) setMessage(data.message);
         if (data.type === "ready" && Array.isArray(data.history) && data.history.length) {
           setSamples(data.history);
-          setSample(data.history[data.history.length - 1]);
-          const built = slotsFromHistory(data.history);
+          const latest = data.history[data.history.length - 1];
+          setSample(latest);
           if (!liveRef.current) {
-            travelRef.current = built.travel;
-            angleRef.current = mod360(built.travel);
-            committedRef.current = built.committed;
-            draftRef.current = built.draft;
-            lastTempRef.current = data.history[data.history.length - 1].section0C;
-            anchorRef.current = { travel: built.travel, temp: lastTempRef.current };
-            publishSlots(built.slots, true);
-            touchHeat(true);
-            applyDiskPaint(svgRef.current, angleRef.current, slotsRef.current);
+            const travel = travelFromHistory(data.history);
+            travelRef.current = travel;
+            angleRef.current = mod360(travel);
+            sectionsRef.current = sectionsOf(latest);
+            applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
           }
         }
       } else if (data.type === "sample") {
         setSample(data.sample);
-        if (Number.isFinite(data.sample.section0C)) {
-          const temp = data.sample.section0C;
-          const travel = travelRef.current;
-          const anchor = anchorRef.current;
-          if (anchor && travel > anchor.travel + 1e-6) {
-            const from = Math.max(anchor.travel, committedRef.current);
-            const span = travel - anchor.travel;
-            const u = span > 1e-6 ? (from - anchor.travel) / span : 1;
-            const snap = absorb(draftRef.current, from, travel, anchor.temp + (temp - anchor.temp) * u, temp);
-            if (snap && snap.at > committedRef.current) commitLap(snap.slots, snap.at);
-          } else {
-            draftRef.current[slotIndex(travel)] = temp;
-          }
-          lastTempRef.current = temp;
-          anchorRef.current = { travel, temp };
-        }
+        sectionsRef.current = sectionsOf(data.sample);
         setSamples((prev) => {
           const last = prev[prev.length - 1];
           if (last && data.sample.timeS <= last.timeS + 1e-9) {
@@ -594,7 +388,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         travelRef.current += delta;
         angleRef.current = mod360(travelRef.current);
       }
-      applyDiskPaint(svgRef.current, angleRef.current, slotsRef.current);
+      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
@@ -620,9 +414,9 @@ const LiveReactorPanel: React.FC<Props> = ({
   const sliderMax = Math.max(10, nominalKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
-  const knownSlots = slotC.filter((value): value is number => value != null);
-  const lo = knownSlots.length ? Math.min(...knownSlots) : null;
-  const hi = knownSlots.length ? Math.max(...knownSlots) : null;
+  const knownSections = (sample ? sectionsOf(sample) : []).filter((value): value is number => value != null);
+  const lo = knownSections.length ? Math.min(...knownSections) : null;
+  const hi = knownSections.length ? Math.max(...knownSections) : null;
 
   const onStart = async () => {
     const rps = Number(diskRps);
@@ -685,10 +479,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       </div>
       <p className="small text-secondary mb-2">
         One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it reads the
-        power and disk speed you set here, and writes back the fuel, shield, shell, and section 0 temperatures.
-        The disk turns steadily in the browser from the speed above. The colors stay as they are until section 0
-        finishes a full turn, and the ring then shows the temperature it recorded on that turn. The ring outside
-        the disk is the fixed fuel, shield, and TPV arcs.
+        power and disk speed you set here, and writes back the fuel, shield, shell, and twelve section temperatures.
+        The sectors turn in the browser at the speed above, and each one is the blackbody color of its own
+        temperature. The ring outside the disk is the fixed fuel, shield, and TPV arcs.
       </p>
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-kw">
@@ -747,8 +540,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         {sample
           ? ` · t = ${sample.timeS.toFixed(1)} s · fuel ${sample.fuelC.toFixed(1)} °C · shield ${sample.shieldC.toFixed(1)} °C · shell ${sample.shellC.toFixed(1)} °C · ${sample.rps.toFixed(3)} rev/s · ${(sample.powerW / 1000).toFixed(1)} kW`
           : ""}
-        {sample ? ` · section 0 ${sample.section0C.toFixed(1)} °C` : ""}
-        {lo != null && hi != null ? ` · around the disk ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
+        {lo != null && hi != null ? ` · sections ${lo.toFixed(1)}–${hi.toFixed(1)} °C` : ""}
       </div>
       {error && (
         <Alert variant="danger" className="py-2 px-3 small">
@@ -760,15 +552,15 @@ const LiveReactorPanel: React.FC<Props> = ({
         innerFrac={innerFrac}
         angleRef={angleRef}
         svgRef={svgRef}
-        slotsRef={slotsRef}
+        sectionsRef={sectionsRef}
         fuelArcFrac={fuelArcFrac}
         shield1ArcFrac={shield1ArcFrac}
         tpvArcFrac={tpvArcFrac}
         shield2ArcFrac={shield2ArcFrac}
       />
       <div className="d-flex gap-3 small text-secondary mb-2">
-        <span>Cooler places are blue, hotter places are red. Gray has not been visited yet.</span>
-        <span>The dark arc just outside the disk is section 0 and turns with it. Outer ring: fuel, shield, TPV, shield.</span>
+        <span>Each sector is the blackbody color of its temperature, so a spinning disk looks nearly uniform.</span>
+        <span>Outer ring: fuel, shield, TPV, shield.</span>
       </div>
       <LiveChart samples={samples} />
     </div>
