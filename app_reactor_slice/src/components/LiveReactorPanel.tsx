@@ -496,6 +496,17 @@ const LiveReactorPanel: React.FC<Props> = ({
   const rpsNow = Math.min(1, Math.max(0, Number(diskRps)));
   const rpsRef = useRef(0);
   rpsRef.current = Number.isFinite(rpsNow) ? rpsNow : 0;
+  const scramTimer = useRef<number | null>(null);
+  const [scramming, setScramming] = useState(false);
+
+  const stopScram = () => {
+    if (scramTimer.current == null) return;
+    window.clearInterval(scramTimer.current);
+    scramTimer.current = null;
+    setScramming(false);
+  };
+
+  useEffect(() => () => stopScram(), []);
 
   const resetDisk = () => {
     angleRef.current = 0;
@@ -581,7 +592,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (!live) return;
+    if (!live || scramming) return;
     const powerKw = Number(powerText);
     const rps = Math.min(1, Math.max(0, Number(diskRps)));
     if (!Number.isFinite(powerKw) || powerKw < 0 || !Number.isFinite(rps)) return;
@@ -593,7 +604,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       });
     }, 150);
     return () => window.clearTimeout(handle);
-  }, [live, powerText, diskRps, scale]);
+  }, [live, powerText, diskRps, scale, scramming]);
 
   const powerKw = Number(powerText);
   const sliderMax = Math.max(10, nominalKw * 2, Number.isFinite(powerKw) ? powerKw : 0);
@@ -649,12 +660,40 @@ const LiveReactorPanel: React.FC<Props> = ({
   };
 
   const onStop = async () => {
+    stopScram();
     setLive(false);
     await fetch("/api/rimael/live/stop", { method: "POST" });
     setMessage("Stopped");
   };
 
+  const onScram = () => {
+    const startKw = Number(powerText);
+    if (!Number.isFinite(startKw) || startKw <= 0 || scramTimer.current != null) return;
+    const started = performance.now();
+    setScramming(true);
+    scramTimer.current = window.setInterval(() => {
+      const fraction = Math.min(1, (performance.now() - started) / 3000);
+      const kw = fraction >= 1 ? 0 : startKw * (1 - fraction);
+      const text = kw.toFixed(1);
+      setPowerText(text);
+      remember(POWER_KEY, text);
+      if (liveRef.current) {
+        void fetch("/api/rimael/live/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            power_w: kw * 1000,
+            disk_rps: rpsRef.current,
+            time_scale: scaleRef.current,
+          }),
+        });
+      }
+      if (fraction >= 1) stopScram();
+    }, 100);
+  };
+
   const onReset = async () => {
+    stopScram();
     setStarting(false);
     setLive(false);
     setSample(null);
@@ -683,6 +722,14 @@ const LiveReactorPanel: React.FC<Props> = ({
           >
             Reset
           </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={scramming || !Number.isFinite(powerKw) || powerKw <= 0}
+            onClick={onScram}
+          >
+            Scram
+          </Button>
           <InfoTip
             panel
             align="end"
@@ -695,6 +742,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
                 the disk is the fixed fuel, shield, and TPV arcs. A power of 0 is a shutdown at that moment. The
                 fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
+                Scram lowers the command to zero over the next 3 seconds, and the decay heat begins at the end of
+                that ramp.
               </>
             }
           />
@@ -711,6 +760,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             value={powerText}
             style={{ width: "7rem" }}
             onChange={(event) => {
+              stopScram();
               setPowerText(event.target.value);
               const value = Number(event.target.value);
               if (Number.isFinite(value) && value >= 0) remember(POWER_KEY, String(value));
@@ -728,6 +778,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             step={nominalKw > 50 ? 1 : 0.1}
             value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
             onChange={(event) => {
+              stopScram();
               setPowerText(event.target.value);
               remember(POWER_KEY, event.target.value);
             }}
