@@ -826,7 +826,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       {speedControl}
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
-          <Form.Label className="visually-hidden">Reactor power (kW)</Form.Label>
+          <Form.Label className="small mb-1">
+            Reactor power {Number.isFinite(powerKw) ? powerKw.toFixed(1) : "—"} kW
+          </Form.Label>
           <Form.Range
             min={0}
             max={sliderMax}
