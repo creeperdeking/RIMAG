@@ -30,6 +30,7 @@ export type LiveEvent =
   | { type: "sample"; sample: LiveSample }
   | { type: "control"; powerW: number; rps: number; scale: number }
   | { type: "done"; message: string }
+  | { type: "reset" }
   | { type: "error"; message: string };
 
 const CONTROL = path.join(RIMAEL_WORK_DIR, "live_control.txt");
@@ -263,6 +264,21 @@ export function updateLiveControl(input: { powerW?: number; rps?: number; scale?
   if (input.scale != null) session.scale = clampScale(input.scale);
   writeControl(session.powerW, session.rps, session.scale, true);
   emit({ type: "control", powerW: session.powerW, rps: session.rps, scale: session.scale });
+}
+
+export function resetLive(): void {
+  stopLive(true);
+  const current = ensureSession();
+  current.history = [];
+  current.message = "Idle";
+  current.offset = 0;
+  current.partial = "";
+  try {
+    fs.writeFileSync(STATE, "", "utf8");
+  } catch {
+    /* The next start rewrites this file. */
+  }
+  emit({ type: "reset" });
 }
 
 export function stopLive(silent = false): void {

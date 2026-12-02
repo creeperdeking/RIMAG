@@ -15,11 +15,14 @@ export function InfoTip({
   text,
   label = "More information",
   panel = false,
+  align = "start",
 }: {
   text: React.ReactNode;
   label?: string;
   /** Long copy: a panel under the icon, open on hover, keyboard focus, or tap. */
   panel?: boolean;
+  /** Place the panel against the icon's right edge. */
+  align?: "start" | "end";
 }) {
   const tipId = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -36,7 +39,7 @@ export function InfoTip({
 
   if (panel) {
     return (
-      <span ref={rootRef} className={`simulation-info-hover${pinned ? " is-pinned" : ""}`}>
+      <span ref={rootRef} className={`simulation-info-hover${pinned ? " is-pinned" : ""}${align === "end" ? " is-end" : ""}`}>
         <button
           type="button"
           className="simulation-info-btn"

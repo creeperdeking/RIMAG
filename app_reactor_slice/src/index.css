@@ -744,6 +744,16 @@ button.simulation-run-list-item {
   display: block;
 }
 
+.simulation-info-hover.is-end {
+  position: relative;
+}
+
+.simulation-info-hover.is-end > .simulation-info-panel {
+  left: auto;
+  right: 0;
+  width: min(22rem, 80vw);
+}
+
 .simulation-info-tooltip {
   --bs-tooltip-max-width: 16rem;
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
+import { InfoTip } from "./SimulationFieldLabel";
 
 const POWER_KEY = "rimael-live-power-kw";
 const SCALE_KEY = "rimael-live-scale";
@@ -93,6 +94,7 @@ type StreamEvent =
   | { type: "sample"; sample: LiveSample }
   | { type: "control"; powerW: number; rps: number; scale: number }
   | { type: "done"; message?: string }
+  | { type: "reset" }
   | { type: "error"; message?: string };
 
 type Props = {
@@ -439,6 +441,14 @@ const LiveReactorPanel: React.FC<Props> = ({
       } else if (data.type === "done") {
         setLive(false);
         if (data.message) setMessage(data.message);
+      } else if (data.type === "reset") {
+        setLive(false);
+        setStarting(false);
+        setSample(null);
+        setSamples([]);
+        setError(null);
+        setMessage("Idle");
+        resetDisk();
       } else if (data.type === "error") {
         setError(data.message || "The live simulation failed.");
         setLive(false);
@@ -518,8 +528,12 @@ const LiveReactorPanel: React.FC<Props> = ({
         }),
       });
       const data = (await response.json()) as { error?: string; ok?: boolean };
-      if (!response.ok || data.ok === false) {
+      if (!response.ok) {
         setError(data.error || `Live start failed (${response.status})`);
+        setLive(false);
+        return;
+      }
+      if (data.ok === false) {
         setLive(false);
         return;
       }
@@ -538,25 +552,51 @@ const LiveReactorPanel: React.FC<Props> = ({
     setMessage("Stopped");
   };
 
+  const onReset = async () => {
+    setStarting(false);
+    setLive(false);
+    setSample(null);
+    setSamples([]);
+    setError(null);
+    setMessage("Idle");
+    resetDisk();
+    await fetch("/api/rimael/live/reset", { method: "POST" });
+  };
+
   return (
     <div>
-      <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2">
-        <div className="d-flex gap-2">
+      <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2 position-relative">
+        <div className="d-flex align-items-center gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
             {starting ? "Starting…" : "Start live"}
           </Button>
           <Button size="sm" variant="outline-secondary" disabled={!live && !starting} onClick={() => void onStop()}>
             Stop
           </Button>
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            disabled={!live && !starting && sample == null}
+            onClick={() => void onReset()}
+          >
+            Reset
+          </Button>
+          <InfoTip
+            panel
+            align="end"
+            label="How the live reactor works"
+            text={
+              <>
+                One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it
+                reads the power and disk speed you set here, and writes back the fuel, shield, shell, and twelve
+                section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
+                when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
+                the disk is the fixed fuel, shield, and TPV arcs.
+              </>
+            }
+          />
         </div>
       </div>
-      <p className="small text-secondary mb-2">
-        One OpenModelica process keeps integrating <code>RIMAEL.Reactor</code>. Several times a second it reads the
-        power and disk speed you set here, and writes back the fuel, shield, shell, and twelve section temperatures.
-        The sectors turn at the disk speed while the time scale is 1×, and hold still when time is sped up.
-        Each sector is the blackbody color of its own temperature. The ring outside the disk is the fixed fuel,
-        shield, and TPV arcs.
-      </p>
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-kw">
           <Form.Label className="small mb-1">Reactor power (kW)</Form.Label>

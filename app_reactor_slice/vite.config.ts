@@ -29,7 +29,7 @@ import {
   updateQueuedSimulation,
   weightWindowsStatus,
 } from "./server/rimagRunner";
-import { liveSnapshot, startLive, stopLive, subscribeLive, updateLiveControl } from "./server/rimaelLive";
+import { liveSnapshot, resetLive, startLive, stopLive, subscribeLive, updateLiveControl } from "./server/rimaelLive";
 import { powerSnapshot, startPowerSampler } from "./server/powerSampler";
 import { RimaelBusyError, RimaelRunnerError, runRimaelFuelTemperature, type RimaelRunOptions } from "./server/rimaelRunner";
 
@@ -594,6 +594,13 @@ function rimaelApi(): Plugin {
 
     if (url === "/api/rimael/live/stop" && req.method === "POST") {
       stopLive();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true, running: false }));
+      return;
+    }
+
+    if (url === "/api/rimael/live/reset" && req.method === "POST") {
+      resetLive();
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ ok: true, running: false }));
       return;
