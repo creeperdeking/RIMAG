@@ -32,6 +32,24 @@ function formatCommandKw(kw: number): string {
   return kw >= 1000 ? String(Number(kw.toPrecision(8))) : kw.toFixed(1);
 }
 
+/** Slider stops: off, then the quarter, half, three-quarter, and geometry lines. */
+const POWER_LINE_FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
+
+function snapToPowerLine(valueKw: number, fissionSetKw: number): number {
+  if (!(fissionSetKw > 0) || !Number.isFinite(valueKw)) return Math.max(0, valueKw);
+  let best = 0;
+  let bestDist = Infinity;
+  for (const fraction of POWER_LINE_FRACTIONS) {
+    const stop = fraction * fissionSetKw;
+    const dist = Math.abs(valueKw - stop);
+    if (dist <= bestDist) {
+      best = stop;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
 /**
  * Move the fission command toward the target.
  * The rate is 5% of the geometry command per minute of model time, so a change
@@ -927,13 +945,15 @@ const LiveReactorPanel: React.FC<Props> = ({
   const geometryMark = fissionSetKw > 0 ? fissionSetKw / sliderMax : null;
 
   useEffect(() => {
-    if (!(sliderMax > 0) || geometryMark == null) return;
+    if (!(fissionSetKw > 0)) return;
     const power = Number(powerText);
-    if (!Number.isFinite(power) || power <= sliderMax) return;
-    const text = sliderMax >= 1000 ? String(Number(sliderMax.toPrecision(8))) : sliderMax.toFixed(1);
+    if (!Number.isFinite(power) || power < 0) return;
+    const snapped = snapToPowerLine(power, fissionSetKw);
+    if (Math.abs(snapped - power) <= Math.max(0.05, fissionSetKw * 1e-6)) return;
+    const text = formatCommandKw(snapped);
     setPowerText(text);
     remember(POWER_KEY, text);
-  }, [geometryMark, sliderMax, powerText]);
+  }, [fissionSetKw, powerText]);
 
   const innerFrac =
     outerRadiusM > 0 ? Math.min(0.85, Math.max(0.12, innerRadiusM / outerRadiusM)) : 0.25;
@@ -1141,10 +1161,11 @@ const LiveReactorPanel: React.FC<Props> = ({
                 the nominal power. Several times a second it reads the fission power and disk
                 speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. The slider sets the fission target. The command
+                the disk is the fixed fuel, shield, and TPV arcs. The slider sets the fission target, and the
+                target stops only at zero or on a quarter, half, three-quarter, or full geometry mark. The command
                 follows it at 5% of the geometry power per minute of model time, so half the geometry power takes ten
                 minutes at 1×. Marks show one quarter,
-                half (orange), three quarters, and the full geometry power in red. The slider stops at twice that. Decay heat is always
+                half (orange), three quarters, and the full geometry power in red. The track runs to twice that. Decay heat is always
                 added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
                 still lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
                 finishes the scram sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
@@ -1215,7 +1236,7 @@ const LiveReactorPanel: React.FC<Props> = ({
               aria-label="Fission power"
               title={
                 geometryKw > 0
-                  ? `Target. The command follows at 5% of ${formatPower(geometryKw)} per minute. The slider stops at twice the geometry power.`
+                  ? `Target. It stops on the marks: off, quarter, half, three quarters, or ${formatPower(geometryKw)}. The command follows at 5% of that per minute.`
                   : "Target. The command follows at 5% per minute."
               }
               onChange={(event) => {
@@ -1224,8 +1245,10 @@ const LiveReactorPanel: React.FC<Props> = ({
                   scramClockRef.current = null;
                   setScramming(false);
                 }
-                setPowerText(event.target.value);
-                remember(POWER_KEY, event.target.value);
+                const snapped = snapToPowerLine(Number(event.target.value), fissionSetKw);
+                const text = formatCommandKw(snapped);
+                setPowerText(text);
+                remember(POWER_KEY, text);
               }}
             />
             {live && sliderMax > 0 && Math.abs(appliedKw - (Number.isFinite(powerKw) ? powerKw : 0)) > Math.max(0.05, sliderMax * 0.001) && (
