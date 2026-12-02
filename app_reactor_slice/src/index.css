@@ -798,6 +798,11 @@ button.simulation-run-list-item {
   shape-rendering: geometricPrecision;
 }
 
+.rimael-disk-label {
+  pointer-events: none;
+  user-select: none;
+}
+
 .live-reactor-controls .rimael-fuel-chart {
   max-width: none;
 }

@@ -67,6 +67,16 @@ function travelFromHistory(history: LiveSample[]): number {
   return travel;
 }
 
+function polar(radius: number, deg: number): [number, number] {
+  const rad = (deg * Math.PI) / 180;
+  return [radius * Math.cos(rad), -radius * Math.sin(rad)];
+}
+
+function diskTempText(tempC: number | null | undefined): string {
+  if (tempC == null || !Number.isFinite(tempC)) return "";
+  return `${Math.round(tempC)}°`;
+}
+
 /** Spin the twelve sectors and paint each with the blackbody color of its temperature. */
 function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, sections: (number | null)[]): void {
   if (!svg) return;
@@ -79,6 +89,19 @@ function applyDiskPaint(svg: SVGSVGElement | null, angleDeg: number, sections: (
     const tempC = sections[index];
     const fill = tempC == null || !Number.isFinite(tempC) ? UNKNOWN_SECTION : blackbodyCss(tempC + 273.15);
     if (node.getAttribute("fill") !== fill) node.setAttribute("fill", fill);
+  });
+  const fuelOnTop = Number(svg.dataset.fuelOnTop);
+  const inner = Number(svg.dataset.innerFrac);
+  if (!Number.isFinite(fuelOnTop) || !Number.isFinite(inner)) return;
+  const radius = (inner + 1) / 2;
+  svg.querySelectorAll<SVGTextElement>("[data-section-label]").forEach((node) => {
+    const index = Number(node.getAttribute("data-section-label"));
+    const mid = fuelOnTop + (index + 0.5) * SECTION_DEG + angleDeg;
+    const [x, y] = polar(radius, mid);
+    node.setAttribute("x", x.toFixed(3));
+    node.setAttribute("y", y.toFixed(3));
+    const text = diskTempText(sections[index]);
+    if (node.textContent !== text) node.textContent = text;
   });
 }
 
@@ -130,6 +153,41 @@ function remember(key: string, value: string): void {
   }
 }
 
+function DiskTempLabel({
+  x,
+  y,
+  children,
+  section,
+  size,
+}: {
+  x: number;
+  y: number;
+  children?: string;
+  section?: number;
+  size: number;
+}) {
+  return (
+    <text
+      className="rimael-disk-label"
+      data-section-label={section}
+      x={x}
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fontSize={size}
+      fontWeight={700}
+      fontFamily="ui-sans-serif, system-ui, sans-serif"
+      fill="#1c1917"
+      stroke="#ffffff"
+      strokeWidth={0.018}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+    >
+      {children ?? ""}
+    </text>
+  );
+}
+
 /** Annular sector. The two radii are straight; the rims are circular arcs. */
 function arcPath(a0: number, a1: number, r0: number, r1: number): string {
   const point = (radius: number, deg: number) => {
@@ -156,6 +214,9 @@ const DiskView = React.memo(function DiskView({
   shield1ArcFrac,
   tpvArcFrac,
   shield2ArcFrac,
+  fuelC,
+  shieldC,
+  shellC,
 }: {
   innerFrac: number;
   /** Live rotation, degrees. The animation writes this; render must not snap it back to 0. */
@@ -167,6 +228,9 @@ const DiskView = React.memo(function DiskView({
   shield1ArcFrac: number;
   tpvArcFrac: number;
   shield2ArcFrac: number;
+  fuelC: number | null;
+  shieldC: number | null;
+  shellC: number | null;
 }) {
   const width = 3.1;
   const fuelEnd = fuelArcFrac * 360;
@@ -176,11 +240,12 @@ const DiskView = React.memo(function DiskView({
   // Model 0° is the start of the fuel arc, drawn to the right. Shift so that arc is centered at the top.
   const fuelOnTop = 90 - fuelEnd / 2;
   const stator = [
-    { a0: fuelOnTop, a1: fuelOnTop + fuelEnd, fill: "rgba(217, 119, 6, 0.55)", name: "Fuel" },
-    { a0: fuelOnTop + fuelEnd, a1: fuelOnTop + shield1End, fill: "rgba(100, 116, 139, 0.45)", name: "Shield" },
-    { a0: fuelOnTop + shield1End, a1: fuelOnTop + tpvEnd, fill: "rgba(37, 99, 235, 0.4)", name: "TPV" },
-    { a0: fuelOnTop + tpvEnd, a1: fuelOnTop + shield2End, fill: "rgba(71, 85, 105, 0.4)", name: "Shield" },
+    { a0: fuelOnTop, a1: fuelOnTop + fuelEnd, fill: "rgba(217, 119, 6, 0.55)", name: "Fuel", tempC: fuelC },
+    { a0: fuelOnTop + fuelEnd, a1: fuelOnTop + shield1End, fill: "rgba(100, 116, 139, 0.45)", name: "Shield", tempC: shieldC },
+    { a0: fuelOnTop + shield1End, a1: fuelOnTop + tpvEnd, fill: "rgba(37, 99, 235, 0.4)", name: "TPV", tempC: shellC },
+    { a0: fuelOnTop + tpvEnd, a1: fuelOnTop + shield2End, fill: "rgba(71, 85, 105, 0.4)", name: "Shield", tempC: shieldC },
   ];
+  const sectionLabelR = (innerFrac + 1) / 2;
   useLayoutEffect(() => {
     applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current);
   });
@@ -192,6 +257,8 @@ const DiskView = React.memo(function DiskView({
       viewBox={`${-width / 2} -1.55 ${width} 3.15`}
       role="img"
       aria-label="Turning disk sectors, each the blackbody color of its temperature"
+      data-fuel-on-top={fuelOnTop}
+      data-inner-frac={innerFrac}
     >
       {stator.map((arc) =>
         arc.a1 - arc.a0 > 0.5 ? (
@@ -213,6 +280,20 @@ const DiskView = React.memo(function DiskView({
         })}
       </g>
       <circle r={innerFrac * 0.72} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.02} />
+      {stator.map((arc) => {
+        const span = ((arc.a1 - arc.a0) % 360 + 360) % 360;
+        if (span < 12) return null;
+        const [x, y] = polar((1.08 + 1.34) / 2, arc.a0 + span / 2);
+        return (
+          <DiskTempLabel key={`label-${arc.name}-${arc.a0}`} x={x} y={y} size={0.1}>
+            {diskTempText(arc.tempC)}
+          </DiskTempLabel>
+        );
+      })}
+      {Array.from({ length: N_SECTIONS }, (_, index) => {
+        const [x, y] = polar(sectionLabelR, fuelOnTop + (index + 0.5) * SECTION_DEG);
+        return <DiskTempLabel key={`section-label-${index}`} x={x} y={y} section={index} size={0.078} />;
+      })}
     </svg>
   );
 });
@@ -871,6 +952,9 @@ const LiveReactorPanel: React.FC<Props> = ({
         shield1ArcFrac={shield1ArcFrac}
         tpvArcFrac={tpvArcFrac}
         shield2ArcFrac={shield2ArcFrac}
+        fuelC={sample?.fuelC ?? null}
+        shieldC={sample?.shieldC ?? null}
+        shellC={sample?.shellC ?? null}
       />
         </div>
       </div>
