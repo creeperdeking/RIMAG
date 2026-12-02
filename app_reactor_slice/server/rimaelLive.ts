@@ -318,10 +318,9 @@ export async function startLive(
     const prepared = await prepareRimaelModel(options);
     if (token !== liveToken) return false;
     const stepS = Math.min(2, Math.max(0.25, 0.25 * current.scale));
-    const flags = /P0=/.test(prepared.flags)
-      ? prepared.flags.replace(/P0=[^,]+/, `P0=${current.powerW}`)
-      : `${prepared.flags},P0=${current.powerW}`;
-    const override = `${flags},rpsDisk=${current.rps},liveControl=true,liveStepS=${stepS}`;
+    // P0 stays the geometry operating point. A command of 0 is a shutdown at
+    // that moment, and the decay curve is scaled by this P0.
+    const override = `${prepared.flags},P_cmd0=${current.powerW},rpsDisk=${current.rps},liveControl=true,liveStepS=${stepS}`;
     writeControl(current.powerW, current.rps, current.scale, true);
     fs.writeFileSync(STATE, "", "utf8");
     current.offset = 0;

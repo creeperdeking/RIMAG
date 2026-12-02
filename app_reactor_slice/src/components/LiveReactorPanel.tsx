@@ -591,7 +591,8 @@ const LiveReactorPanel: React.FC<Props> = ({
                 reads the power and disk speed you set here, and writes back the fuel, shield, shell, and twelve
                 section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
                 when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs.
+                the disk is the fixed fuel, shield, and TPV arcs. A power of 0 is a shutdown at that moment. The
+                fuel then follows the decay-heat formula, scaled by the operating power from the geometry results.
               </>
             }
           />
