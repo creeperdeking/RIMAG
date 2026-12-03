@@ -1002,7 +1002,7 @@ const Explorer: React.FC = () => {
     <div className="app-shell">
       <main className="app-main">
         <div className="app-main-header">
-          <h1 className="h5 mb-0">RIMAEL simulations</h1>
+          <h1 className="h5 mb-0">RIMAG simulations</h1>
           <div className="config-toolbar">
             <Form.Select
               size="sm"
