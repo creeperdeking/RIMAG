@@ -46,7 +46,8 @@ python .\data_plotter.py .\pitch_sim_curve.csv 170 1.16e7 --no-fit-material "0" 
 ## Start the web app at Linux boot
 
 For a checkout at `~/RIMAG`, install the app dependencies with `npm ci` in
-`app_reactor_slice` and make sure `npm` is available in a Bash login shell.
+`app_reactor_slice` using a supported Node.js version. If you use NVM, set its default Node.js
+version to the version you use for the app.
 Then run these commands from the repository root.
 
 ```bash
