@@ -6,6 +6,8 @@ export const VACUUM_GAP_NM = 570;
 export const CONTACT_WIDTH_UM = 20;
 export const CONTACT_PITCH_UM = 80;
 export const STEEL_PLATE_MM = 0.2;
+export const REAR_INP_WINDOW_UM = 0.05;
+export const INP_SUPPORT_UM = 1;
 
 /** Assumed film coefficient at the steel wall facing the well mixed water. */
 export const WATER_FILM_W_M2_K = 5000;
@@ -29,7 +31,7 @@ export function calculateTpvResistance(cellIndex: number) {
     ? INGAAS_W_M_K
     : 68 - 177 * arsenicFraction + 125 * arsenicFraction ** 2;
   const absorberThicknessM = absorberThicknessUm * 1e-6;
-  const rearInPThicknessM = 1.05e-6; // Rear window (50 nm) and support (1 µm).
+  const rearInPThicknessM = (REAR_INP_WINDOW_UM + INP_SUPPORT_UM) * 1e-6;
   const contactCoverage = CONTACT_WIDTH_UM / CONTACT_PITCH_UM;
   const gapWidthM = (CONTACT_PITCH_UM - CONTACT_WIDTH_UM) * 1e-6;
   const sheetConductance = absorberConductivity * absorberThicknessM + INP_W_M_K * rearInPThicknessM;

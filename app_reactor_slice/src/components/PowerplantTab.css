@@ -203,6 +203,26 @@
   height: auto;
 }
 
+.tpv-section-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  list-style: none;
+}
+
+.tpv-section-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tpv-section-key i {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid #879eaf;
+  border-radius: 0.15rem;
+}
+
 .plant-voltage,
 .plant-detail,
 .plant-cooling-label span {
