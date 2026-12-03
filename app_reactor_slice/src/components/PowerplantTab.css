@@ -360,12 +360,20 @@
 .plant-station {
   grid-column: span 2;
   justify-self: center;
-  width: min(100% - 1.5rem, 240px);
+  width: min(100% - 1.5rem, 280px);
   padding: 0.55rem 0.75rem;
   border: 1px solid #afcdc7;
   border-top: 3px solid var(--plant-electric);
   border-radius: 0.4rem;
   background: #f1faf7;
+}
+
+.plant-loss-note {
+  margin: 0;
+  padding: 0.55rem 1.25rem;
+  border-top: 1px solid var(--plant-frame);
+  color: var(--plant-muted);
+  font-size: 0.8rem;
 }
 
 .plant-station dl > div:last-child {

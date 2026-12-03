@@ -53,7 +53,7 @@ const powerOf = (thermalKw: number | null, fraction: number): string =>
 /** Energy entering and leaving a stage, as shares of the original fuel heat. */
 function conversion(input: number, efficiency: number) {
   const loss = input * (1 - efficiency);
-  return { output: input - loss, loss };
+  return { input, output: input - loss, loss };
 }
 
 /** Specific heat of liquid water [kJ/kg·K]. One litre per second is one kilogram per second. */
@@ -358,8 +358,11 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
     ? "—"
     : `${cooling.cellHeatFluxWPerCm2.toPrecision(3)} W/cm²`;
   const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
-  const conversionDetail = (efficiency: number, loss: number) => (
-    <>{percent(efficiency)} efficient <span className="plant-loss">{power(loss)} loss</span></>
+  const lossPercent = (loss: number, input: number) =>
+    thermalKw != null && thermalKw > 0 && input > 0 ? percent(loss / input) : "—";
+  const lossReading = (loss: number, input: number) => `${lossPercent(loss, input)} · ${power(loss)}`;
+  const conversionDetail = (stage: ReturnType<typeof conversion>, efficiency: number) => (
+    <>{percent(efficiency)} efficient <span className="plant-loss">Loss {lossReading(stage.loss, stage.input)}</span></>
   );
 
   return (
@@ -400,7 +403,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 name="Reactor"
                 voltage="Heat delivered to TPV"
                 power={power(heat.output)}
-                detail={<>{power(heat.loss)} thermal loss <span className="plant-loss">{percent(THERMAL_LOSS)} of fuel heat</span></>}
+                detail={<>Thermal loss <span className="plant-loss">{lossReading(heat.loss, heat.input)}</span></>}
                 link="thermal"
               />
               <PlantStage
@@ -408,12 +411,17 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 name="TPV cells"
                 voltage="1,500 V DC"
                 power={power(cells.output)}
-                detail={cooling.cellTempC == null ? "Cell temperature unavailable" : (
+                detail={
                   <>
-                    {percent(cooling.efficiencyPct / 100)} cell efficiency
-                    <span className="plant-loss">Cells at {cellTemp}</span>
+                    {cooling.cellTempC == null ? "Cell temperature unavailable" : (
+                      <>
+                        {percent(cooling.efficiencyPct / 100)} cell efficiency
+                        <span className="plant-loss">Cells at {cellTemp}</span>
+                      </>
+                    )}
+                    <span className="plant-loss">To cooling {lossReading(cells.loss, cells.input)}</span>
                   </>
-                )}
+                }
                 link="electric"
               />
               <PlantStage
@@ -421,7 +429,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 name="Inverter"
                 voltage="1,500 V AC"
                 power={power(inverter.output)}
-                detail={conversionDetail(INVERTER_EFFICIENCY, inverter.loss)}
+                detail={conversionDetail(inverter, INVERTER_EFFICIENCY)}
                 link="electric"
               />
               <PlantStage
@@ -429,7 +437,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 name="MV transformer"
                 voltage="1,500 V → 32 kV"
                 power={power(mediumVoltage.output)}
-                detail={conversionDetail(MV_TRANSFORMER_EFFICIENCY, mediumVoltage.loss)}
+                detail={conversionDetail(mediumVoltage, MV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
               />
               <PlantStage
@@ -437,7 +445,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 name="HV transformer"
                 voltage="32 kV → 150 kV"
                 power={power(highVoltage.output)}
-                detail={conversionDetail(HV_TRANSFORMER_EFFICIENCY, highVoltage.loss)}
+                detail={conversionDetail(highVoltage, HV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
                 stationTap
               />
@@ -474,14 +482,18 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
               <section className="plant-station">
                 <h3>Plant electrical loads</h3>
                 <dl>
-                  <Reading label="Cooling tower fans" value={power(fanShare)} />
-                  <Reading label="Other plant loads" value={power(station.loss)} />
-                  <Reading label="Total draw" value={power(fanShare + station.loss)} />
+                  <Reading label="Cooling tower fans" value={lossReading(fanShare, highVoltage.output)} />
+                  <Reading label="Other plant loads" value={lossReading(station.loss, station.input)} />
+                  <Reading label="Total draw" value={lossReading(fanShare + station.loss, highVoltage.output)} />
                 </dl>
               </section>
             </div>
           </div>
         </div>
+        <p className="plant-loss-note">
+          Loss percentages use the power entering each stage. Other plant loads use the power left
+          after the cooling tower fans.
+        </p>
       </section>
 
       <section className="plant-controls" aria-labelledby="plant-controls-title">
