@@ -380,10 +380,6 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
             </div>
           </div>
         </div>
-        <p className="plant-loss-note">
-          Loss percentages use the power entering each stage. The fixed plant draw is shown as a
-          percentage of the power left after the fans and pumps.
-        </p>
       </section>
 
       <section className="plant-controls" aria-labelledby="plant-controls-title">

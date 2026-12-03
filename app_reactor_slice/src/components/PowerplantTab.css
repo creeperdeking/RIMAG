@@ -374,14 +374,6 @@
   background: #f1faf7;
 }
 
-.plant-loss-note {
-  margin: 0;
-  padding: 0.55rem 1.25rem;
-  border-top: 1px solid var(--plant-frame);
-  color: var(--plant-muted);
-  font-size: 0.8rem;
-}
-
 .plant-station dl > div:last-child {
   margin-top: 0.33rem;
   padding-top: 0.33rem;
