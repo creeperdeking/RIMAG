@@ -1132,10 +1132,27 @@ function isWwBuildMode(mode: string): boolean {
 
 function wwCoverageFields(): Pick<
   QueueItemResult,
-  "ingaasReached" | "ingaasVoxels" | "ingaasReachFraction" | "ingaasEnergyFraction"
+  | "wwPasses"
+  | "wwLastPass"
+  | "wwUpdatedAt"
+  | "wwSpatialCoverage"
+  | "wwOuterCoverage"
+  | "wwReachYCm"
+  | "wwMeshRMaxCm"
+  | "ingaasReached"
+  | "ingaasVoxels"
+  | "ingaasReachFraction"
+  | "ingaasEnergyFraction"
 > {
   const ww = weightWindowsStatus();
   return {
+    wwPasses: ww.passes,
+    wwLastPass: ww.lastPass,
+    wwUpdatedAt: ww.updatedAt,
+    wwSpatialCoverage: ww.spatialCoverage,
+    wwOuterCoverage: ww.outerCoverage,
+    wwReachYCm: ww.reachYCm,
+    wwMeshRMaxCm: ww.meshRMaxCm,
     ingaasReached: ww.ingaasReached,
     ingaasVoxels: ww.ingaasVoxels,
     ingaasReachFraction: ww.ingaasReachFraction,
@@ -1770,13 +1787,14 @@ function metaMatchesFinishedItem(item: QueueItem, ww: WeightWindowsStatus): bool
 function backfillWwCoverage(item: QueueItem): QueueItem {
   if (item.status !== "done" && item.status !== "failed") return item;
   if (!isWwBuildMode(wwModeFromPayload(item.payload))) return item;
-  if (item.result?.ingaasReachFraction != null) return item;
+  if (item.result?.wwUpdatedAt != null) return item;
   const ww = weightWindowsStatus();
   if (ww.ingaasReachFraction == null) return item;
   const mode = wwModeFromPayload(item.payload);
   if (mode === "seed" && ww.lastPass && ww.lastPass !== "seed") return item;
   if ((mode === "refine" || mode === "autorefine") && ww.lastPass && ww.lastPass !== "refine") return item;
   if (!metaMatchesFinishedItem(item, ww)) return item;
+  if (mode === "autorefine" && readWeightWindowsMeta().autorefine_id !== item.id) return item;
   const enriched = attachWwCoverage(item.result ?? {}, item.payload);
   const state = queueSnapshot();
   const index = state.items.findIndex((entry) => entry.id === item.id);

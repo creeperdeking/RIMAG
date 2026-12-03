@@ -62,6 +62,13 @@ type QueueItemResult = {
   summary?: string | null;
   keff?: number | null;
   keffUncertainty?: number | null;
+  wwPasses?: number | null;
+  wwLastPass?: string | null;
+  wwUpdatedAt?: string | null;
+  wwSpatialCoverage?: number | null;
+  wwOuterCoverage?: number | null;
+  wwReachYCm?: number | null;
+  wwMeshRMaxCm?: number | null;
   ingaasReached?: number | null;
   ingaasVoxels?: number | null;
   ingaasReachFraction?: number | null;

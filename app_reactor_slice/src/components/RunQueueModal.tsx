@@ -38,6 +38,13 @@ type QueueResult = {
   summary?: string | null;
   keff?: number | null;
   keffUncertainty?: number | null;
+  wwPasses?: number | null;
+  wwLastPass?: string | null;
+  wwUpdatedAt?: string | null;
+  wwSpatialCoverage?: number | null;
+  wwOuterCoverage?: number | null;
+  wwReachYCm?: number | null;
+  wwMeshRMaxCm?: number | null;
   ingaasReached?: number | null;
   ingaasVoxels?: number | null;
   ingaasReachFraction?: number | null;
@@ -191,6 +198,23 @@ type WwLive = {
   ingaasEnergyFraction: number | null;
 };
 
+function savedWwCoverage(result: QueueResult | null | undefined): WwLive | null {
+  if (!result || result.wwUpdatedAt == null) return null;
+  return {
+    passes: result.wwPasses ?? null,
+    lastPass: result.wwLastPass ?? null,
+    updatedAt: result.wwUpdatedAt,
+    spatialCoverage: result.wwSpatialCoverage ?? null,
+    outerCoverage: result.wwOuterCoverage ?? null,
+    reachYCm: result.wwReachYCm ?? null,
+    meshRMaxCm: result.wwMeshRMaxCm ?? null,
+    ingaasVoxels: result.ingaasVoxels ?? null,
+    ingaasReached: result.ingaasReached ?? null,
+    ingaasReachFraction: result.ingaasReachFraction ?? null,
+    ingaasEnergyFraction: result.ingaasEnergyFraction ?? null,
+  };
+}
+
 function coverageBelongs(updatedAt: string | null, startedAt: string | null): boolean {
   if (!updatedAt || !startedAt) return false;
   const updated = Date.parse(updatedAt);
@@ -305,12 +329,14 @@ function formatElapsed(milliseconds: number): string {
 function LiveWwCoverage({
   startedAt,
   finishedAt,
+  snapshot,
 }: {
   startedAt: string | null;
   finishedAt: string | null;
+  snapshot: WwLive | null;
 }) {
-  const [status, setStatus] = useState<WwLive | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState<WwLive | null>(snapshot);
+  const [loaded, setLoaded] = useState(snapshot != null || finishedAt != null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -320,6 +346,7 @@ function LiveWwCoverage({
   }, [finishedAt]);
 
   useEffect(() => {
+    if (snapshot || finishedAt) return;
     let stop = false;
     const load = async () => {
       try {
@@ -339,9 +366,9 @@ function LiveWwCoverage({
       stop = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [snapshot != null, finishedAt != null]);
 
-  const ready = status != null && coverageBelongs(status.updatedAt, startedAt);
+  const ready = status != null && (snapshot != null || coverageBelongs(status.updatedAt, startedAt));
   const startedMs = startedAt ? Date.parse(startedAt) : NaN;
   const finishedMs = finishedAt ? Date.parse(finishedAt) : NaN;
   const elapsedEnd = Number.isFinite(finishedMs) ? finishedMs : now;
@@ -388,7 +415,9 @@ function LiveWwCoverage({
     <div>
       {timing && <div className="small text-secondary mb-2">{timing}</div>}
       <div className="small text-secondary mb-2">
-        After pass {status.passes ?? "—"}
+        {finishedAt ? "Final coverage" : `After pass ${status.passes ?? "—"}`}
+        {status.passes != null ? ` · pass ${status.passes}` : ""}
+        {status.lastPass ? ` (${status.lastPass})` : ""}
         {status.updatedAt ? ` · ${status.updatedAt.replace("T", " ").replace("Z", " UTC")}` : ""}
       </div>
       <CoverageBar
@@ -530,10 +559,15 @@ const RunQueueModal: React.FC<Props> = ({
         {mode === "view" && itemId && <SavedRunLog itemId={itemId} live={statusLabel === "running"} />}
         {mode === "view" &&
           (draft.weight_windows === "autorefine" || draft.weight_windows === "refine") &&
-          statusLabel === "running" && (
+          (statusLabel === "running" || savedWwCoverage(result) != null) && (
             <div className="border rounded p-2 mb-3 bg-light-subtle">
               <div className="small text-uppercase text-secondary fw-semibold mb-2">Coverage</div>
-              <LiveWwCoverage startedAt={startedAt} finishedAt={finishedAt} />
+              <LiveWwCoverage
+                key={`${itemId ?? "active-ww"}:${savedWwCoverage(result) ? "saved" : "live"}`}
+                startedAt={startedAt}
+                finishedAt={finishedAt}
+                snapshot={savedWwCoverage(result)}
+              />
             </div>
           )}
         {mode === "view" &&
