@@ -7,6 +7,7 @@ import LayerChart from "./components/LayerChart";
 import LayerEditor from "./components/LayerEditor";
 import SimulationTab from "./components/SimulationTab";
 import { PowerplantTab } from "./components/PowerplantTab";
+import { calculatePowerplant } from "./powerplant";
 import ThermodynamicTab, { ThermophotovoltaicsTab } from "./components/ThermodynamicTab";
 import VisualisationTab from "./components/VisualisationTab";
 import ZoneChart, { columnPoses } from "./components/ZoneChart";
@@ -423,6 +424,13 @@ const Explorer: React.FC = () => {
   const stackTpvAreaM2 = nSlices === null ? null : sliceTpvAreaM2 * nSlices;
   const sliceThermalKw = operatingPoint.absorbedWPerCm2 * 10 * sliceTpvAreaM2;
   const thermalPower = nSlices === null ? null : sliceThermalKw * nSlices;
+  const powerplant = calculatePowerplant({
+    thermalKw: thermalPower,
+    tpvAreaM2: stackTpvAreaM2,
+    cellCoverage,
+    cellEfficiencyPct: operatingPoint.efficiencyPct,
+    plantSettings: setup,
+  });
 
   // -- Fuel / materials -----------------------------------------------------
   const [enrichmentAfterReload, enrichmentBeforeReload] = coreEnrichmentPct(
@@ -655,7 +663,7 @@ const Explorer: React.FC = () => {
   const resultRows: Array<[string, string]> = [
     ["Thermal", thermalPower === null ? "—" : formatPower(thermalPower)],
     ["Per layer", layerCm === null ? "—" : formatPower(sliceThermalKw)],
-    ["Stack", stackPower === null ? "—" : formatPower(stackPower)],
+    ["Net grid export", powerplant.exportKw === null ? "—" : formatPower(powerplant.exportKw)],
     ["Fuel", `${fmtG(layout.fuelArea * columns)} m²`],
     ["Reflector", `${fmtG(layout.reflectorArea * columns)} m²`],
   ];
@@ -997,16 +1005,7 @@ const Explorer: React.FC = () => {
     designer: designerTab,
     thermophotovoltaics: thermophotovoltaicsTab,
     thermodynamic: thermodynamicTab,
-    powerplant: (
-      <PowerplantTab
-        thermalKw={thermalPower}
-        tpvAreaM2={stackTpvAreaM2}
-        cellCoverage={cellCoverage}
-        cellEfficiencyPct={operatingPoint.efficiencyPct}
-        plantSettings={setup}
-        onPlantChange={setNumber}
-      />
-    ),
+    powerplant: <PowerplantTab plant={powerplant} onPlantChange={setNumber} />,
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
     compute: <ComputeTab />,
