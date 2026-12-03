@@ -19,8 +19,10 @@ import {
 const INVERTER_EFFICIENCY = 0.988;
 const MV_TRANSFORMER_EFFICIENCY = 0.992;
 const HV_TRANSFORMER_EFFICIENCY = 0.996;
-/** Share of the electricity after the fans that the rest of the plant uses. */
+/** Share of the electricity left after cooling loads that the rest of the plant uses. */
 const SELF_CONSUMPTION = 0.01;
+/** Assumed combined efficiency of the pump, drive, and motor. */
+const PUMP_WIRE_TO_WATER_EFFICIENCY = 0.75;
 /**
  * Induced-draft fan power per unit of heat rejected.
  * About 10–15 kW per MW for a counterflow mechanical-draft tower at a 4 °C
@@ -56,6 +58,11 @@ const powerOf = (thermalKw: number | null, fraction: number): string =>
 function conversion(input: number, efficiency: number) {
   const loss = input * (1 - efficiency);
   return { input, output: input - loss, loss };
+}
+
+function pumpPowerKw(flowLps: number, differentialKpa: number): number {
+  // L/s × kPa gives watts of hydraulic power.
+  return flowLps * differentialKpa / (1000 * PUMP_WIRE_TO_WATER_EFFICIENCY);
 }
 
 /** Specific heat of liquid water [kJ/kg·K]. One litre per second is one kilogram per second. */
@@ -334,6 +341,8 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
     cooling_tower_approach_c: towerApproachC,
     cooling_exchanger_approach_c: hxApproachC,
     cooling_cell_resistance_k_cm2_per_w: cellResistanceKCm2PerW,
+    cooling_primary_pump_kpa: primaryPumpKpa,
+    cooling_secondary_pump_kpa: secondaryPumpKpa,
   } = coolingSettings;
   const cooling = solveCooling(plant, {
     wetBulbC,
@@ -347,10 +356,13 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
   const inverter = conversion(cells.output, INVERTER_EFFICIENCY);
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
-  const fanShare = thermalKw != null && thermalKw > 0
-    ? Math.min(highVoltage.output, cooling.fanKw / thermalKw)
-    : 0;
-  const station = conversion(highVoltage.output - fanShare, 1 - SELF_CONSUMPTION);
+  const fuelShare = (kw: number) => thermalKw != null && thermalKw > 0 ? kw / thermalKw : 0;
+  const fanShare = fuelShare(cooling.fanKw);
+  const primaryPumpShare = fuelShare(pumpPowerKw(cooling.flowLps, primaryPumpKpa));
+  const secondaryPumpShare = fuelShare(pumpPowerKw(cooling.flowLps, secondaryPumpKpa));
+  const coolingShare = fanShare + primaryPumpShare + secondaryPumpShare;
+  const station = conversion(Math.max(0, highVoltage.output - coolingShare), 1 - SELF_CONSUMPTION);
+  const importShare = Math.max(0, coolingShare - highVoltage.output);
 
   const power = (fraction: number) => powerOf(thermalKw, fraction);
   const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
@@ -487,8 +499,11 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 <h3>Plant electrical loads</h3>
                 <dl>
                   <Reading label="Cooling tower fans" value={lossReading(fanShare, highVoltage.output)} />
+                  <Reading label="Primary pump (TPV)" value={lossReading(primaryPumpShare, highVoltage.output)} />
+                  <Reading label="Secondary pump (tower)" value={lossReading(secondaryPumpShare, highVoltage.output)} />
                   <Reading label="Other plant loads" value={lossReading(station.loss, station.input)} />
-                  <Reading label="Total draw" value={lossReading(fanShare + station.loss, highVoltage.output)} />
+                  {importShare > 0 && <Reading label="Grid import needed" value={power(importShare)} />}
+                  <Reading label="Total draw" value={lossReading(coolingShare + station.loss, highVoltage.output)} />
                 </dl>
               </section>
             </div>
@@ -496,7 +511,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
         </div>
         <p className="plant-loss-note">
           Loss percentages use the power entering each stage. Other plant loads use the power left
-          after the cooling tower fans.
+          after the fans and pumps.
         </p>
       </section>
 
@@ -511,6 +526,10 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
             value={hxApproachC} unit="°C" onChange={onCoolingChange} />
           <Knob id="powerplant-tpv-resistance" field="cooling_cell_resistance_k_cm2_per_w" label="Cell thermal resistance"
             value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={onCoolingChange} />
+          <Knob id="powerplant-primary-pump" field="cooling_primary_pump_kpa" label="TPV pump pressure rise"
+            value={primaryPumpKpa} unit="kPa" onChange={onCoolingChange} />
+          <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label="Tower pump pressure rise"
+            value={secondaryPumpKpa} unit="kPa" onChange={onCoolingChange} />
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
@@ -532,8 +551,14 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
             The water loops on both sides of the plate exchanger use the same flow, sized for a
             {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses
             {" "}{FAN_KW_PER_WASTE_KW * 1000} kW of fan power per MW of rejected heat. Other plant loads
-            use {percent(SELF_CONSUMPTION)} of the electricity left after the fans. Inverter and
+            use {percent(SELF_CONSUMPTION)} of the electricity left after the fans and pumps. Inverter and
             transformer efficiencies are typical rated values.
+          </p>
+          <p>
+            Pump electricity is flow times pressure rise divided by
+            {" "}{percent(PUMP_WIRE_TO_WATER_EFFICIENCY)} wire-to-water efficiency.
+            Set each pump to the differential pressure it must overcome at the modeled flow,
+            including any lift from the tower basin to the water distribution system.
           </p>
           <p>
             The Roy-Layinde et al. air-bridge model (Joule 8, 2135, 2024) gives
