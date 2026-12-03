@@ -1,0 +1,431 @@
+.powerplant {
+  --plant-ink: #1d3446;
+  --plant-muted: #4b6376;
+  --plant-frame: #d6e0e8;
+  --plant-thermal: #a95212;
+  --plant-electric: #087762;
+  --plant-supply: #1a69a6;
+  --plant-return: #645aa1;
+  max-width: 1440px;
+  margin-inline: auto;
+  color: var(--plant-ink);
+}
+
+.plant-board,
+.plant-controls {
+  border: 1px solid var(--plant-frame);
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.plant-board-header,
+.plant-legend,
+.plant-legend span {
+  display: flex;
+  align-items: center;
+}
+
+.plant-board-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.25rem 0.85rem;
+}
+
+.plant-board h2,
+.plant-controls h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.plant-legend {
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  color: var(--plant-muted);
+  font-size: 0.77rem;
+}
+
+.plant-legend span {
+  gap: 0.35rem;
+}
+
+.plant-legend i {
+  width: 1.1rem;
+  border-top: 2px solid;
+}
+
+.plant-key--thermal { color: var(--plant-thermal); }
+.plant-key--electric { color: var(--plant-electric); }
+.plant-key--supply { color: var(--plant-supply); }
+.plant-legend .plant-key--return {
+  color: var(--plant-return);
+  border-top-style: dashed;
+}
+
+.plant-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--plant-frame);
+  border-bottom: 1px solid var(--plant-frame);
+  background: #fff;
+}
+
+.plant-totals > div {
+  padding: 0.7rem 1.25rem;
+}
+
+.plant-totals > div + div {
+  border-left: 1px solid var(--plant-frame);
+}
+
+.plant-totals dt {
+  color: var(--plant-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.plant-totals dd {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  margin: 0;
+  font-size: clamp(1.2rem, 2.4vw, 1.8rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plant-total--thermal { color: var(--plant-thermal); }
+.plant-total--cooling { color: var(--plant-supply); }
+.plant-total--electric { color: var(--plant-electric); }
+
+.plant-totals dd small {
+  color: var(--plant-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.plant-scroll-hint {
+  display: none;
+  margin: 0;
+  padding: 0.45rem 1rem;
+  color: var(--plant-muted);
+  background: #f3f7fa;
+  font-size: 0.78rem;
+}
+
+.plant-scroll {
+  overflow-x: auto;
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+.plant-scroll:focus-visible {
+  outline: 2px solid var(--plant-supply);
+  outline-offset: -2px;
+}
+
+.plant-layout {
+  --symbol-width: 96px;
+  --port-height: 36px;
+  --utility-gap: 2rem;
+  min-width: 1030px;
+  padding: 1.1rem 0.9rem 1.2rem;
+  background-color: #f4f8fa;
+  background-image: radial-gradient(#d5dfe6 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+}
+
+.plant-process,
+.plant-utilities {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.plant-process {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plant-stage,
+.plant-water-node {
+  position: relative;
+  min-width: 0;
+  text-align: center;
+}
+
+.plant-stage {
+  padding: 0 0.35rem 0.5rem;
+}
+
+.plant-machine {
+  display: grid;
+  height: 66px;
+  place-items: center;
+}
+
+.plant-symbol {
+  width: var(--symbol-width);
+  height: 66px;
+  color: #355468;
+}
+
+.plant-symbol-shell { fill: #e7eef3; }
+.plant-symbol-accent { fill: #bfd2df; }
+.plant-stage--reactor .plant-symbol { color: #8d5528; }
+.plant-stage--reactor .plant-symbol-shell { fill: #ffecd7; }
+.plant-stage--reactor .plant-symbol-accent { fill: #f6c88d; }
+
+.plant-stage--cells .plant-symbol-accent,
+.plant-stage--inverter .plant-symbol-accent,
+.plant-stage--transformer .plant-symbol-accent,
+.plant-stage--grid .plant-symbol-shell {
+  fill: #b7ddd5;
+}
+
+.plant-water-node .plant-symbol-shell { fill: #e0edf6; }
+.plant-water-node .plant-symbol-accent { fill: #b5d5ec; }
+
+.plant-stage h3,
+.plant-utilities h3 {
+  margin: 0.2rem 0 0.14rem;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.plant-voltage,
+.plant-detail,
+.plant-cooling-label span {
+  color: var(--plant-muted);
+  font-size: 0.75rem;
+}
+
+.plant-voltage {
+  margin-bottom: 0.18rem;
+}
+
+.plant-reading {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.plant-stage--reactor .plant-reading { color: var(--plant-thermal); }
+.plant-stage--grid .plant-reading { color: var(--plant-electric); }
+
+.plant-loss {
+  display: block;
+}
+
+.plant-wire {
+  position: absolute;
+  top: var(--port-height);
+  left: calc(50% + var(--symbol-width) / 2);
+  width: calc(100% - var(--symbol-width));
+  border-top: 2px solid;
+  pointer-events: none;
+}
+
+.plant-wire::after {
+  position: absolute;
+  top: -5px;
+  right: -1px;
+  border-block: 4px solid transparent;
+  border-left: 6px solid currentColor;
+  content: "";
+}
+
+.plant-wire--thermal { color: var(--plant-thermal); }
+.plant-wire--electric { color: var(--plant-electric); }
+
+.plant-station-tap {
+  position: absolute;
+  top: var(--port-height);
+  bottom: calc(-1 * var(--utility-gap));
+  left: 100%;
+  z-index: 1;
+  width: 0;
+  border-left: 2px solid var(--plant-electric);
+  pointer-events: none;
+}
+
+.plant-station-tap::before {
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--plant-electric);
+  content: "";
+}
+
+.plant-station-tap::after,
+.plant-water-node--coldPlate::after {
+  position: absolute;
+  border-inline: 4px solid transparent;
+  border-top: 6px solid currentColor;
+  content: "";
+}
+
+.plant-station-tap::after {
+  bottom: 0;
+  left: -5px;
+  color: var(--plant-electric);
+}
+
+.plant-utilities {
+  padding-top: var(--utility-gap);
+  align-items: start;
+}
+
+.plant-cooling-label {
+  align-self: center;
+  justify-self: center;
+  padding-inline: 0.55rem;
+}
+
+.plant-cooling-label strong {
+  color: var(--plant-supply);
+}
+
+.plant-water-node--coldPlate::before {
+  position: absolute;
+  top: calc(-1 * var(--utility-gap));
+  bottom: calc(100% - 20px);
+  left: 50%;
+  border-left: 2px dashed var(--plant-thermal);
+  content: "";
+}
+
+.plant-water-node--coldPlate::after {
+  top: 16px;
+  left: calc(50% - 3px);
+  color: var(--plant-thermal);
+}
+
+.plant-wire--return {
+  top: calc(var(--port-height) - 6px);
+  color: var(--plant-return);
+  border-top-style: dashed;
+}
+
+.plant-wire--supply {
+  top: calc(var(--port-height) + 7px);
+  color: var(--plant-supply);
+}
+
+.plant-wire--supply::after {
+  right: auto;
+  left: -1px;
+  transform: rotate(180deg);
+}
+
+.plant-water-readings,
+.plant-station dl {
+  margin: 0.3rem 0 0;
+  font-size: 0.75rem;
+}
+
+.plant-water-readings {
+  padding: 0 0.65rem;
+}
+
+.plant-water-readings > div,
+.plant-station dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.plant-water-readings dt,
+.plant-station dt {
+  color: var(--plant-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.plant-water-readings dd,
+.plant-station dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plant-station {
+  grid-column: span 2;
+  justify-self: center;
+  width: min(100% - 1.5rem, 240px);
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #afcdc7;
+  border-top: 3px solid var(--plant-electric);
+  border-radius: 0.4rem;
+  background: #f1faf7;
+}
+
+.plant-station dl > div:last-child {
+  margin-top: 0.33rem;
+  padding-top: 0.33rem;
+  border-top: 1px solid #cde2dc;
+  font-weight: 700;
+}
+
+.plant-controls {
+  margin-top: 0.9rem;
+  padding: 0.85rem 1.25rem;
+}
+
+.plant-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem 1.3rem;
+  margin-block: 0.65rem 0.2rem;
+}
+
+.powerplant-knob label,
+.powerplant-knob span {
+  font-size: 0.85rem;
+}
+
+.powerplant-knob span {
+  white-space: nowrap;
+}
+
+.plant-cell-note,
+.plant-assumptions {
+  color: var(--plant-muted);
+  font-size: 0.8rem;
+}
+
+.plant-assumptions {
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--plant-frame);
+}
+
+.plant-assumptions summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.plant-assumptions p {
+  margin: 0.45rem 0 0;
+  max-width: 95ch;
+}
+
+@media (max-width: 1080px) {
+  .plant-scroll-hint { display: block; }
+  .plant-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 520px) {
+  .plant-totals > div { padding: 0.6rem 0.55rem; }
+  .plant-totals dd { font-size: clamp(0.8rem, 3.8vw, 1.1rem); }
+  .plant-controls-grid { grid-template-columns: minmax(0, 1fr); }
+}

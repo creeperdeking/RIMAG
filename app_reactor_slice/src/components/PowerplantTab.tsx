@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Form } from "react-bootstrap";
+import "./PowerplantTab.css";
 
 import { formatPower } from "../configurations";
 import {
@@ -29,27 +30,8 @@ const FAN_KW_PER_WASTE_KW = 0.012;
 /** Heat lost between the fuel and the cells, as a share of the heat that enters. */
 const THERMAL_LOSS = 0.015;
 
-type Stage = {
-  title: string;
-  /** Energy leaving this stage divided by the energy entering it. */
-  efficiency: number;
-  /** What the energy leaving this stage is. */
-  carries: "heat" | "electricity";
-  /** When set, this stage removes this share of the original fuel heat. */
-  fuelShareLoss?: number;
-};
-
-type Step = Stage & {
-  /** Share of the original fuel heat still carried after this stage. */
-  remaining: number;
-  /** Share of the original fuel heat lost inside this stage. */
-  loss: number;
-  /** Share of the original fuel heat that is electricity after this stage. */
-  electricity: number;
-};
-
 type Props = {
-  /** Stack heat absorbed by the cells, in kW. Null when the layer pitch is undefined. */
+  /** Stack thermal power in kW. Null when the layer pitch is undefined. */
   thermalKw: number | null;
   /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
@@ -65,41 +47,11 @@ const percent = (fraction: number): string => {
 const powerOf = (thermalKw: number | null, fraction: number): string =>
   thermalKw === null ? "—" : formatPower(thermalKw * fraction);
 
-const stepsFrom = (cellEfficiencyPct: number, fanShareOfFuel: number): Step[] => {
-  const stages: Stage[] = [
-    { title: "Thermal loss", efficiency: 1 - THERMAL_LOSS, carries: "heat" },
-    { title: "TPV cells · 25 °C · 1500 V", efficiency: cellEfficiencyPct / 100, carries: "electricity" },
-    { title: "DC to AC · 1500 V", efficiency: INVERTER_EFFICIENCY, carries: "electricity" },
-    { title: "Transformer · 1500 V to 32 kV", efficiency: MV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
-    { title: "Transformer · 32 kV to 150 kV", efficiency: HV_TRANSFORMER_EFFICIENCY, carries: "electricity" },
-    { title: "Mechanical draft fans", efficiency: 1, carries: "electricity", fuelShareLoss: fanShareOfFuel },
-    { title: "Plant self consumption", efficiency: 1 - SELF_CONSUMPTION, carries: "electricity" },
-  ];
-  let entered = 1;
-  let electricity = 0;
-  return stages.map((stage) => {
-    const loss = stage.fuelShareLoss == null ? entered * (1 - stage.efficiency) : Math.min(entered, stage.fuelShareLoss);
-    const remaining = entered - loss;
-    const efficiency = entered > 0 ? remaining / entered : 1;
-    entered = remaining;
-    electricity = stage.carries === "electricity" ? remaining : 0;
-    return { ...stage, efficiency, remaining, loss, electricity };
-  });
-};
-
-const Bar: React.FC<{ remaining: number; loss: number; carries: Stage["carries"] }> = ({
-  remaining,
-  loss,
-  carries,
-}) => (
-  <div className="powerplant-bar" aria-hidden="true">
-    <span
-      className={carries === "heat" ? "powerplant-bar-heat" : "powerplant-bar-kept"}
-      style={{ width: `${remaining * 100}%` }}
-    />
-    <span className="powerplant-bar-loss" style={{ width: `${loss * 100}%` }} />
-  </div>
-);
+/** Energy entering and leaving a stage, as shares of the original fuel heat. */
+function conversion(input: number, efficiency: number) {
+  const loss = input * (1 - efficiency);
+  return { output: input - loss, loss };
+}
 
 /** Specific heat of liquid water [kJ/kg·K]. One litre per second is one kilogram per second. */
 const WATER_KJ_PER_KG_K = 4.186;
@@ -211,6 +163,154 @@ const Knob: React.FC<{
   </div>
 );
 
+const equipment = {
+  reactor: (
+    <>
+      <path className="plant-symbol-shell" d="M22 58V31a26 26 0 0 1 52 0v27zM74 39h13v19H74" />
+      <path d="M22 31h52M22 51h52M29 36h5m29 0h5M78 45h5m-5 5h5" />
+      <path className="plant-symbol-accent" d="M39 54V34h18v20z" />
+      <path d="M45 37v13m6-13v13M16 58h76" />
+    </>
+  ),
+  cells: (
+    <>
+      <path className="plant-symbol-shell" d="M19 48 28 16h52l-9 32zM19 48v5h52l9-32v-5M71 53l-10-5" />
+      <path className="plant-symbol-accent" d="m25 43 6-22h43l-6 22z" />
+      <path d="m40 21-6 22m17-22-6 22m17-22-6 22M28 32h43M32 53v5m28-5v5M27 58h39" />
+    </>
+  ),
+  inverter: (
+    <>
+      <path className="plant-symbol-shell" d="M20 17h51l9 7v34H20zM71 17v41M20 51h51" />
+      <rect className="plant-symbol-accent" x="27" y="24" width="36" height="20" rx="2" />
+      <path d="M32 34h9m5 0c3-10 8 10 12 0M26 58v3m47-3v3M75 31h2m-2 5h2m-2 5h2" />
+    </>
+  ),
+  transformer: (
+    <>
+      <path className="plant-symbol-shell" d="M22 29h55v26H22zM27 55v5m44-5v5M17 60h65M27 29V17h7v12m12 0V13h7v16m12 0V17h7v12" />
+      <path className="plant-symbol-accent" d="M19 34h10v16H19zM70 34h10v16H70z" />
+      <path d="M25 21h11m8-4h11m8 4h11M36 37v11m6-11v11m7-11v11m7-11v11m6-11v11" />
+    </>
+  ),
+  grid: (
+    <>
+      <path className="plant-symbol-shell" d="m28 60 14-34V16l7-9 7 9v10l14 34M30 22l12-6h14l12 6zM25 34l14-6h20l14 6z" />
+      <path d="m42 34 21 18H35l21-18M34 59l29-7M64 59l-29-7M30 22v5m38-5v5M25 34v5m48-5v5M23 60h52" />
+    </>
+  ),
+  coldPlate: (
+    <>
+      <path className="plant-symbol-shell" d="m24 22 47 0 15 10v17l-15 7H24L12 46V30zM12 30l12 9h47l15-7M24 39v17m47-17v17" />
+      <path className="plant-symbol-accent" d="M30 43h34v9H30z" />
+      <path d="m22 30 55 0m-49 4h39M86 40h8m-8 9h8M32 47h28" />
+    </>
+  ),
+  exchanger: (
+    <>
+      <path className="plant-symbol-shell" d="M25 16h45l10 7v29l-10 6H25zM70 16v42M19 25h6m-6 23h6m55-23h6m-6 23h6M30 58v4m34-4v4" />
+      <rect className="plant-symbol-accent" x="32" y="23" width="31" height="28" rx="2" />
+      <path d="m36 27 5 4-5 5 5 5-5 5m10-19 5 4-5 5 5 5-5 5m10-19 4 4-4 5 4 5-4 5" />
+    </>
+  ),
+  tower: (
+    <>
+      <path className="plant-symbol-shell" d="M18 29h63v27H18zM18 29l11-7h42l10 7M34 22v-5h32v5M14 56h71v5H14z" />
+      <path className="plant-symbol-accent" d="M24 35h51v15H24z" />
+      <path d="M27 39h45m-45 4h45m-45 4h45M40 11c0-2 3-3 3-6m7 6c0-2 3-3 3-6m7 6c0-2 3-3 3-6" />
+    </>
+  ),
+};
+
+type EquipmentName = keyof typeof equipment;
+
+function Equipment({ name }: { name: EquipmentName }) {
+  return (
+    <svg
+      className="plant-symbol"
+      viewBox="0 0 100 66"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {equipment[name]}
+    </svg>
+  );
+}
+
+function PlantStage({
+  symbol,
+  name,
+  voltage,
+  power,
+  detail,
+  link,
+  stationTap = false,
+}: {
+  symbol: EquipmentName;
+  name: string;
+  voltage: string;
+  power: string;
+  detail: React.ReactNode;
+  link?: "thermal" | "electric";
+  stationTap?: boolean;
+}) {
+  return (
+    <li className={`plant-stage plant-stage--${symbol}`}>
+      <div className="plant-machine">
+        <Equipment name={symbol} />
+        {link && <span className={`plant-wire plant-wire--${link}`} aria-hidden="true" />}
+      </div>
+      {stationTap && <span className="plant-station-tap" aria-hidden="true" />}
+      <h3>{name}</h3>
+      <div className="plant-voltage">{voltage}</div>
+      <strong className="plant-reading">{power}</strong>
+      <div className="plant-detail">{detail}</div>
+    </li>
+  );
+}
+
+function WaterNode({
+  symbol,
+  name,
+  children,
+  next = false,
+}: {
+  symbol: EquipmentName;
+  name: string;
+  children: React.ReactNode;
+  next?: boolean;
+}) {
+  return (
+    <section className={`plant-water-node plant-water-node--${symbol}`}>
+      <div className="plant-machine">
+        <Equipment name={symbol} />
+        {next && (
+          <span className="plant-water-pipes" aria-hidden="true">
+            <span className="plant-wire plant-wire--return" />
+            <span className="plant-wire plant-wire--supply" />
+          </span>
+        )}
+      </div>
+      <h3>{name}</h3>
+      <dl className="plant-water-readings">{children}</dl>
+    </section>
+  );
+}
+
+function Reading({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
 export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct }) => {
   const [wetBulbC, setWetBulbC] = useState(16);
   const [towerApproachC, setTowerApproachC] = useState(4);
@@ -222,199 +322,172 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
     hxApproachC,
     tpvResistanceCPerMw,
   });
-  const cellTempC = cooling.cellTempC;
-  const efficiencyPct = cooling.efficiencyPct;
-  const fanShareOfFuel = thermalKw != null && thermalKw > 0 ? cooling.fanKw / thermalKw : 0;
-  const steps = stepsFrom(efficiencyPct, fanShareOfFuel).map((step) =>
-    step.title.startsWith("TPV cells")
-      ? { ...step, title: `TPV cells · ${cellTempC.toFixed(1)} °C · 1500 V` }
-      : step,
-  );
-  const grid = steps[steps.length - 1];
+
+  const heat = conversion(1, 1 - THERMAL_LOSS);
+  const cells = conversion(heat.output, cooling.efficiencyPct / 100);
+  const inverter = conversion(cells.output, INVERTER_EFFICIENCY);
+  const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
+  const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
+  const fanShare = thermalKw != null && thermalKw > 0
+    ? Math.min(highVoltage.output, cooling.fanKw / thermalKw)
+    : 0;
+  const station = conversion(highVoltage.output - fanShare, 1 - SELF_CONSUMPTION);
+
+  const power = (fraction: number) => powerOf(thermalKw, fraction);
+  const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
   const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
+  const conversionDetail = (efficiency: number, loss: number) => (
+    <>{percent(efficiency)} efficient <span className="plant-loss">{power(loss)} loss</span></>
+  );
 
   return (
     <div className="powerplant">
-      <div className="border rounded p-3 bg-white mb-3">
-        <h2 className="h6 mb-1">Cell cooling</h2>
-        <p className="small text-secondary mb-3">
-          Both sides of the plate exchanger carry the same water flow, sized so the waste heat raises
-          that water by only 5 K. The water in front of the cell is the average of the cell-loop supply
-          and return. A low thermal resistance on the TPV side then lifts the cell to 25 °C. The waste
-          heat is whatever reaches the cells and is not converted to electricity, so the flow and the
-          cell temperature are solved together with the cell efficiency.
-        </p>
-        <ol className="powerplant-chain">
-          <li className="powerplant-step">
-            <div className="powerplant-step-head">
-              <strong>Mechanical draft cooling tower</strong>
-              <span className="ms-auto">Cold water <strong>{degrees(cooling.towerOutC)}</strong></span>
-            </div>
-            <div className="small text-secondary mb-2">
-              Induced-draft fans use {powerOf(cooling.fanKw, 1)}, 12 kW per MW of heat rejected.
-              The same flow returns to the tower at {degrees(cooling.towerReturnC)}, a 5 K rise.
-            </div>
-            <Knob
-              id="powerplant-wet-bulb"
-              label="Wet bulb"
-              min={0}
-              max={35}
-              step={0.5}
-              value={wetBulbC}
-              unit="°C"
-              onChange={setWetBulbC}
-            />
-            <Knob
-              id="powerplant-tower-approach"
-              label="Approach above the wet bulb"
-              min={1}
-              max={12}
-              step={0.5}
-              value={towerApproachC}
-              unit="°C"
-              onChange={setTowerApproachC}
-            />
-          </li>
-          <li className="powerplant-step">
-            <div className="powerplant-step-head">
-              <strong>Water–water plate heat exchanger</strong>
-              <span className="ms-auto">Supply <strong>{degrees(cooling.supplyC)}</strong></span>
-            </div>
-            <Knob
-              id="powerplant-hx-approach"
-              label="Approach above the tower water"
-              min={0.5}
-              max={10}
-              step={0.5}
-              value={hxApproachC}
-              unit="°C"
-              onChange={setHxApproachC}
-            />
-            <div className="powerplant-figures">
-              <span>Rise <strong>5.0 K</strong></span>
-              <span>Flow each side <strong>{cooling.flowLps.toFixed(0)} L/s</strong></span>
-            </div>
-            <div className="powerplant-figures">
-              <span>Return <strong>{degrees(cooling.returnC)}</strong></span>
-              <span className="text-secondary">Waste heat {powerOf(cooling.wasteKw, 1)}</span>
-            </div>
-          </li>
-          <li className="powerplant-step">
-            <div className="powerplant-step-head">
-              <strong>Water in front of the cell</strong>
-              <span className="ms-auto">Average <strong>{degrees(cooling.waterAvgC)}</strong></span>
-            </div>
-            <div className="small text-secondary mb-0">
-              Average of the supply, {degrees(cooling.supplyC)}, and the return, {degrees(cooling.returnC)}.
-            </div>
-          </li>
-          <li className="powerplant-step">
-            <div className="powerplant-step-head">
-              <strong>TPV side</strong>
-              <span className="ms-auto">Cell <strong>{degrees(cellTempC)}</strong></span>
-            </div>
-            <Knob
-              id="powerplant-tpv-resistance"
-              label="Thermal resistance"
-              min={0}
-              max={2}
-              step={0.01}
-              value={tpvResistanceCPerMw}
-              unit="°C/MW"
-              digits={2}
-              onChange={setTpvResistanceCPerMw}
-            />
-            <div className="small text-secondary">
-              Rise from the water to the cell <strong>{degrees(cooling.tpvRiseC)}</strong>.
-            </div>
-          </li>
-        </ol>
-        <div className="small mt-3 mb-2">
-          Cell efficiency <strong>{percent(efficiencyPct / 100)}</strong>
-          <span className="text-secondary">
-            {" "}
-            at {degrees(cellTempC)}
-            {cooling.efficiencyTempC !== cellTempC
-              ? `, with the coefficient applied at ${degrees(cooling.efficiencyTempC)}`
-              : ""}
-            {" "}
-            · the air-bridge model gives {percent(cellEfficiencyPct / 100)} at {modelTempC} °C
-          </span>
-        </div>
-        <p className="small text-secondary mb-0">
-          The model is Roy-Layinde et al., Joule 8, 2135 (2024), solved at {modelTempC} °C. The cell
-          temperature uses their measured relative efficiency coefficient of −0.462 %/K, normalized to
-          20 °C (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). That fit covers
-          20 °C to 75 °C with the emitter at 1160 °C.
-        </p>
-      </div>
-      <div className="border rounded p-3 bg-white mb-3">
-        <div className="d-flex flex-wrap justify-content-between gap-3">
-          <div>
-            <h2 className="h6 mb-1">Fuel to the 150 kV grid</h2>
-            <p className="small text-secondary mb-0">
-              The original energy is the fuel heat. A thermal loss of 1.5% leaves before the cells, and the
-              cell step converts the heat that remains at the efficiency for the cell temperature from the cooling chain.
-              The inverter and both transformers use typical rated efficiencies for a 1500 V plant: 98.8%,
-              99.2%, and 99.6%. The mechanical-draft fans take their power from that electricity, and the
-              rest of the plant uses a further 1%.
-            </p>
+      <section className="plant-board" aria-labelledby="plant-diagram-title">
+        <header className="plant-board-header">
+          <h2 id="plant-diagram-title">Plant schematic</h2>
+          <div className="plant-legend" role="group" aria-label="Flow colors">
+            <span><i className="plant-key--thermal" /> Heat</span>
+            <span><i className="plant-key--electric" /> Electricity</span>
+            <span><i className="plant-key--supply" /> Water supply</span>
+            <span><i className="plant-key--return" /> Water return</span>
           </div>
-          <div className="powerplant-grid">
-            <div className="small text-secondary">Electricity at 150 kV</div>
-            <div className="fs-4 fw-semibold">{percent(grid.remaining)}</div>
-            <div className="small">of the fuel heat · {powerOf(thermalKw, grid.remaining)}</div>
+        </header>
+        <dl className="plant-totals">
+          <div className="plant-total--thermal">
+            <dt>Reactor thermal power</dt>
+            <dd>{power(1)}</dd>
+          </div>
+          <div className="plant-total--cooling">
+            <dt>Heat to cooling tower</dt>
+            <dd>{heatRejected}</dd>
+          </div>
+          <div className="plant-total--electric">
+            <dt>Net grid export</dt>
+            <dd>{power(station.output)} <small>{percent(station.output)} of fuel heat</small></dd>
+          </div>
+        </dl>
+        <p className="plant-scroll-hint">Scroll the diagram to follow the plant to the grid.</p>
+        <div className="plant-scroll" tabIndex={0} role="region" aria-label="Plant flow diagram">
+          <div className="plant-layout">
+            <ol className="plant-process" aria-label="Fuel heat to the 150 kV grid" role="list">
+              <PlantStage
+                symbol="reactor"
+                name="Reactor"
+                voltage="Heat delivered to TPV"
+                power={power(heat.output)}
+                detail={<>{power(heat.loss)} thermal loss <span className="plant-loss">{percent(THERMAL_LOSS)} of fuel heat</span></>}
+                link="thermal"
+              />
+              <PlantStage
+                symbol="cells"
+                name="TPV cells"
+                voltage="1,500 V DC"
+                power={power(cells.output)}
+                detail={<>{percent(cooling.efficiencyPct / 100)} efficient <span className="plant-loss">Cells at {degrees(cooling.cellTempC)}</span></>}
+                link="electric"
+              />
+              <PlantStage
+                symbol="inverter"
+                name="Inverter"
+                voltage="1,500 V AC"
+                power={power(inverter.output)}
+                detail={conversionDetail(INVERTER_EFFICIENCY, inverter.loss)}
+                link="electric"
+              />
+              <PlantStage
+                symbol="transformer"
+                name="MV transformer"
+                voltage="1,500 V → 32 kV"
+                power={power(mediumVoltage.output)}
+                detail={conversionDetail(MV_TRANSFORMER_EFFICIENCY, mediumVoltage.loss)}
+                link="electric"
+              />
+              <PlantStage
+                symbol="transformer"
+                name="HV transformer"
+                voltage="32 kV → 150 kV"
+                power={power(highVoltage.output)}
+                detail={conversionDetail(HV_TRANSFORMER_EFFICIENCY, highVoltage.loss)}
+                link="electric"
+                stationTap
+              />
+              <PlantStage
+                symbol="grid"
+                name="Grid"
+                voltage="150 kV AC"
+                power={power(station.output)}
+                detail="Net after plant loads"
+              />
+            </ol>
+            <div className="plant-utilities">
+              <div className="plant-cooling-label">
+                <h3>Cooling circuit</h3>
+                <strong className="plant-reading">{thermalKw == null ? "—" : `${cooling.flowLps.toFixed(0)} L/s`}</strong>
+                <span>Per loop · {HX_RISE_K} K design rise</span>
+              </div>
+              <WaterNode symbol="coldPlate" name="TPV cold plate" next>
+                <Reading label="Supply in" value={degrees(cooling.supplyC)} />
+                <Reading label="Return out" value={degrees(cooling.returnC)} />
+                <Reading label="Mean water" value={degrees(cooling.waterAvgC)} />
+              </WaterNode>
+              <WaterNode symbol="exchanger" name="Plate exchanger" next>
+                <Reading label="Approach" value={degrees(hxApproachC)} />
+                <Reading label="Heat transferred" value={heatRejected} />
+              </WaterNode>
+              <WaterNode symbol="tower" name="Cooling tower">
+                <Reading label="Supply out" value={degrees(cooling.towerOutC)} />
+                <Reading label="Return in" value={degrees(cooling.towerReturnC)} />
+                <Reading label="Wet bulb" value={degrees(wetBulbC)} />
+              </WaterNode>
+              <section className="plant-station">
+                <h3>Plant electrical loads</h3>
+                <dl>
+                  <Reading label="Cooling tower fans" value={power(fanShare)} />
+                  <Reading label="Other plant loads" value={power(station.loss)} />
+                  <Reading label="Total draw" value={power(fanShare + station.loss)} />
+                </dl>
+              </section>
+            </div>
           </div>
         </div>
-        <div className="powerplant-legend small text-secondary mt-3">
-          <span><i className="powerplant-swatch powerplant-swatch-heat" /> heat remaining</span>
-          <span><i className="powerplant-swatch powerplant-swatch-kept" /> electricity remaining</span>
-          <span><i className="powerplant-swatch powerplant-swatch-loss" /> lost at this step</span>
-          <span><i className="powerplant-swatch powerplant-swatch-gone" /> already lost</span>
-        </div>
-      </div>
+      </section>
 
-      <ol className="powerplant-chain">
-        <li className="powerplant-step">
-          <div className="powerplant-step-head">
-            <span className="powerplant-index">Fuel</span>
-            <strong>Fuel heat</strong>
-          </div>
-          <div className="powerplant-bar" aria-hidden="true">
-            <span className="powerplant-bar-heat" style={{ width: "100%" }} />
-          </div>
-          <div className="powerplant-figures">
-            <span>Original energy</span>
-            <strong>100%</strong>
-            <span>{powerOf(thermalKw, 1)}</span>
-          </div>
-        </li>
-        {steps.map((step) => (
-          <li key={step.title} className="powerplant-step">
-            <div className="powerplant-step-head">
-              <span className="powerplant-index">keeps {percent(step.efficiency)}</span>
-              <strong>{step.title}</strong>
-            </div>
-            <Bar remaining={step.remaining} loss={step.loss} carries={step.carries} />
-            <div className="powerplant-figures">
-              <span>
-                Lost here <strong>{percent(step.loss)}</strong>
-                <span className="text-secondary"> · {powerOf(thermalKw, step.loss)}</span>
-              </span>
-              {step.carries === "heat" && (
-                <span>
-                  Heat remaining <strong>{percent(step.remaining)}</strong>
-                  <span className="text-secondary"> · {powerOf(thermalKw, step.remaining)}</span>
-                </span>
-              )}
-              <span>
-                Still electricity <strong>{percent(step.electricity)}</strong>
-                <span className="text-secondary"> · {powerOf(thermalKw, step.electricity)}</span>
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <section className="plant-controls" aria-labelledby="plant-controls-title">
+        <h2 id="plant-controls-title">Cooling settings</h2>
+        <div className="plant-controls-grid">
+          <Knob id="powerplant-wet-bulb" label="Ambient wet bulb" min={0} max={35} step={0.5}
+            value={wetBulbC} unit="°C" onChange={setWetBulbC} />
+          <Knob id="powerplant-tower-approach" label="Cooling tower approach" min={1} max={12} step={0.5}
+            value={towerApproachC} unit="°C" onChange={setTowerApproachC} />
+          <Knob id="powerplant-hx-approach" label="Plate exchanger approach" min={0.5} max={10} step={0.5}
+            value={hxApproachC} unit="°C" onChange={setHxApproachC} />
+          <Knob id="powerplant-tpv-resistance" label="TPV thermal resistance" min={0} max={2} step={0.01}
+            value={tpvResistanceCPerMw} unit="°C/MW" digits={2} onChange={setTpvResistanceCPerMw} />
+        </div>
+        <div className="plant-cell-note">
+          The cells run {degrees(cooling.tpvRiseC)} above the mean cold plate water temperature.
+          {cooling.efficiencyTempC !== cooling.cellTempC &&
+            ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
+        </div>
+        <details className="plant-assumptions">
+          <summary>Model assumptions</summary>
+          <p>
+            The water loops on both sides of the plate exchanger use the same flow, sized for a
+            {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses
+            {" "}{FAN_KW_PER_WASTE_KW * 1000} kW of fan power per MW of rejected heat. Other plant loads
+            use {percent(SELF_CONSUMPTION)} of the electricity left after the fans. Inverter and
+            transformer efficiencies are typical rated values.
+          </p>
+          <p>
+            The Roy-Layinde et al. air-bridge model (Joule 8, 2135, 2024) gives
+            {" "}{percent(cellEfficiencyPct / 100)} cell efficiency at {modelTempC} °C.
+            The relative temperature coefficient is −0.462 %/K, normalized to 20 °C
+            (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). The fit
+            covers {INGAAS_CELL_TEMP_MIN_C}–{INGAAS_CELL_TEMP_MAX_C} °C at an emitter
+            temperature of 1160 °C.
+          </p>
+        </details>
+      </section>
     </div>
   );
 };
