@@ -15,15 +15,16 @@ const FRONT_INP_UM = 0.3;
 const FRONT_CONTACT_CAP_UM = 0.1;
 const FRONT_METAL_UM = 5.035;
 const STEEL_UM = STEEL_PLATE_MM * 1000;
+const ASSEMBLY_STEEL_DRAWN_UM = 16;
 const GAP_UM = VACUUM_GAP_NM / 1000;
 const MID_CONTACT_UM = CELL_WIDTH_UM / 2;
 const REAR_CONTACT_EDGE_UM = MID_CONTACT_UM + CONTACT_WIDTH_UM / 2;
 
 const VIEWS = {
   assembly: {
-    label: "Assembly", left: 0, width: CELL_WIDTH_UM,
-    top: -50, bottom: STEEL_UM + 65, bar: 500,
-    description: "Full 2 mm cell above the 0.2 mm steel plate.",
+    label: "Assembly", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: 2 * CONTACT_PITCH_UM,
+    top: -16, bottom: ASSEMBLY_STEEL_DRAWN_UM + 13, bar: CONTACT_WIDTH_UM,
+    description: "Two contact pitches of the cell above the 0.2 mm plate. A break shortens the steel in this view.",
   },
   pitch: {
     label: "One contact pitch", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: CONTACT_PITCH_UM,
@@ -62,9 +63,15 @@ function CrossSectionDrawing({ view, absorberThicknessUm }: { view: View; absorb
   const plotX = 28;
   const plotY = 16;
   const plotWidth = 624;
-  // Both axes use this single factor. Tiny layers remain thin, even below one pixel.
+  // Both axes use this single factor. The assembly omits part of the steel.
   const scale = plotWidth / width;
   const plotHeight = (bottom - top) * scale;
+  const cutSteel = view === "assembly";
+  const drawnSteelUm = cutSteel ? ASSEMBLY_STEEL_DRAWN_UM : STEEL_UM;
+  const steelBreakY = plotY + (drawnSteelUm / 2 - top) * scale;
+  const steelBreak = Array.from({ length: 17 }, (_, index) =>
+    `${plotX + plotWidth * index / 16},${steelBreakY + (index % 2 ? 3 : -3)}`,
+  ).join(" ");
   const barY = plotY + plotHeight + 20;
   const barEnd = plotX + bar * scale;
   const rearWindowTop = -GAP_UM - INP_SUPPORT_UM - REAR_INP_WINDOW_UM;
@@ -82,7 +89,7 @@ function CrossSectionDrawing({ view, absorberThicknessUm }: { view: View; absorb
       role="img"
       aria-labelledby={`${id}-title ${id}-description`}
     >
-      <title id={`${id}-title`}>{label}, to scale</title>
+      <title id={`${id}-title`}>{label}{cutSteel ? ", with a break in the steel plate" : ", to scale"}</title>
       <desc id={`${id}-description`}>{description}</desc>
       <svg
         x={plotX} y={plotY} width={plotWidth} height={plotHeight}
@@ -100,11 +107,12 @@ function CrossSectionDrawing({ view, absorberThicknessUm }: { view: View; absorb
             <rect x={x - CONTACT_WIDTH_UM / 2} y={-GAP_UM} width={CONTACT_WIDTH_UM} height={GAP_UM} fill={COLORS.gold} />
           </g>
         ))}
-        <rect x={0} y={0} width={CELL_WIDTH_UM} height={STEEL_UM} fill={COLORS.steel} />
-        {bottom > STEEL_UM && <rect x={0} y={STEEL_UM} width={CELL_WIDTH_UM} height={bottom - STEEL_UM} fill={COLORS.water} />}
+        <rect x={0} y={0} width={CELL_WIDTH_UM} height={drawnSteelUm} fill={COLORS.steel} />
+        {bottom > drawnSteelUm && <rect x={0} y={drawnSteelUm} width={CELL_WIDTH_UM} height={bottom - drawnSteelUm} fill={COLORS.water} />}
         {/* The mirror marks a boundary only: its finished thickness on the steel is unknown. */}
         <path d={`M0 0H${CELL_WIDTH_UM}`} fill="none" stroke="#996823" vectorEffect="non-scaling-stroke" />
       </svg>
+      {cutSteel && <polyline points={steelBreak} fill="none" stroke="#f7fafc" strokeWidth="4" />}
       <rect x={plotX} y={plotY} width={plotWidth} height={plotHeight} fill="none" stroke="#98abb9" />
       <path d={`M${plotX} ${barY - 5}v10m0-5H${barEnd}m0-5v10`} stroke="#203849" fill="none" />
       <text x={(plotX + barEnd) / 2} y={barY + 20} textAnchor="middle" fill="#203849" fontSize="16">{bar} µm</text>
@@ -147,7 +155,7 @@ export function TpvScaledCrossSection({ resistance }: { resistance: Resistance }
         ))}
       </ul>
       <figcaption className="small text-secondary px-3 pb-3">
-        Each view uses the same scale horizontally and vertically. Front and rear strips are drawn aligned
+        The cell uses the same horizontal and vertical scale in each view. Front and rear strips are drawn aligned
         with the same width, as in the illustration of <a href="https://doi.org/10.1016/j.joule.2024.05.002"
           target="_blank" rel="noreferrer">Roy-Layinde et al.</a>
         {" "}The gold mirror is marked as a line because its thickness on the steel is unspecified.
