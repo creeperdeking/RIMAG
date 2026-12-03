@@ -2,7 +2,7 @@ import React from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
 
-import { COOLING_FIELDS, formatPower, type CoolingKey, type Setup } from "../configurations";
+import { PLANT_FIELDS, formatPower, type PlantKey, type Setup } from "../configurations";
 import {
   AIRBRIDGE_CELL_TEMPERATURE_C,
   INGAAS_CELL_TEMP_MAX_C,
@@ -19,7 +19,7 @@ import {
 const INVERTER_EFFICIENCY = 0.988;
 const MV_TRANSFORMER_EFFICIENCY = 0.992;
 const HV_TRANSFORMER_EFFICIENCY = 0.996;
-/** Fixed electrical draw for plant systems other than the cooling fans and pumps. */
+/** Fixed electrical draw for plant systems other than the listed fans and pumps. */
 const OTHER_PLANT_LOAD_KW = 1000;
 /** Assumed combined efficiency of the pump, drive, and motor. */
 const PUMP_WIRE_TO_WATER_EFFICIENCY = 0.75;
@@ -40,8 +40,8 @@ type Props = {
   cellCoverage: number;
   /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
-  coolingSettings: Pick<Setup, CoolingKey>;
-  onCoolingChange: (key: CoolingKey, value: number) => void;
+  plantSettings: Pick<Setup, PlantKey>;
+  onPlantChange: (key: PlantKey, value: number) => void;
 };
 
 const percent = (fraction: number): string => {
@@ -161,13 +161,13 @@ const degrees = (value: number): string => `${value.toFixed(1)} °C`;
 
 const Knob: React.FC<{
   id: string;
-  field: CoolingKey;
+  field: PlantKey;
   label: string;
   value: number;
   unit: string;
-  onChange: Props["onCoolingChange"];
+  onChange: Props["onPlantChange"];
 }> = ({ id, field, label, value, unit, onChange }) => {
-  const [min, max, step] = COOLING_FIELDS[field];
+  const [min, max, step] = PLANT_FIELDS[field];
   return (
     <div className="powerplant-knob">
       <div className="d-flex justify-content-between gap-2">
@@ -335,7 +335,7 @@ function Reading({ label, value }: { label: string; value: string }) {
 }
 
 export const PowerplantTab: React.FC<Props> = (plant) => {
-  const { thermalKw, cellEfficiencyPct, cellCoverage, coolingSettings, onCoolingChange } = plant;
+  const { thermalKw, cellEfficiencyPct, cellCoverage, plantSettings, onPlantChange } = plant;
   const {
     cooling_wet_bulb_c: wetBulbC,
     cooling_tower_approach_c: towerApproachC,
@@ -343,7 +343,8 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
     cooling_cell_resistance_k_cm2_per_w: cellResistanceKCm2PerW,
     cooling_primary_pump_kpa: primaryPumpKpa,
     cooling_secondary_pump_kpa: secondaryPumpKpa,
-  } = coolingSettings;
+    disk_helium_pump_kw: heliumPumpKw,
+  } = plantSettings;
   const cooling = solveCooling(plant, {
     wetBulbC,
     towerApproachC,
@@ -359,13 +360,13 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
   const fuelShare = (kw: number) => thermalKw != null && thermalKw > 0 ? kw / thermalKw : 0;
   const primaryPumpKw = pumpPowerKw(cooling.flowLps, primaryPumpKpa);
   const secondaryPumpKw = pumpPowerKw(cooling.flowLps, secondaryPumpKpa);
-  const coolingLoadKw = cooling.fanKw + primaryPumpKw + secondaryPumpKw;
-  const totalLoadKw = coolingLoadKw + OTHER_PLANT_LOAD_KW;
+  const fanAndPumpLoadKw = cooling.fanKw + primaryPumpKw + secondaryPumpKw + heliumPumpKw;
+  const totalLoadKw = fanAndPumpLoadKw + OTHER_PLANT_LOAD_KW;
   const grossGridKw = thermalKw == null ? null : thermalKw * highVoltage.output;
   const gridBalanceKw = grossGridKw == null ? null : grossGridKw - totalLoadKw;
   const exportKw = gridBalanceKw == null ? null : Math.max(0, gridBalanceKw);
   const importKw = gridBalanceKw == null ? 0 : Math.max(0, -gridBalanceKw);
-  const afterCoolingShare = Math.max(0, highVoltage.output - fuelShare(coolingLoadKw));
+  const afterFansAndPumpsShare = Math.max(0, highVoltage.output - fuelShare(fanAndPumpLoadKw));
 
   const power = (fraction: number) => powerOf(thermalKw, fraction);
   const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
@@ -504,7 +505,8 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                   <Reading label="Cooling tower fans" value={lossReading(fuelShare(cooling.fanKw), highVoltage.output)} />
                   <Reading label="Primary pump (TPV)" value={lossReading(fuelShare(primaryPumpKw), highVoltage.output)} />
                   <Reading label="Secondary pump (tower)" value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output)} />
-                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterCoolingShare)} · ${formatPower(OTHER_PLANT_LOAD_KW)}`} />
+                  <Reading label="Disk sustentation pump" value={`${lossPercent(fuelShare(heliumPumpKw), highVoltage.output)} · ${formatPower(heliumPumpKw)}`} />
+                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterFansAndPumpsShare)} · ${formatPower(OTHER_PLANT_LOAD_KW)}`} />
                   {importKw > 0 && <Reading label="Grid import needed" value={formatPower(importKw)} />}
                   <Reading label="Total draw" value={grossGridKw == null
                     ? "—"
@@ -521,20 +523,22 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
       </section>
 
       <section className="plant-controls" aria-labelledby="plant-controls-title">
-        <h2 id="plant-controls-title">Cooling settings</h2>
+        <h2 id="plant-controls-title">Plant settings</h2>
         <div className="plant-controls-grid">
           <Knob id="powerplant-wet-bulb" field="cooling_wet_bulb_c" label="Ambient wet bulb"
-            value={wetBulbC} unit="°C" onChange={onCoolingChange} />
+            value={wetBulbC} unit="°C" onChange={onPlantChange} />
           <Knob id="powerplant-tower-approach" field="cooling_tower_approach_c" label="Cooling tower approach"
-            value={towerApproachC} unit="°C" onChange={onCoolingChange} />
+            value={towerApproachC} unit="°C" onChange={onPlantChange} />
           <Knob id="powerplant-hx-approach" field="cooling_exchanger_approach_c" label="Plate exchanger approach"
-            value={hxApproachC} unit="°C" onChange={onCoolingChange} />
+            value={hxApproachC} unit="°C" onChange={onPlantChange} />
           <Knob id="powerplant-tpv-resistance" field="cooling_cell_resistance_k_cm2_per_w" label="Cell thermal resistance"
-            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={onCoolingChange} />
+            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={onPlantChange} />
           <Knob id="powerplant-primary-pump" field="cooling_primary_pump_kpa" label="TPV pump pressure rise"
-            value={primaryPumpKpa} unit="kPa" onChange={onCoolingChange} />
+            value={primaryPumpKpa} unit="kPa" onChange={onPlantChange} />
           <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label="Tower pump pressure rise"
-            value={secondaryPumpKpa} unit="kPa" onChange={onCoolingChange} />
+            value={secondaryPumpKpa} unit="kPa" onChange={onPlantChange} />
+          <Knob id="powerplant-helium-pump" field="disk_helium_pump_kw" label="Helium pump electrical draw"
+            value={heliumPumpKw} unit="kW" onChange={onPlantChange} />
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
@@ -560,10 +564,14 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
             transformer efficiencies are typical rated values.
           </p>
           <p>
-            Pump electricity is flow times pressure rise divided by
+            Water pump electricity is flow times pressure rise divided by
             {" "}{percent(PUMP_WIRE_TO_WATER_EFFICIENCY)} wire-to-water efficiency.
             Set each pump to the differential pressure it must overcome at the modeled flow,
             including any lift from the tower basin to the water distribution system.
+          </p>
+          <p>
+            The Pneumatic Disk Sustentation Circuit supplies helium beneath the disks to support
+            them and keep them rotating slowly. Its pump load is entered directly as electrical draw.
           </p>
           <p>
             The Roy-Layinde et al. air-bridge model (Joule 8, 2135, 2024) gives

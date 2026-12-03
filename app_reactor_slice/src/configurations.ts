@@ -14,19 +14,20 @@ import { parseSlabLayers, type SlabLayerSpec } from "./slabShield";
 
 export type { WeightWindowsRun } from "./constants";
 
-export const COOLING_FIELDS = {
+export const PLANT_FIELDS = {
   cooling_wet_bulb_c: [0, 35, 0.5, 16],
   cooling_tower_approach_c: [1, 12, 0.5, 4],
   cooling_exchanger_approach_c: [0.5, 10, 0.5, 1.5],
   cooling_cell_resistance_k_cm2_per_w: [0, 20, 0.1, 1],
   cooling_primary_pump_kpa: [0, 250, 5, 50],
   cooling_secondary_pump_kpa: [0, 250, 5, 75],
+  disk_helium_pump_kw: [0, 100, 0.1, 0],
 } as const;
 
-export type CoolingKey = keyof typeof COOLING_FIELDS;
+export type PlantKey = keyof typeof PLANT_FIELDS;
 
 export const NUMERIC_FIELDS = {
-  ...COOLING_FIELDS,
+  ...PLANT_FIELDS,
   a: [1.0, 4.0, 0.1, 2.0],
   abs: [0, 0.5, 0.01, 0.01],
   refl: [0.1, 1.0, 0.1, 0.5],

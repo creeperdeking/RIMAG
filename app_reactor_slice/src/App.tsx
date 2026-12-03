@@ -12,7 +12,7 @@ import VisualisationTab from "./components/VisualisationTab";
 import ZoneChart, { columnPoses } from "./components/ZoneChart";
 import { LAYER_GROUPS, LAYER_MATCH_NOTE, TAB_KEYS, type LayerGroupId, type TabKey } from "./constants";
 import {
-  COOLING_FIELDS,
+  PLANT_FIELDS,
   LAYER_TITLES,
   NUMERIC_FIELDS,
   RELOAD_FRACTIONS,
@@ -23,7 +23,7 @@ import {
   reloadShare,
   snap,
   simulationColumns,
-  type CoolingKey,
+  type PlantKey,
   type NumericKey,
   type ReloadFraction,
   type Setup,
@@ -482,7 +482,7 @@ const Explorer: React.FC = () => {
     params.set("shell_emissivity", setup.shell_emissivity.toFixed(2));
     params.set("tpv_airbridge_cell", String(setup.tpv_airbridge_cell));
     params.set("tpv_cell_coverage_pct", String(Math.round(setup.tpv_cell_coverage_pct)));
-    for (const key of Object.keys(COOLING_FIELDS) as CoolingKey[]) {
+    for (const key of Object.keys(PLANT_FIELDS) as PlantKey[]) {
       params.set(key, setup[key].toFixed(1));
     }
     params.set("rimael_run_min", (Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67).toFixed(2));
@@ -1003,8 +1003,8 @@ const Explorer: React.FC = () => {
         tpvAreaM2={stackTpvAreaM2}
         cellCoverage={cellCoverage}
         cellEfficiencyPct={operatingPoint.efficiencyPct}
-        coolingSettings={setup}
-        onCoolingChange={setNumber}
+        plantSettings={setup}
+        onPlantChange={setNumber}
       />
     ),
     simulation: simulationTab,
