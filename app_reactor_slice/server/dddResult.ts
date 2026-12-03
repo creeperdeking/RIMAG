@@ -2,6 +2,7 @@ export type DisplacementDamage = {
   dddMeVPerG: number;
   dddCi95Pct: number | null;
   dddYears: number | null;
+  dddUnresolved?: boolean;
 };
 
 export type IngaasGammaDose = {
@@ -139,6 +140,7 @@ export function displacementDamageFromResultsim(
     dddMeVPerG,
     dddYears: doseYears != null && Number.isFinite(doseYears) ? doseYears : null,
     dddCi95Pct: Number.isFinite(fraction) ? fraction * 100 : null,
+    ...(record.ddd_unresolved === true ? { dddUnresolved: true } : {}),
   };
 }
 

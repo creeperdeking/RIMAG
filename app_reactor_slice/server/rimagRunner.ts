@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,6 +125,7 @@ let endedLaunchGen = -1;
 
 const AUTOREFINE_TARGET = 0.8;
 const AUTOREFINE_MAX_PASSES = 70;
+const AUTOREFINE_VERIFY_INTERVAL = 5;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -423,6 +424,7 @@ export function syncRimagSourcesIntoRunDir() {
     ["app_slice_design", "app_slice_design"],
     ["common_lib", "common_lib"],
     ["one_layer_disk_design", "one_layer_disk_design"],
+    ["scripts/srniel_GaAs_E722-19_compact.txt", "scripts/srniel_GaAs_E722-19_compact.txt"],
   ];
   for (const [from, to] of pairs) {
     const src = path.join(REPO_ROOT, from);
@@ -749,7 +751,7 @@ function resumeAutoRefine(item: QueueItem) {
       job.passStartedAt = exitRec.passStartedAt;
       job.containerName = exitRec.containerName;
     }
-    if (!same && !weightWindowsWrittenAfter(item.startedAt)) {
+    if (!same && readWeightWindowsMeta().autorefine_id !== item.id) {
       emit(
         "[runner] Autorefine was interrupted by a server reload. Starting that refine again from the weight windows on disk.",
       );
@@ -856,21 +858,49 @@ function isAutoRefinePayload(payload: unknown): boolean {
   return wwModeFromPayload(payload) === "autorefine";
 }
 
-/** Map queue-only modes (autorefine) to what simulation_app_slice.py accepts. */
-function payloadForRunner(payload: unknown): unknown {
-  if (!isAutoRefinePayload(payload)) return payload;
+function payloadForRunner(payload: unknown, item: QueueItem): unknown {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const overrides: Record<string, unknown> = {};
+  if (isAutoRefinePayload(payload)) {
+    const pass = job.autoRefinePass + 1;
+    const coverage = weightWindowsStatus().ingaasReachFraction ?? 0;
+    const verify = pass === 1 || pass % AUTOREFINE_VERIFY_INTERVAL === 0 || coverage < AUTOREFINE_TARGET;
+    Object.assign(overrides, {
+      weight_windows: "refine",
+      ww_autorefine_id: item.id,
+      ww_autorefine_pass: pass,
+      ww_verify_at_coverage: pass >= AUTOREFINE_MAX_PASSES ? 0 : verify ? AUTOREFINE_TARGET : null,
+    });
+  } else if (item.requiredWwSha256 && wwModeFromPayload(payload) === "use") {
+    overrides.ww_required_sha256 = item.requiredWwSha256;
+  } else {
+    return payload;
+  }
   const root = payload as Record<string, unknown>;
   if (root.simulation && typeof root.simulation === "object" && !Array.isArray(root.simulation)) {
     return {
       ...root,
       simulation: {
         ...(root.simulation as Record<string, unknown>),
-        weight_windows: "refine",
+        ...overrides,
       },
     };
   }
-  return { ...root, weight_windows: "refine" };
+  return { ...root, ...overrides };
+}
+
+function pinQueuedDddRuns(mapHash: string) {
+  const state = queueSnapshot();
+  for (const item of state.items) {
+    if (item.status !== "queued") continue;
+    const ww = wwModeFromPayload(item.payload);
+    if (isWwBuildMode(ww)) break;
+    if (ww === "use" && runModeFromPayload(item.payload) === "keff" &&
+        simulationRecordFromPayload(item.payload).particle_type !== "photon") {
+      item.requiredWwSha256 = mapHash;
+    }
+  }
+  saveQueue(state);
 }
 
 function gammaFromLogs(): Pick<QueueItemResult, "gammaKGy" | "gammaCi95Pct" | "gammaYears"> | null {
@@ -1154,17 +1184,17 @@ function finishQueueItem(
   if (advance) maybeStartNextFromQueue();
 }
 
-function weightWindowsWrittenAfter(sinceIso: string | null): boolean {
-  if (!sinceIso) return false;
-  const since = Date.parse(sinceIso);
-  if (!Number.isFinite(since)) return false;
+function readWeightWindowsMeta(): Record<string, unknown> {
   try {
-    const metaPath = path.join(RUN_DIR, WW_META_FILE);
-    if (!fs.existsSync(metaPath)) return false;
-    return fs.statSync(metaPath).mtimeMs >= since;
+    return JSON.parse(fs.readFileSync(path.join(RUN_DIR, WW_META_FILE), "utf8")) ?? {};
   } catch {
-    return false;
+    return {};
   }
+}
+
+function holdQueue() {
+  job.queuePaused = true;
+  writeQueuePaused(true);
 }
 
 function weightWindowsWrittenDuringPass(): boolean {
@@ -1223,8 +1253,16 @@ function onJobEnded(code: number, endedGen?: number) {
   }
 
   if (!stopped && effectiveCode === 0 && item && isAutoRefinePayload(item.payload)) {
-    job.autoRefinePass += 1;
-    if (itemId) setRefinePassesDone(itemId, job.autoRefinePass);
+    const meta = readWeightWindowsMeta();
+    const pass = metaNumber(meta, "autorefine_pass");
+    if (meta.autorefine_id !== item.id || pass == null || !Number.isInteger(pass) ||
+        pass < job.autoRefinePass || pass > job.autoRefinePass + 1 || pass < 1) {
+      holdQueue();
+      finishQueueItem(itemId, 1, "failed", { summary: "Autorefine did not save a map for this pass. Queue paused." }, false);
+      return;
+    }
+    job.autoRefinePass = pass;
+    setRefinePassesDone(item.id, pass);
     const ww = weightWindowsStatus();
     const frac = ww.ingaasReachFraction;
     const pctLabel = frac != null ? `${(100 * frac).toFixed(0)}%` : "unknown";
@@ -1236,15 +1274,26 @@ function onJobEnded(code: number, endedGen?: number) {
       `[runner] Autorefine pass ${job.autoRefinePass}: InGaAs ${reached ?? "—"} · ${pctLabel} (target ${(100 * AUTOREFINE_TARGET).toFixed(0)}%)`,
     );
 
-    if (frac != null && frac >= AUTOREFINE_TARGET) {
-      const base = attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload), item);
+    const verification = meta.verification as { passed?: boolean; surface_checkpoints?: boolean } | undefined;
+    const mapHash = meta.ww_sha256;
+    if (verification?.passed === true && typeof mapHash === "string") {
+      try {
+        const currentHash = createHash("sha256").update(fs.readFileSync(path.join(RUN_DIR, WW_FILE))).digest("hex");
+        if (currentHash !== mapHash) throw new Error("The verified map was replaced.");
+        pinQueuedDddRuns(mapHash);
+      } catch (error) {
+        holdQueue();
+        finishQueueItem(itemId, 1, "failed", { summary: `Could not pin the verified map. ${String(error)} Queue paused.` }, false);
+        return;
+      }
+      const checkpoints = verification.surface_checkpoints ? "collision and surface" : "collision";
       finishQueueItem(
         itemId,
         0,
         "done",
         {
-          ...base,
-          summary: `Autorefine reached InGaAs ${pctLabel}${reached ? ` (${reached})` : ""} after ${job.autoRefinePass} pass${job.autoRefinePass === 1 ? "" : "es"}`,
+          ...attachWwCoverage(resultFromLogs(), item.payload),
+          summary: `InGaAs dose verified on every sheet with ${checkpoints} checkpoints after ${pass} passes.`,
         },
         true,
       );
@@ -1252,22 +1301,22 @@ function onJobEnded(code: number, endedGen?: number) {
     }
 
     if (job.autoRefinePass >= AUTOREFINE_MAX_PASSES) {
-      const base = attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item.payload), item);
+      holdQueue();
       finishQueueItem(
         itemId,
-        0,
-        "done",
+        1,
+        "failed",
         {
-          ...base,
-          summary: `Autorefine stopped after ${AUTOREFINE_MAX_PASSES} passes (InGaAs ${pctLabel}; target ${(100 * AUTOREFINE_TARGET).toFixed(0)}%)`,
+          ...attachWwCoverage(resultFromLogs(), item.payload),
+          summary: `InGaAs dose unresolved after ${pass} passes. Mesh coverage ${pctLabel}. Queue paused.`,
         },
-        true,
+        false,
       );
       return;
     }
 
     // Autorefine is one queue item: keep looping even if Pause is on (Pause only blocks the next item).
-    emit("[runner] Autorefine: below target, starting another refine pass…");
+    emit("[runner] InGaAs dose is unverified. Starting another refine pass…");
     job.running = true;
     job.currentId = itemId;
     void sleep(2000).then(() => {
@@ -1281,9 +1330,7 @@ function onJobEnded(code: number, endedGen?: number) {
   let result: QueueItemResult | null = stopped
     ? { summary: "Stopped by user" }
     : attachStoredScoreScale(attachWwCoverage(attachStoredPmax(attachStoredDdd(attachStoredGamma(resultFromLogs(), item), item), item), item?.payload), item);
-  // Autorefine must reach InGaAs coverage (or hit max passes as "done") before the
-  // next queue item. A crashed/killed refine (e.g. exit 137) used to mark failed
-  // and still advance — hold the queue instead.
+  // A failed autorefine or a missing verified map must hold dependent runs.
   const autoRefineFailed =
     !stopped && status === "failed" && item != null && isAutoRefinePayload(item.payload);
   if (autoRefineFailed) {
@@ -1300,16 +1347,17 @@ function onJobEnded(code: number, endedGen?: number) {
         : "";
     result = {
       ...result,
-      summary: `Autorefine failed (exit ${code}${killHint}) · InGaAs ${pct}${reached ? ` (${reached})` : ""} · target ${(100 * AUTOREFINE_TARGET).toFixed(0)}%`,
+      summary: `Autorefine failed (exit ${code}${killHint}) · InGaAs mesh coverage ${pct}${reached ? ` (${reached})` : ""}`,
     };
-    job.queuePaused = true;
-    writeQueuePaused(true);
+    holdQueue();
     emit(
-      `[runner] Autorefine failed before InGaAs ≥ ${(100 * AUTOREFINE_TARGET).toFixed(0)}% (exit ${code}, coverage ${pct}${reached ? ` ${reached}` : ""}) — queue paused; next items will not start. Resume after fixing or re-queue autorefine.`,
+      `[runner] Autorefine failed before dose verification (exit ${code}, mesh coverage ${pct}). Queue paused.`,
     );
   }
 
-  finishQueueItem(itemId, effectiveCode, status, result, !stopped && !autoRefineFailed);
+  const pinnedRunFailed = status === "failed" && item?.requiredWwSha256 != null;
+  if (pinnedRunFailed) holdQueue();
+  finishQueueItem(itemId, effectiveCode, status, result, !stopped && !autoRefineFailed && !pinnedRunFailed);
 }
 
 export function stopSimulation(): boolean {
@@ -1479,6 +1527,7 @@ function failPreparedRun(item: QueueItem, error: unknown) {
   emit(`[runner] failed to prepare run: ${message}`);
   job.running = false;
   job.child = null;
+  if (isAutoRefinePayload(item.payload) || item.requiredWwSha256) holdQueue();
   // Advance on a later turn so a run dir that still rejects the copy fails
   // each queued item without recursing on the stack or killing this process.
   finishQueueItem(item.id, 1, "failed", { summary: message }, false);
@@ -1499,10 +1548,11 @@ function launchDockerJob(
 ) {
   if (!runnerEpochIsCurrent()) return;
   job.currentId = item.id;
+  if (!options.continueAutoRefine) job.autoRefinePass = 0;
   let runnerPayload: unknown;
   let threads: number;
   try {
-    runnerPayload = payloadForRunner(payload);
+    runnerPayload = payloadForRunner(payload, item);
     writeRunParams(runnerPayload);
     threads = threadsFromPayload(runnerPayload);
     fs.writeFileSync(
@@ -1519,9 +1569,6 @@ function launchDockerJob(
   job.currentId = item.id;
   job.suppressQueueAdvance = false;
   emit(`[runner] ----- ${new Date().toISOString()} -----`);
-  if (!options.continueAutoRefine) {
-    job.autoRefinePass = 0;
-  }
   const launchGen = ++job.launchGen;
   const containerName = `${CONTAINER_PREFIX}-${Date.now().toString(36)}-${launchGen}`;
   job.pendingContainerName = containerName;
@@ -1544,7 +1591,7 @@ function launchDockerJob(
 
   const autoNote =
     isAutoRefinePayload(payload) && !options.continueAutoRefine
-      ? " · autorefine until InGaAs ≥ 80%"
+      ? " · autorefine and verify InGaAs dose"
       : isAutoRefinePayload(payload)
         ? ` · autorefine pass ${job.autoRefinePass + 1}`
         : "";

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import openmc
 import openmc.deplete
 from typing import Any, List, Dict, Literal, Optional
 from common_lib.materials import MonitoredNuclide
 from common_lib.simlib import (
+    WW_FILE,
     add_xe135_to_geometry,
     calculate_source_strength,
     make_sim_photon_from_cells,
@@ -17,6 +20,12 @@ from common_lib.simlib import (
     run_sim_with_tallies,
     stochastic_volume_calculation,
     write_ww_meta,
+)
+from common_lib.ww_verification import (
+    read_ww_meta,
+    sha256_file,
+    transport_fingerprint,
+    verify_saved_map,
 )
 
 type RunMode = Literal[
@@ -59,11 +68,62 @@ def start_program(
     ww_energy_groups: int = 10,
     ddd_tallies_only: bool = False,
     material_frame=None,
+    ww_autorefine_id: str | None = None,
+    ww_autorefine_pass: int = 0,
+    ww_verify_at_coverage: float | None = None,
+    ww_required_sha256: str | None = None,
 ):
     ### Calculate core characteristics
 
     def cells_for(role: str) -> List[openmc.Cell]:
         return list(tracked_cells.get(role, []))
+
+    photovoltaic_cells = cells_for(material_choice.photovoltaic)
+    if ww_autorefine_id and (particle_type != "neutron" or not photovoltaic_cells):
+        raise SystemExit("Autorefine needs neutron transport and at least one InGaAs cell.")
+    meta = read_ww_meta() if weight_windows != "no" else {}
+    provenance = None
+    use_surface_checkpoints = False
+    if weight_windows != "no":
+        fingerprint = transport_fingerprint(
+            geometry, materials_dict, material_frame, ww_mesh_cm, ww_energy_groups
+        )
+        provenance = {"transport_fingerprint": fingerprint}
+        saved_fingerprint = meta.get("transport_fingerprint")
+        window_hash = sha256_file(WW_FILE) if Path(WW_FILE).is_file() else None
+        same_map = window_hash is not None and window_hash == meta.get("ww_sha256")
+        compatible = same_map and saved_fingerprint == fingerprint
+        if weight_windows == "refine" and (
+            (ww_autorefine_id and not compatible)
+            or (saved_fingerprint and not compatible)
+        ):
+            print("Weight-window map has no matching transport fingerprint. Seeding a new map.")
+            weight_windows = "seed"
+        if weight_windows == "use":
+            verification = meta.get("verification") or {}
+            if ww_required_sha256 is not None and (
+                window_hash != ww_required_sha256 or not compatible or not verification.get("passed")
+            ):
+                raise SystemExit("The queued keff run needs its verified weight-window map and matching transport inputs.")
+            if ww_required_sha256 is not None and batches < verification["batches_per_trial"]:
+                raise SystemExit(
+                    f"The verified map needs at least {verification['batches_per_trial']} keff batches "
+                    "to match the verification history budget."
+                )
+            if saved_fingerprint and not compatible:
+                raise SystemExit("The saved weight windows do not match these transport inputs. Seed a new map.")
+            if not saved_fingerprint and window_hash is not None:
+                print("Weight windows: using a legacy map without a transport fingerprint.")
+            use_surface_checkpoints = (
+                compatible and run_mode == "keff" and particle_type == "neutron"
+                and verification.get("passed") is True
+                and verification.get("surface_checkpoints") is True
+            )
+        if ww_autorefine_id:
+            provenance.update({
+                "autorefine_id": ww_autorefine_id,
+                "autorefine_pass": ww_autorefine_pass,
+            })
 
     core_characteristics = None
     if run_mode != "keff_notallies" and run_mode != "render" or print_characteristics:
@@ -128,14 +188,21 @@ def start_program(
             material_frame=material_frame,
         )
         run_keff_sim(geometry, settings, materials_dict)
-        write_ww_meta(
+        meta = write_ww_meta(
             pass_kind=getattr(settings, "_rimag_ww_kind", None)
             or ("seed" if weight_windows in ("generate", "seed") else "refine"),
             mesh_cm=ww_mesh_cm,
             energy_groups=ww_energy_groups,
             batches=int(settings.batches),
             material_frame=material_frame,
+            provenance=provenance,
         )
+        coverage = meta.get("ingaas_reach_fraction") or 0
+        if ww_autorefine_id and ww_verify_at_coverage is not None and coverage >= ww_verify_at_coverage:
+            verify_saved_map(
+                meta, geometry, materials_dict, photovoltaic_cells, bounding_box,
+                material_frame, ww_mesh_cm, ww_energy_groups, batches,
+            )
         # seed / refine stop here so the UI can iterate deep shields.
         # generate keeps the old one-shot behaviour: seed then tally with WW.
         if weight_windows in ("seed", "refine"):
@@ -160,6 +227,9 @@ def start_program(
         transport_photons=run_mode == "keff_gamma_dose",
         material_frame=material_frame,
     )
+    if use_surface_checkpoints:
+        settings.weight_window_checkpoints = {"collision": True, "surface": True}
+        print("Weight windows: applying verified collision and surface checkpoints.")
 
     ### Run simulation
 

@@ -159,6 +159,13 @@ class _OpenMCProgressReporter:
         self._last_k_unc = None
         self._active = False
         self._lost_bc_warnings = 0
+        self.diagnostics = {
+            "periodic_losses": 0,
+            "other_lost_particle_warnings": 0,
+            "discarded_generations": 0,
+            "peak_secondary_tracks": 0,
+            "split_limit_samples": [],
+        }
 
     def _step_weight(self, step: int) -> float:
         if step <= 0 or not self.generations_per_batch:
@@ -181,6 +188,17 @@ class _OpenMCProgressReporter:
     def feed_line(self, line: str) -> None:
         if not line.strip():
             return
+        if re.search(r"Secondary generation \d+ has \d+ tracks", line):
+            self.diagnostics["discarded_generations"] += 1
+        tracks = re.search(r"Secondary generation\s+\d+\s+tracks:\s*(\d+)", line)
+        if tracks:
+            self.diagnostics["peak_secondary_tracks"] = max(
+                self.diagnostics["peak_secondary_tracks"], int(tracks[1])
+            )
+        if "WW split limit at" in line:
+            self.diagnostics["split_limit_samples"].append(line.strip())
+        if "indexes cone layers" in line:
+            self._output.write(line + "\n")
 
         if "K EIGENVALUE SIMULATION" in line:
             self._active = True
@@ -208,11 +226,16 @@ class _OpenMCProgressReporter:
         if self._active and line.strip():
             if "Couldn't find particle after hitting periodic boundary" in line:
                 self._lost_bc_warnings += 1
+                self.diagnostics["periodic_losses"] = self._lost_bc_warnings
                 n = self._lost_bc_warnings
                 if n <= 5 or n % 200 == 0:
                     self._output.write(f"{line}  [#{n}]\n")
                     self._output.flush()
             else:
+                if "WARNING: " in line and (
+                    "lost particle" in line.lower() or "could not locate particle" in line.lower()
+                ):
+                    self.diagnostics["other_lost_particle_warnings"] += 1
                 self._output.write(line + "\n")
                 self._output.flush()
 
@@ -304,7 +327,8 @@ class _OpenMCProgressStream:
         return False
 
 
-def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False):
+def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False,
+            split_diagnostics=False):
     generate_XML(geometry, settings, tallies, materials_dict)
     if settings.run_mode == "volume":
         print("[OpenMC] Running stochastic volume calculations...")
@@ -323,7 +347,18 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False):
         sys.stdout = progress_stream
         sys.stderr = progress_stream
         try:
-            openmc.run(threads=threads, geometry_debug=geometry_debug)
+            split_diagnostics_env = "RIMAG_WW_SPLIT_DIAGNOSTICS"
+            previous = os.environ.get(split_diagnostics_env)
+            if split_diagnostics:
+                os.environ[split_diagnostics_env] = "1"
+            try:
+                openmc.run(threads=threads, geometry_debug=geometry_debug)
+            finally:
+                if split_diagnostics:
+                    if previous is None:
+                        os.environ.pop(split_diagnostics_env, None)
+                    else:
+                        os.environ[split_diagnostics_env] = previous
         except RuntimeError as exc:
             msg = str(exc).split("Abort(")[0].strip()
             raise RuntimeError(msg) from exc
@@ -331,6 +366,7 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False):
             sys.stdout = old_stdout
             sys.stderr = old_stderr
             reporter.finish()
+        return reporter.diagnostics
     else:
         openmc.run(threads=threads, geometry_debug=geometry_debug)
     # clean_directory()
@@ -926,21 +962,7 @@ def print_weight_windows_depth_summary(stats: dict, ingaas: dict | None = None) 
             f"InGaAs WW coverage: {hit}/{voxels} mesh cells "
             f"({frac:.1f}%); energy groups when reached {efrac:.1f}%"
         )
-        if hit <= 0:
-            print(
-                "No InGaAs mesh cell has a window. "
-                "A tally run leaves that dose as scored. "
-                "Refine until cells are reached, then run keff with weight_windows=use."
-            )
-        elif hit < voxels:
-            print(
-                "Empty InGaAs mesh cells score no neutrons. "
-                "A tally run multiplies the InGaAs dose by "
-                f"{voxels}/{hit} so the scored cells stand in for the whole sheet. "
-                "Refine until they are reached, then run keff with weight_windows=use."
-            )
-        else:
-            print("Every InGaAs mesh cell has a window.")
+        print("Mesh coverage reports available windows. Dose readiness requires scoring the InGaAs sheets.")
     else:
         spat = 100.0 * float(stats.get("spatial_coverage") or 0.0)
         outer = 100.0 * float(stats.get("outer_coverage") or 0.0)
@@ -970,7 +992,8 @@ def write_ww_meta(
     energy_groups: int,
     batches: int,
     material_frame=None,
-) -> None:
+    provenance: dict | None = None,
+) -> dict:
     """Record how weight_windows.h5 was produced (read by the Simulation tab)."""
     previous = 0
     path = Path(WW_META_FILE)
@@ -994,6 +1017,8 @@ def write_ww_meta(
         payload["conical_pitch_deg"] = float(material_frame.pitch_deg)
         payload["material_pitch_cm"] = float(material_frame.pitch_cm)
         payload["material_z_bins"] = max(0, len(material_frame.edges_cm) - 1)
+    if provenance:
+        payload.update(provenance)
     try:
         limit_saved_weight_windows(WW_FILE)
         depth = summarize_weight_windows(WW_FILE)
@@ -1023,11 +1048,24 @@ def write_ww_meta(
         print_weight_windows_depth_summary(depth, ingaas)
     except Exception as exc:
         print(f"Weight-window depth summary skipped: {exc}")
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    if provenance:
+        import hashlib
+
+        with open(WW_FILE, "rb") as stream:
+            payload["ww_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+    save_ww_meta(payload)
     print(
         f"Weight windows: {pass_kind} pass #{passes} → {WW_FILE} "
         f"(mesh {mesh_cm:g} cm, {energy_groups} energy groups)"
     )
+    return payload
+
+
+def save_ww_meta(payload: dict) -> None:
+    path = Path(WW_META_FILE)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def check_ww_mesh_is_inside_geometry(mesh, geometry, *, material_z_axis: bool = False):
@@ -1874,7 +1912,7 @@ def run_sim_with_tallies(
             ]
             + ([damage_tally] if damage_tally is not None else [])
         )
-    run_sim(geometry, settings, materials_dict, tallies, quiet=True)
+    diagnostics = run_sim(geometry, settings, materials_dict, tallies, quiet=True)
     print_tallies(
         source_strength,
         emitter_cells,
@@ -1886,6 +1924,11 @@ def run_sim_with_tallies(
         dose_time,
         ddd_tallies_only=ddd_tallies_only,
         weight_windows_on=bool(getattr(settings, "weight_windows_on", False)),
+        transport_incomplete=bool(
+            diagnostics["discarded_generations"]
+            or diagnostics["periodic_losses"]
+            or diagnostics["other_lost_particle_warnings"]
+        ),
     )
 
     # clean_directory()

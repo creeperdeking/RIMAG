@@ -29,6 +29,7 @@ export type QueueItemResult = {
   dddMeVPerG?: number | null;
   dddCi95Pct?: number | null;
   dddYears?: number | null;
+  dddUnresolved?: boolean;
   /** Wang remaining Pmax/Pmax0 over the same exposure. */
   pmaxRemaining?: number | null;
   pmaxCi95Pct?: number | null;
@@ -60,6 +61,8 @@ export type QueueItem = {
   containerName?: string | null;
   /** Autorefine passes that already finished. Survives a server reload. */
   refinePassesDone?: number;
+  /** Map approved by the preceding autorefine item for this DDD run. */
+  requiredWwSha256?: string;
 };
 
 export type SimQueueState = {
@@ -117,7 +120,7 @@ export function labelFromPayload(payload: unknown): string {
   const pitch = simulation.conical_pitch;
   const bits = [modeLabel];
   if (ww && ww !== "no") {
-    bits.push(ww === "autorefine" ? "ww=autorefine→80%" : `ww=${ww}`);
+    bits.push(`ww=${ww}`);
   }
   if (typeof batches === "number" && Number.isFinite(batches)) bits.push(`${batches} batches`);
   if (typeof pitch === "number" && Number.isFinite(pitch)) bits.push(`${pitch}°`);

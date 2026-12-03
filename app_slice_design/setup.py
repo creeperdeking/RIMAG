@@ -81,6 +81,11 @@ class AppSliceSimulationParams(BaseModel):
     # MAGIC weight-window mesh / groups for seed and refine passes.
     ww_mesh_cm: float = Field(default=15.0, gt=0)
     ww_energy_groups: int = Field(default=10, ge=1, le=200)
+    # Internal queue fields. A manual seed/refine still only generates a map.
+    ww_autorefine_id: str | None = None
+    ww_autorefine_pass: int = Field(default=0, ge=0)
+    ww_verify_at_coverage: float | None = Field(default=None, ge=0, le=1)
+    ww_required_sha256: str | None = None
     # Whole-stack thermal power [MW]. When set, the modeled period uses its
     # height share of this value instead of the thermodynamics-tab period heat,
     # so two geometries can be compared at the same stack power. Absent or

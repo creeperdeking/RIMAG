@@ -668,7 +668,7 @@ def _write_ddd_resultsim(
     yearly_ddd_photovoltaic_ci95_pct: float,
     batches: int,
     pmax: Optional[dict] = None,
-    score: IngaasScoreCorrection = UNKNOWN,
+    unresolved: bool = False,
 ) -> None:
     ddd_ci95p = (
         yearly_ddd_photovoltaic_ci95_pct / 100
@@ -678,6 +678,7 @@ def _write_ddd_resultsim(
     with open("resultsim.json", "w") as f:
         f.write("{\n")
         f.write(f'  "ddd": [{yearly_ddd_photovoltaic:.4e}],\n')
+        f.write(f'  "ddd_unresolved": {json.dumps(unresolved)},\n')
         if ddd_ci95p is None:
             f.write('  "ddd_ci95p": null,\n')
         else:
@@ -700,11 +701,6 @@ def _write_ddd_resultsim(
             f.write(
                 f'  "pmax_truncated": [{_json_sci(pmax["truncated_remaining"])}],\n'
             )
-        if score.applied:
-            f.write(f'  "ingaas_score_scale": {score.factor:.6g},\n')
-            if score.reached is not None and score.voxels is not None:
-                f.write(f'  "ingaas_reached": {score.reached},\n')
-                f.write(f'  "ingaas_voxels": {score.voxels},\n')
         f.write(f'  "n_batches": {batches}\n')
         f.write("}\n")
 
@@ -885,21 +881,18 @@ def _print_photovoltaic_ddd(
     photovoltaic_density,
     dose_time,
     batches,
-    score: IngaasScoreCorrection = UNKNOWN,
-    weight_windows_on: bool = False,
+    transport_incomplete: bool = False,
 ) -> None:
     ddd_photovoltaic = sp.get_tally(name="photovoltaic_ddd")
     normalized_ddd_photovoltaic, normalized_ddd_photovoltaic_sd = _tally_scalar_mean_sd(
         ddd_photovoltaic, ["flux"]
     )
     # EnergyFunctionFilter × flux → (MeV/g)·cm³ per source particle; /V → MeV/g/s.
-    # Empty InGaAs weight-window cells add nothing here and still sit in
-    # photovoltaic_slice_volume. score.factor puts the scored cells in their place.
+    # Mesh-window coverage is not a measurement of scored sheet volume.
     absolute_ddd_photovoltaic = (
         normalized_ddd_photovoltaic
         * source_strength
         / photovoltaic_slice_volume
-        * score.factor
     )  # MeV/g/s
     # dose_time is exposure length in seconds (e.g. 10 y → 10·365·86400 s).
     # Product is cumulative DDD over that exposure, not a per-year rate.
@@ -910,32 +903,34 @@ def _print_photovoltaic_ddd(
         if normalized_ddd_photovoltaic != 0
         else float("nan")
     )
+    unresolved = transport_incomplete or not np.all(ddd_photovoltaic.mean > 0)
     print("--------------------------------")
     print(f"Keff: {sp.keff:.6e}")
     print(f"Source strength: {source_strength:.4e} neutrons/second")
     print("--------------------------------")
     print("photovoltaic")
-    print(
-        f"Displacement damage: {ddd_over_dose_time:.4e} MeV/g "
-        f"over {dose_years:g} years "
-        f"(± {yearly_ddd_photovoltaic_ci95_pct:.2f}%, 95% CI)"
-    )
-    pmax = _print_photovoltaic_pmax(
-        _photovoltaic_pmax_report(
-            sp,
-            source_strength,
-            photovoltaic_slice_volume,
-            photovoltaic_density,
-            dose_time,
-            score,
-        ),
-        dose_years,
-    )
-    _print_ingaas_score_note(score, weight_windows_on)
+    _print_ddd_dose(ddd_over_dose_time, dose_years, yearly_ddd_photovoltaic_ci95_pct, unresolved)
+    pmax = None
+    if not unresolved:
+        pmax = _print_photovoltaic_pmax(
+            _photovoltaic_pmax_report(
+                sp, source_strength, photovoltaic_slice_volume, photovoltaic_density,
+                dose_time, UNKNOWN,
+            ),
+            dose_years,
+        )
     print("--------------------------------")
     _write_ddd_resultsim(
-        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax, score
+        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax,
+        unresolved=unresolved,
     )
+
+
+def _print_ddd_dose(dose, years, ci_pct, unresolved):
+    if unresolved:
+        print("InGaAs DDD unresolved: insufficient sheet scores or incomplete transport.")
+        return
+    print(f"Displacement damage: {dose:.4e} MeV/g over {years:g} years (± {ci_pct:.2f}%, 95% CI)")
 
 
 def print_tallies(
@@ -950,6 +945,7 @@ def print_tallies(
     ddd_tallies_only: bool = False,
     gamma_dose_only: bool = False,
     weight_windows_on: bool = False,
+    transport_incomplete: bool = False,
 ):
     sp = openmc.StatePoint(f"statepoint.{batches}.h5")
     k_eff = sp.keff  # keff (mean)
@@ -976,8 +972,7 @@ def print_tallies(
             photovoltaic_density,
             dose_time,
             batches,
-            score,
-            weight_windows_on,
+            transport_incomplete,
         )
         return
 
@@ -1073,7 +1068,6 @@ def print_tallies(
         normalized_ddd_photovoltaic
         * source_strength
         / photovoltaic_slice_volume
-        * score.factor  # MeV/g/s
     )
     # dose_time is exposure in seconds → cumulative MeV/g over that period.
     ddd_over_dose_time = absolute_ddd_photovoltaic * dose_time
@@ -1083,6 +1077,7 @@ def print_tallies(
         if normalized_ddd_photovoltaic != 0
         else float("nan")
     )
+    unresolved = transport_incomplete or not np.all(ddd_photovoltaic.mean > 0)
 
     absorption_photovoltaic = (
         normalized_absorption_photovoltaic
@@ -1111,23 +1106,16 @@ def print_tallies(
     print(f"Source strength: {source_strength:.4e} neutrons/second")
     print("--------------------------------")
     print("photovoltaic")
-    print(
-        f"Displacement damage: {ddd_over_dose_time:.4e} MeV/g "
-        f"over {dose_years:g} years "
-        f"(± {yearly_ddd_photovoltaic_ci95_pct:.2f}%, 95% CI)"
-    )
-    pmax = _print_photovoltaic_pmax(
-        _photovoltaic_pmax_report(
-            sp,
-            source_strength,
-            photovoltaic_slice_volume,
-            photovoltaic_density,
-            dose_time,
-            score,
-        ),
-        dose_years,
-    )
-    _print_ingaas_score_note(score, weight_windows_on)
+    _print_ddd_dose(ddd_over_dose_time, dose_years, yearly_ddd_photovoltaic_ci95_pct, unresolved)
+    pmax = None
+    if not unresolved:
+        pmax = _print_photovoltaic_pmax(
+            _photovoltaic_pmax_report(
+                sp, source_strength, photovoltaic_slice_volume, photovoltaic_density,
+                dose_time, UNKNOWN,
+            ),
+            dose_years,
+        )
     print(
         f"Absorption: {absorption_photovoltaic * dose_time:.4e} neutrons/cm3 "
         f"over {dose_years:g} years"
@@ -1150,5 +1138,6 @@ def print_tallies(
     print("--------------------------------")
 
     _write_ddd_resultsim(
-        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax, score
+        ddd_over_dose_time, yearly_ddd_photovoltaic_ci95_pct, batches, pmax,
+        unresolved=unresolved,
     )

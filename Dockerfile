@@ -48,6 +48,9 @@ RUN git apply /tmp/openmc-generation-track-cap.patch
 COPY docker/openmc-material-z-mesh.patch /tmp/openmc-material-z-mesh.patch
 RUN git apply /tmp/openmc-material-z-mesh.patch
 
+COPY docker/openmc-ww-split-diagnostics.patch /tmp/openmc-ww-split-diagnostics.patch
+RUN git apply /tmp/openmc-ww-split-diagnostics.patch
+
 # Default is every core. Pass OPENMC_BUILD_JOBS to keep a live simulation's cores.
 ARG OPENMC_BUILD_JOBS
 RUN mkdir build && cd build \

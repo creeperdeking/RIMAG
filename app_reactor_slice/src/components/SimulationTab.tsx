@@ -9,7 +9,7 @@ import React, {
   useState,
 } from "react";
 import { Alert, Button, Col, ProgressBar, Row } from "react-bootstrap";
-import { WEIGHT_WINDOWS, type WeightWindows, type WeightWindowsRun } from "../constants";
+import { WEIGHT_WINDOWS, type WeightWindows } from "../constants";
 import { appendLiveLog, createLiveLogBuffer, MAX_LIVE_LOG_LINES, type LiveLogBuffer } from "../liveLog";
 import {
   DEFAULT_SIMULATION_PARAMS,
@@ -20,7 +20,9 @@ import {
   type SimulationParams,
 } from "../configurations";
 import FastSlabModal from "./FastSlabModal";
-import RunQueueModal, { formatEndedAt, type QueueModalMode } from "./RunQueueModal";
+import RunQueueModal, {
+  formatEndedAt, type QueueModalMode, type QueuedSimulation, type QueuedSimulationInput,
+} from "./RunQueueModal";
 
 export type { SimulationParams };
 export { DEFAULT_SIMULATION_PARAMS };
@@ -68,6 +70,7 @@ type QueueItemResult = {
   gammaCi95Pct?: number | null;
   gammaYears?: number | null;
   dddMeVPerG?: number | null;
+  dddUnresolved?: boolean;
   dddCi95Pct?: number | null;
   dddYears?: number | null;
   pmaxRemaining?: number | null;
@@ -86,12 +89,12 @@ type QueueItemResult = {
 
 function simulationFromQueueItem(
   item: QueueItem,
-): (SimulationParams & { weight_windows?: string }) | null {
+): QueuedSimulationInput | null {
   const payload = item.payload;
   if (!payload || typeof payload !== "object") return null;
   const simulation = payload.simulation;
   if (!simulation || typeof simulation !== "object" || Array.isArray(simulation)) return null;
-  return simulation as SimulationParams & { weight_windows?: string };
+  return simulation as QueuedSimulationInput;
 }
 
 function columnsOfItem(item: QueueItem): SimulationColumnCount {
@@ -139,7 +142,7 @@ type QueueModalState = {
   mode: QueueModalMode;
   title: string;
   itemId: string | null;
-  simulation: SimulationParams & { weight_windows?: WeightWindowsRun | string };
+  simulation: QueuedSimulationInput;
   /** Disks this queue item builds. A new append starts at 1. */
   columns: SimulationColumnCount;
   result?: QueueItemResult | null;
@@ -505,7 +508,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   }, []);
 
   const appendWith = async (
-    simulation: SimulationParams & { weight_windows?: WeightWindowsRun },
+    simulation: QueuedSimulation,
     columns: SimulationColumnCount,
   ): Promise<boolean> => {
     setError(null);
@@ -664,7 +667,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     }
     const simulationRaw =
       full.payload && typeof full.payload === "object" && full.payload.simulation
-        ? (full.payload.simulation as SimulationParams & { weight_windows?: string })
+        ? (full.payload.simulation as QueuedSimulationInput)
         : { ...params };
     const editable = full.status === "queued";
     setQueueModal({
@@ -682,7 +685,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   };
 
   const onQueueModalSubmit = async (
-    simulation: SimulationParams & { weight_windows: WeightWindowsRun },
+    simulation: QueuedSimulation,
     columns: SimulationColumnCount,
   ) => {
     if (!queueModal) return;

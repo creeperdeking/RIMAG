@@ -21,6 +21,8 @@ import {
 import { FieldLabel, InfoTip } from "./SimulationFieldLabel";
 
 export type QueueModalMode = "append" | "edit" | "view";
+export type QueuedSimulation = Omit<SimulationParams, "weight_windows"> & { weight_windows: WeightWindowsRun };
+export type QueuedSimulationInput = Omit<SimulationParams, "weight_windows"> & { weight_windows?: string };
 
 /** Local clock time a past run finished, from the stored ISO timestamp. */
 export function formatEndedAt(iso: string | null | undefined): string | null {
@@ -44,6 +46,7 @@ type QueueResult = {
   gammaCi95Pct?: number | null;
   gammaYears?: number | null;
   dddMeVPerG?: number | null;
+  dddUnresolved?: boolean;
   dddCi95Pct?: number | null;
   dddYears?: number | null;
   pmaxRemaining?: number | null;
@@ -66,7 +69,7 @@ type Props = {
   title: string;
   setup: Setup;
   /** Seed form from the live calculator (append) or from a queue item. */
-  initialSimulation: SimulationParams & { weight_windows?: WeightWindowsRun | string };
+  initialSimulation: QueuedSimulationInput;
   /** Disks this run builds. Append passes the last queued run's count. */
   initialColumns: SimulationColumnCount;
   /** Thermodynamics-tab stack thermal power [MW], shown read-only. */
@@ -84,7 +87,7 @@ type Props = {
   error?: string | null;
   onHide: () => void;
   onSubmit?: (
-    simulation: SimulationParams & { weight_windows: WeightWindowsRun },
+    simulation: QueuedSimulation,
     columns: SimulationColumnCount,
   ) => void;
 };
@@ -95,13 +98,13 @@ const WW_OPTION_LABELS: Record<WeightWindowsRun, string> = {
   generate: "generate (legacy)",
   seed: "seed (MAGIC after analog keff)",
   refine: "refine (one MAGIC pass)",
-  autorefine: "autorefine (until InGaAs ≥ 80%)",
+  autorefine: "autorefine and verify InGaAs dose",
 };
 
 function applyWwPreset(
-  draft: SimulationParams & { weight_windows: WeightWindowsRun },
+  draft: QueuedSimulation,
   weight_windows: WeightWindowsRun,
-): SimulationParams & { weight_windows: WeightWindowsRun } {
+): QueuedSimulation {
   if (weight_windows === "seed") {
     return {
       ...draft,
@@ -129,8 +132,8 @@ function applyWwPreset(
 }
 
 function queueSimulationFromRaw(
-  raw: SimulationParams & { weight_windows?: WeightWindowsRun | string },
-): SimulationParams & { weight_windows: WeightWindowsRun } {
+  raw: QueuedSimulationInput,
+): QueuedSimulation {
   const base = normalizeSimulation(raw);
   const ww = typeof raw.weight_windows === "string" ? raw.weight_windows : base.weight_windows;
   const weight_windows = (WEIGHT_WINDOWS_RUN as readonly string[]).includes(ww)
@@ -346,7 +349,7 @@ function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
             : `${(100 * ingaas).toFixed(0)}%`
         }
       />
-      <div className="small text-secondary mb-2">The mark is the 80% target.</div>
+      <div className="small text-secondary mb-2">At 80% mesh coverage, autorefine starts checking the InGaAs dose.</div>
       {ingaas < 1 && (
         <Alert variant="warning" className="py-2 px-3 small mb-2">
           Empty InGaAs cells score no neutrons. A tally run multiplies the InGaAs dose by
@@ -507,14 +510,16 @@ const RunQueueModal: React.FC<Props> = ({
                 {result.gammaCi95Pct != null ? ` (± ${result.gammaCi95Pct.toFixed(2)}%, 95% CI)` : ""}
               </div>
             )}
-            {result?.dddMeVPerG != null && (
+            {result?.dddUnresolved || (result?.dddMeVPerG === 0 && result.dddCi95Pct == null) ? (
+              <div className="font-monospace mt-1">InGaAs DDD unresolved</div>
+            ) : result?.dddMeVPerG != null && (
               <div className="font-monospace mt-1">
                 InGaAs DDD {formatSci(result.dddMeVPerG)} MeV/g
                 {result.dddYears != null ? ` over ${formatDoseYears(result.dddYears)} years` : ""}
                 {result.dddCi95Pct != null ? ` (± ${result.dddCi95Pct.toFixed(2)}%, 95% CI)` : ""}
               </div>
             )}
-            {result?.pmaxRemaining != null && (
+            {result?.pmaxRemaining != null && !result.dddUnresolved && (
               <div className="font-monospace mt-1">
                 InGaAs Pmax {(100 * result.pmaxRemaining).toFixed(1)}% of initial
                 {result.pmaxYears != null ? ` over ${formatDoseYears(result.pmaxYears)} years` : ""}
@@ -540,7 +545,8 @@ const RunQueueModal: React.FC<Props> = ({
                   Baseline KX is provisional, folded for In0.68Ga0.32As. This cell is In0.53Ga0.47As.
                 </div>
               </div>
-            )}            {(result?.dddMeVPerG != null || result?.gammaKGy != null) &&
+            )}
+            {(result?.gammaKGy != null || ((result?.dddMeVPerG ?? 0) > 0 && !result?.dddUnresolved)) &&
               result?.ingaasScoreScale != null &&
               result.ingaasScoreScale > 1 && (
                 <Alert variant="secondary" className="py-2 px-3 small mt-2 mb-0">
@@ -551,7 +557,7 @@ const RunQueueModal: React.FC<Props> = ({
                     : "."}
                 </Alert>
               )}
-            {(result?.dddMeVPerG != null || result?.gammaKGy != null) &&
+            {result?.gammaKGy != null &&
               !(result?.ingaasScoreScale != null && result.ingaasScoreScale > 1) &&
               !(result?.ingaasReachFraction != null && result.ingaasReachFraction >= 1) && (
                 <Alert variant="warning" className="py-2 px-3 small mt-2 mb-0">
@@ -572,29 +578,12 @@ const RunQueueModal: React.FC<Props> = ({
             )}
             {result?.ingaasReachFraction != null && (
               <div className="font-monospace mt-2">
-                InGaAs coverage {(100 * result.ingaasReachFraction).toFixed(0)}%
+                InGaAs window coverage {(100 * result.ingaasReachFraction).toFixed(0)}%
                 {result.ingaasReached != null && result.ingaasVoxels != null
                   ? ` (${result.ingaasReached}/${result.ingaasVoxels} mesh cells)`
                   : ""}
-                {result.ingaasReachFraction < 0.8 ? (
-                  <span className="small text-secondary"> · target 80%</span>
-                ) : result.ingaasReachFraction < 1 ? (
-                  <span className="small text-secondary"> · target met, cells still empty</span>
-                ) : (
-                  <span className="small text-success"> · every cell reached</span>
-                )}
               </div>
             )}
-            {result?.ingaasReachFraction != null &&
-              result.ingaasReachFraction < 1 &&
-              result.dddMeVPerG == null &&
-              result.gammaKGy == null && (
-                <Alert variant="warning" className="py-2 px-3 small mt-2 mb-0">
-                  Empty InGaAs cells score no neutrons. A tally run with these windows
-                  multiplies the DDD, Pmax, and gamma dose by mesh cells over reached cells,
-                  so the scored cells stand in for the whole sheet.
-                </Alert>
-              )}
             {result?.ingaasEnergyFraction != null && (
               <div className="small text-secondary font-monospace">
                 InGaAs energy groups {(100 * result.ingaasEnergyFraction).toFixed(0)}%
@@ -800,7 +789,7 @@ const RunQueueModal: React.FC<Props> = ({
             info={
               <>
                 For deep shields (~15 orders of magnitude to the InGaAs), seed once, then refine (or use{" "}
-                <em>autorefine</em> to loop until ~80% of InGaAs mesh cells are reached) before the next queue
+                <em>autorefine</em> to refine and verify the dose on every InGaAs sheet) before the next queue
                 step. Then set tally mode to <em>use</em> for a tally run.
               </>
             }
@@ -834,11 +823,7 @@ const RunQueueModal: React.FC<Props> = ({
                 size="sm"
                 variant={draft.weight_windows === "autorefine" ? "primary" : "outline-primary"}
                 disabled={saving}
-                title={
-                  !wwPresent
-                    ? "No weight_windows.h5 yet — queue a seed first, or autorefine after one finishes"
-                    : "Keep refining until InGaAs mesh coverage reaches 80%"
-                }
+                title="Refine the windows and check dose scores on every InGaAs sheet"
                 onClick={() => setWeightWindows("autorefine")}
               >
                 Autorefine
@@ -885,12 +870,11 @@ const RunQueueModal: React.FC<Props> = ({
                 {draft.weight_windows === "autorefine" && (
                   <>
                     {" "}
-                    Repeats refine until InGaAs coverage reaches 80% (or 70 passes), then the queue continues.
-                    If a refine pass crashes (non-zero exit), the queue pauses so the next run does not start
-                    with incomplete windows.
+                    The queue continues when two independent runs verify the saved map.
+                    It pauses if verification still fails after 70 passes.
                   </>
                 )}
-                {(draft.weight_windows === "refine" || draft.weight_windows === "autorefine") &&
+                {draft.weight_windows === "refine" &&
                   !wwPresent && (
                     <>
                       {" "}

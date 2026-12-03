@@ -1,0 +1,42 @@
+diff --git a/src/weight_windows.cpp b/src/weight_windows.cpp
+--- a/src/weight_windows.cpp
++++ b/src/weight_windows.cpp
+@@ -1,9 +1,11 @@
+ #include "openmc/weight_windows.h"
+
+ #include <algorithm>
++#include <atomic>
+ #include <cassert>
+ #include <cmath>
++#include <cstdlib>
+ #include <set>
+ #include <string>
+
+ #include "openmc/tensor.h"
+@@ -1014,10 +1016,25 @@
+   // dead band so that the branch taken is insensitive to bit-level differences
+   // in the window bounds (see WEIGHT_WINDOW_REL_TOL).
+   if (weight > weight_window.upper_weight * (1.0 + WEIGHT_WINDOW_REL_TOL)) {
+     // do not further split the particle if above the limit
+-    if (p.n_split() >= settings::max_history_splits)
++    if (p.n_split() >= settings::max_history_splits) {
++      // Verification runs request a bounded sample of places where the
++      // history limit prevents a split. Normal transport keeps the fast path.
++      static const bool diagnostics =
++        std::getenv("RIMAG_WW_SPLIT_DIAGNOSTICS") != nullptr;
++      if (diagnostics) {
++        static std::atomic<unsigned long long> blocked {0};
++        auto count = blocked.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (count <= 8 || (count & (count - 1)) == 0) {
++          const auto& r = p.r();
++          warning(fmt::format(
++            "WW split limit at ({:.3g}, {:.3g}, {:.3g}) cm, {:.3g} eV, sample {}",
++            r.x, r.y, r.z, p.E(), count));
++        }
++      }
+       return;
++    }
+
+     // Dividing by the same dead-banded bound used in the branch condition
+     // keeps the number of splits stable when the weight-to-bound ratio sits
+     // within rounding of an exact integer, which the weight window arithmetic
