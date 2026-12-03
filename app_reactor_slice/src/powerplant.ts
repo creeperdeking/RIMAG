@@ -1,5 +1,6 @@
 import type { PlantKey, Setup } from "./configurations";
 import { INGAAS_CELL_TEMP_MAX_C, INGAAS_CELL_TEMP_MIN_C, ingaasEfficiencyAtCellTemp } from "./data/tpvEmpiricalLimits";
+import { calculateTpvResistance } from "./tpvColdPlate";
 
 /**
  * Rated efficiencies of the electrical plant after the cells.
@@ -31,6 +32,7 @@ type PowerplantInputs = {
   cellCoverage: number;
   /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
+  cellIndex: number;
   plantSettings: Pick<Setup, PlantKey>;
 };
 
@@ -143,16 +145,16 @@ export function calculatePowerplant(plant: PowerplantInputs) {
     cooling_wet_bulb_c: wetBulbC,
     cooling_tower_approach_c: towerApproachC,
     cooling_exchanger_approach_c: hxApproachC,
-    cooling_cell_resistance_k_cm2_per_w: cellResistanceKCm2PerW,
     cooling_primary_pump_kpa: primaryPumpKpa,
     cooling_secondary_pump_kpa: secondaryPumpKpa,
     disk_helium_pump_kw: heliumPumpKw,
   } = plantSettings;
+  const cellResistance = calculateTpvResistance(plant.cellIndex);
   const cooling = solveCooling(plant, {
     wetBulbC,
     towerApproachC,
     hxApproachC,
-    cellResistanceKCm2PerW,
+    cellResistanceKCm2PerW: cellResistance.totalKCm2PerW,
   });
 
   const heat = conversion(1, 1 - THERMAL_LOSS);
@@ -173,6 +175,7 @@ export function calculatePowerplant(plant: PowerplantInputs) {
 
   return {
     ...plant,
+    cellResistance,
     cooling,
     heat,
     cells,

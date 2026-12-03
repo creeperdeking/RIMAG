@@ -1,11 +1,18 @@
 import { useId } from "react";
 import { Modal } from "react-bootstrap";
-import { AIRBRIDGE_CELLS } from "../data/tpvEmpiricalLimits";
+import {
+  CONTACT_PITCH_UM,
+  CONTACT_WIDTH_UM,
+  STEEL_PLATE_MM,
+  VACUUM_GAP_NM,
+  WATER_FILM_W_M2_K,
+  type calculateTpvResistance,
+} from "../tpvColdPlate";
 
 type Props = {
   show: boolean;
   onHide: () => void;
-  cellIndex: number;
+  resistance: ReturnType<typeof calculateTpvResistance>;
   cellTemp: string;
   waterTemp: string;
   heatFlux: string;
@@ -14,12 +21,10 @@ type Props = {
 const CONTACTS = [64, 144, 224, 304];
 
 export function TpvColdPlateModal({
-  show, onHide, cellIndex, cellTemp, waterTemp, heatFlux,
+  show, onHide, resistance, cellTemp, waterTemp, heatFlux,
 }: Props) {
   const id = useId();
-  const cell = AIRBRIDGE_CELLS[cellIndex] ?? AIRBRIDGE_CELLS[0];
-  const absorber = cell.id === "0.74" ? "InGaAs" : "InGaAsP";
-  const thickness = cell.id === "1.10" ? "1.5" : "2";
+  const { cell, absorber, absorberThicknessUm, contributions, totalKCm2PerW } = resistance;
 
   return (
     <Modal show={show} onHide={onHide} size="lg" centered scrollable aria-labelledby={`${id}-heading`}>
@@ -39,7 +44,7 @@ export function TpvColdPlateModal({
               <desc id={`${id}-description`}>
                 Emitter radiation reaches the semiconductor through vacuum. Waste heat travels
                 through gold rear contacts past the vacuum gaps, then through the gold mirror and
-                0.2 mm steel plate into well mixed cooling water.
+                {STEEL_PLATE_MM} mm steel plate into well mixed cooling water.
               </desc>
               <defs>
                 <marker id={`${id}-radiation`} markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
@@ -85,11 +90,11 @@ export function TpvColdPlateModal({
                 <text x="369" y="44">Vacuum on emitter side</text>
                 <text x="369" y="64" fill="#6a4e95" fontSize="14">Incoming radiation</text>
                 <text x="369" y="96">Front contact grid</text>
-                <text x="369" y="127">{absorber} absorber · {cell.label} · {thickness} µm</text>
+                <text x="369" y="127">{absorber} absorber · {cell.label} · {absorberThicknessUm} µm</text>
                 <text x="369" y="152">Membrane support</text>
-                <text x="369" y="178">Air-bridge gap in vacuum · 570 nm</text>
+                <text x="369" y="178">Air-bridge gap in vacuum · {VACUUM_GAP_NM} nm</text>
                 <text x="369" y="201">Gold rear contacts and mirror</text>
-                <text x="369" y="227">Steel plate · 0.2 mm</text>
+                <text x="369" y="227">Steel plate · {STEEL_PLATE_MM} mm</text>
                 <text x="369" y="280">Well mixed cooling water</text>
               </g>
               <text x="34" y="325" fill="#a64912" fontSize="14">Waste heat follows the solid contacts into the coolant</text>
@@ -101,11 +106,32 @@ export function TpvColdPlateModal({
             {" "}The modeled plant assembly uses a steel backing beneath the rear mirror.
           </figcaption>
         </figure>
-        <dl className="row row-cols-1 row-cols-sm-3 mb-0 gx-3 gy-2">
+        <dl className="row row-cols-1 row-cols-sm-3 mb-3 gx-3 gy-2">
           <div className="col"><dt className="small text-secondary">Cell temperature</dt><dd className="mb-0">{cellTemp}</dd></div>
           <div className="col"><dt className="small text-secondary">Mixed water temperature</dt><dd className="mb-0">{waterTemp}</dd></div>
           <div className="col"><dt className="small text-secondary">Waste heat flux</dt><dd className="mb-0">{heatFlux}</dd></div>
         </dl>
+        <table className="table table-sm small mb-2">
+          <caption className="caption-top pt-0">Calculated thermal resistance per unit cell area</caption>
+          <thead>
+            <tr><th scope="col">Heat path</th><th scope="col" className="text-end">K·cm²/W</th></tr>
+          </thead>
+          <tbody>
+            {contributions.map(({ layer, resistance }) => (
+              <tr key={layer}>
+                <td>{layer}</td><td className="text-end">{resistance.toPrecision(3)}</td>
+              </tr>
+            ))}
+            <tr className="fw-semibold">
+              <td>Total cell to water</td><td className="text-end">{totalKCm2PerW.toPrecision(3)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="small text-secondary mb-0">
+          Rear contacts are {CONTACT_WIDTH_UM} µm wide on a {CONTACT_PITCH_UM} µm pitch.
+          The model assumes perfectly bonded interfaces and a water film coefficient of
+          {" "}{WATER_FILM_W_M2_K.toLocaleString()} W/m²·K over the full wetted footprint.
+        </p>
       </Modal.Body>
     </Modal>
   );

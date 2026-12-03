@@ -429,6 +429,7 @@ const Explorer: React.FC = () => {
     tpvAreaM2: stackTpvAreaM2,
     cellCoverage,
     cellEfficiencyPct: operatingPoint.efficiencyPct,
+    cellIndex: setup.tpv_airbridge_cell,
     plantSettings: setup,
   });
 
@@ -1005,7 +1006,7 @@ const Explorer: React.FC = () => {
     designer: designerTab,
     thermophotovoltaics: thermophotovoltaicsTab,
     thermodynamic: thermodynamicTab,
-    powerplant: <PowerplantTab plant={powerplant} cellIndex={setup.tpv_airbridge_cell} onPlantChange={setNumber} />,
+    powerplant: <PowerplantTab plant={powerplant} onPlantChange={setNumber} />,
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
     compute: <ComputeTab />,

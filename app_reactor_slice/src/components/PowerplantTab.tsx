@@ -24,7 +24,6 @@ type Plant = ReturnType<typeof calculatePowerplant>;
 
 type Props = {
   plant: Plant;
-  cellIndex: number;
   onPlantChange: (key: PlantKey, value: number) => void;
 };
 
@@ -222,18 +221,17 @@ function Reading({ label, value }: { label: string; value: string }) {
   );
 }
 
-export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange }) => {
+export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
   const [coldPlateOpen, setColdPlateOpen] = useState(false);
   const {
     thermalKw, cellEfficiencyPct, plantSettings, cooling, heat, cells, inverter,
     mediumVoltage, highVoltage, fuelShare, primaryPumpKw, secondaryPumpKw,
-    totalLoadKw, grossGridKw, exportKw, importKw, afterFansAndPumpsShare,
+    totalLoadKw, grossGridKw, exportKw, importKw, afterFansAndPumpsShare, cellResistance,
   } = plant;
   const {
     cooling_wet_bulb_c: wetBulbC,
     cooling_tower_approach_c: towerApproachC,
     cooling_exchanger_approach_c: hxApproachC,
-    cooling_cell_resistance_k_cm2_per_w: cellResistanceKCm2PerW,
     cooling_primary_pump_kpa: primaryPumpKpa,
     cooling_secondary_pump_kpa: secondaryPumpKpa,
     disk_helium_pump_kw: heliumPumpKw,
@@ -391,8 +389,6 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
             value={towerApproachC} unit="°C" onChange={onPlantChange} />
           <Knob id="powerplant-hx-approach" field="cooling_exchanger_approach_c" label="Plate exchanger approach"
             value={hxApproachC} unit="°C" onChange={onPlantChange} />
-          <Knob id="powerplant-tpv-resistance" field="cooling_cell_resistance_k_cm2_per_w" label="Cell thermal resistance"
-            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={onPlantChange} />
           <Knob id="powerplant-primary-pump" field="cooling_primary_pump_kpa" label="TPV pump pressure rise"
             value={primaryPumpKpa} unit="kPa" onChange={onPlantChange} />
           <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label="Tower pump pressure rise"
@@ -402,7 +398,8 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
-            Cell temperature rise above the mean water temperature is
+            Calculated cell-to-water resistance is {cellResistance.totalKCm2PerW.toPrecision(3)} K·cm²/W.
+            The cell temperature rise above the mean water temperature is
             {" "}{Number(cooling.tpvRiseC.toPrecision(2))} K.
             {cooling.efficiencyTempC != null && cooling.efficiencyTempC !== cooling.cellTempC &&
               ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
@@ -414,7 +411,8 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
             The model spreads incoming heat uniformly over both TPV faces. Only the area covered by
             cells produces electricity. Heat from the uncovered area goes directly to the cold plate
             water. The cell temperature rise is the waste heat flux through the active cell area
-            multiplied by the area-specific cell-to-water resistance.
+            multiplied by the resistance shown in the TPV cold plate cross section. Across the
+            vacuum gap, the conduction path goes through the rear contact grid.
           </p>
           <p>
             The water loops on both sides of the plate exchanger use the same flow, sized for a
@@ -446,7 +444,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
       <TpvColdPlateModal
         show={coldPlateOpen}
         onHide={() => setColdPlateOpen(false)}
-        cellIndex={cellIndex}
+        resistance={cellResistance}
         cellTemp={cellTemp}
         waterTemp={degrees(cooling.waterAvgC)}
         heatFlux={cellHeatFlux}
