@@ -18,58 +18,17 @@
   background: #fff;
 }
 
-.plant-board-header,
-.plant-legend,
-.plant-legend span {
-  display: flex;
-  align-items: center;
-}
-
-.plant-board-header {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  padding: 1rem 1.25rem 0.85rem;
-}
-
-.plant-board h2,
 .plant-controls h2 {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 650;
 }
 
-.plant-legend {
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-  color: var(--plant-muted);
-  font-size: 0.77rem;
-}
-
-.plant-legend span {
-  gap: 0.35rem;
-}
-
-.plant-legend i {
-  width: 1.1rem;
-  border-top: 2px solid;
-}
-
-.plant-key--thermal { color: var(--plant-thermal); }
-.plant-key--electric { color: var(--plant-electric); }
-.plant-key--supply { color: var(--plant-supply); }
-.plant-legend .plant-key--return {
-  color: var(--plant-return);
-  border-top-style: dashed;
-}
-
 .plant-totals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  border-top: 1px solid var(--plant-frame);
   border-bottom: 1px solid var(--plant-frame);
-  background: #fff;
 }
 
 .plant-totals > div {

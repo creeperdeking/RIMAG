@@ -260,16 +260,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange
 
   return (
     <div className="powerplant">
-      <section className="plant-board" aria-labelledby="plant-diagram-title">
-        <header className="plant-board-header">
-          <h2 id="plant-diagram-title">Plant schematic</h2>
-          <div className="plant-legend" role="group" aria-label="Flow colors">
-            <span><i className="plant-key--thermal" /> Heat</span>
-            <span><i className="plant-key--electric" /> Electricity</span>
-            <span><i className="plant-key--supply" /> Water supply</span>
-            <span><i className="plant-key--return" /> Water return</span>
-          </div>
-        </header>
+      <section className="plant-board" aria-label="Plant schematic">
         <dl className="plant-totals">
           <div className="plant-total--thermal">
             <dt>Reactor thermal power</dt>
