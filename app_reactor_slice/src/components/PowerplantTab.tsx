@@ -33,6 +33,9 @@ const THERMAL_LOSS = 0.015;
 type Props = {
   /** Stack thermal power in kW. Null when the layer pitch is undefined. */
   thermalKw: number | null;
+  /** Total TPV surface in m² across both faces of all slices and columns. */
+  tpvAreaM2: number | null;
+  cellCoverage: number;
   /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
 };
@@ -62,8 +65,8 @@ type CoolingInputs = {
   wetBulbC: number;
   towerApproachC: number;
   hxApproachC: number;
-  /** TPV-side thermal resistance between the water and the cell [°C/MW of waste heat]. */
-  tpvResistanceCPerMw: number;
+  /** Area-specific resistance between the cell and cooling water [K·cm²/W]. */
+  cellResistanceKCm2PerW: number;
 };
 
 type CoolingResult = {
@@ -73,10 +76,12 @@ type CoolingResult = {
   returnC: number;
   waterAvgC: number;
   flowLps: number;
-  tpvRiseC: number;
-  cellTempC: number;
+  activeCellAreaM2: number | null;
+  cellHeatFluxWPerCm2: number | null;
+  tpvRiseC: number | null;
+  cellTempC: number | null;
   /** Cell temperature passed to the measured efficiency coefficient, limited to 20–75 °C. */
-  efficiencyTempC: number;
+  efficiencyTempC: number | null;
   wasteKw: number;
   fanKw: number;
   efficiencyPct: number;
@@ -88,32 +93,39 @@ type CoolingResult = {
  * air with fans. Tower water leaves at the wet bulb plus the tower approach and
  * returns 5 K warmer. Cell-loop supply is
  * the tower water plus the exchanger approach, and the water in front of the
- * cell is the average of that supply and the 5 K warmer return. The TPV-side
- * resistance adds a small rise from that average to the cell. Waste heat
- * depends on cell efficiency, so the two are solved together.
+ * cell is the average of that supply and the 5 K warmer return. The rise
+ * from water to cell depends on the heat flux through the active cell area.
+ * Heat from uncovered surface goes straight to the cold plate water.
  */
 function solveCooling(
-  thermalKw: number | null,
-  modelEfficiencyPct: number,
+  { thermalKw, tpvAreaM2, cellCoverage, cellEfficiencyPct: modelEfficiencyPct }: Props,
   inputs: CoolingInputs,
 ): CoolingResult {
   const towerOutC = inputs.wetBulbC + inputs.towerApproachC;
   const supplyC = towerOutC + inputs.hxApproachC;
+  const activeCellAreaM2 = tpvAreaM2 == null ? null : tpvAreaM2 * cellCoverage;
+  const heatToTpvKw = (thermalKw ?? 0) * (1 - THERMAL_LOSS);
+  const heatToCellsKw = heatToTpvKw * cellCoverage;
+  const heatToUncoveredKw = heatToTpvKw - heatToCellsKw;
   let efficiencyPct = modelEfficiencyPct;
   let wasteKw = 0;
   let flowLps = 0;
   let returnC = supplyC;
   let waterAvgC = supplyC;
-  let tpvRiseC = 0;
-  let cellTempC = supplyC;
-  let efficiencyTempC = supplyC;
+  let cellHeatFluxWPerCm2: number | null = null;
+  let tpvRiseC: number | null = null;
+  let cellTempC: number | null = null;
+  let efficiencyTempC: number | null = null;
   for (let pass = 0; pass < 16; pass += 1) {
-    const heatToCellsKw = thermalKw == null ? 0 : thermalKw * (1 - THERMAL_LOSS);
-    wasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
+    const cellWasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
+    wasteKw = cellWasteKw + heatToUncoveredKw;
     flowLps = wasteKw > 0 ? wasteKw / (WATER_KJ_PER_KG_K * HX_RISE_K) : 0;
     returnC = supplyC + (wasteKw > 0 ? HX_RISE_K : 0);
     waterAvgC = supplyC + (wasteKw > 0 ? HX_RISE_K / 2 : 0);
-    tpvRiseC = (wasteKw / 1000) * inputs.tpvResistanceCPerMw;
+    if (activeCellAreaM2 == null || activeCellAreaM2 <= 0) break;
+    // Convert kW/m² to W/cm² before applying the area-specific resistance.
+    cellHeatFluxWPerCm2 = cellWasteKw / (10 * activeCellAreaM2);
+    tpvRiseC = cellHeatFluxWPerCm2 * inputs.cellResistanceKCm2PerW;
     cellTempC = waterAvgC + tpvRiseC;
     efficiencyTempC = Math.min(INGAAS_CELL_TEMP_MAX_C, Math.max(INGAAS_CELL_TEMP_MIN_C, cellTempC));
     efficiencyPct = ingaasEfficiencyAtCellTemp(modelEfficiencyPct, efficiencyTempC);
@@ -125,6 +137,8 @@ function solveCooling(
     returnC,
     waterAvgC,
     flowLps,
+    activeCellAreaM2,
+    cellHeatFluxWPerCm2,
     tpvRiseC,
     cellTempC,
     efficiencyTempC,
@@ -311,20 +325,21 @@ function Reading({ label, value }: { label: string; value: string }) {
   );
 }
 
-export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct }) => {
+export const PowerplantTab: React.FC<Props> = (plant) => {
+  const { thermalKw, cellEfficiencyPct, cellCoverage } = plant;
   const [wetBulbC, setWetBulbC] = useState(16);
   const [towerApproachC, setTowerApproachC] = useState(4);
   const [hxApproachC, setHxApproachC] = useState(1.5);
-  const [tpvResistanceCPerMw, setTpvResistanceCPerMw] = useState(0.22);
-  const cooling = solveCooling(thermalKw, cellEfficiencyPct, {
+  const [cellResistanceKCm2PerW, setCellResistanceKCm2PerW] = useState(1);
+  const cooling = solveCooling(plant, {
     wetBulbC,
     towerApproachC,
     hxApproachC,
-    tpvResistanceCPerMw,
+    cellResistanceKCm2PerW,
   });
 
   const heat = conversion(1, 1 - THERMAL_LOSS);
-  const cells = conversion(heat.output, cooling.efficiencyPct / 100);
+  const cells = conversion(heat.output, cellCoverage * cooling.efficiencyPct / 100);
   const inverter = conversion(cells.output, INVERTER_EFFICIENCY);
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
@@ -335,6 +350,13 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
 
   const power = (fraction: number) => powerOf(thermalKw, fraction);
   const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
+  const cellTemp = cooling.cellTempC == null ? "—" : degrees(cooling.cellTempC);
+  const cellArea = cooling.activeCellAreaM2 == null
+    ? "—"
+    : `${cooling.activeCellAreaM2.toLocaleString(undefined, { maximumSignificantDigits: 4 })} m²`;
+  const cellHeatFlux = cooling.cellHeatFluxWPerCm2 == null
+    ? "—"
+    : `${cooling.cellHeatFluxWPerCm2.toPrecision(3)} W/cm²`;
   const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
   const conversionDetail = (efficiency: number, loss: number) => (
     <>{percent(efficiency)} efficient <span className="plant-loss">{power(loss)} loss</span></>
@@ -363,7 +385,10 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
           </div>
           <div className="plant-total--electric">
             <dt>Net grid export</dt>
-            <dd>{power(station.output)} <small>{percent(station.output)} of fuel heat</small></dd>
+            <dd>
+              {power(station.output)}
+              {thermalKw != null && thermalKw > 0 && <small>{percent(station.output)} of fuel heat</small>}
+            </dd>
           </div>
         </dl>
         <p className="plant-scroll-hint">Scroll the diagram to follow the plant to the grid.</p>
@@ -383,7 +408,12 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
                 name="TPV cells"
                 voltage="1,500 V DC"
                 power={power(cells.output)}
-                detail={<>{percent(cooling.efficiencyPct / 100)} efficient <span className="plant-loss">Cells at {degrees(cooling.cellTempC)}</span></>}
+                detail={cooling.cellTempC == null ? "Cell temperature unavailable" : (
+                  <>
+                    {percent(cooling.efficiencyPct / 100)} cell efficiency
+                    <span className="plant-loss">Cells at {cellTemp}</span>
+                  </>
+                )}
                 link="electric"
               />
               <PlantStage
@@ -429,6 +459,8 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
                 <Reading label="Supply in" value={degrees(cooling.supplyC)} />
                 <Reading label="Return out" value={degrees(cooling.returnC)} />
                 <Reading label="Mean water" value={degrees(cooling.waterAvgC)} />
+                <Reading label="Active cell area" value={cellArea} />
+                <Reading label="Waste heat flux" value={cellHeatFlux} />
               </WaterNode>
               <WaterNode symbol="exchanger" name="Plate exchanger" next>
                 <Reading label="Approach" value={degrees(hxApproachC)} />
@@ -461,16 +493,25 @@ export const PowerplantTab: React.FC<Props> = ({ thermalKw, cellEfficiencyPct })
             value={towerApproachC} unit="°C" onChange={setTowerApproachC} />
           <Knob id="powerplant-hx-approach" label="Plate exchanger approach" min={0.5} max={10} step={0.5}
             value={hxApproachC} unit="°C" onChange={setHxApproachC} />
-          <Knob id="powerplant-tpv-resistance" label="TPV thermal resistance" min={0} max={2} step={0.01}
-            value={tpvResistanceCPerMw} unit="°C/MW" digits={2} onChange={setTpvResistanceCPerMw} />
+          <Knob id="powerplant-tpv-resistance" label="Cell thermal resistance" min={0} max={20} step={0.1}
+            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={setCellResistanceKCm2PerW} />
         </div>
-        <div className="plant-cell-note">
-          The cells run {degrees(cooling.tpvRiseC)} above the mean cold plate water temperature.
-          {cooling.efficiencyTempC !== cooling.cellTempC &&
-            ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
-        </div>
+        {cooling.tpvRiseC != null && (
+          <div className="plant-cell-note">
+            Cell temperature rise above the mean water temperature is
+            {" "}{Number(cooling.tpvRiseC.toPrecision(2))} K.
+            {cooling.efficiencyTempC != null && cooling.efficiencyTempC !== cooling.cellTempC &&
+              ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
+          </div>
+        )}
         <details className="plant-assumptions">
           <summary>Model assumptions</summary>
+          <p>
+            The model spreads incoming heat uniformly over both TPV faces. Only the area covered by
+            cells produces electricity. Heat from the uncovered area goes directly to the cold plate
+            water. The cell temperature rise is the waste heat flux through the active cell area
+            multiplied by the area-specific cell-to-water resistance.
+          </p>
           <p>
             The water loops on both sides of the plate exchanger use the same flow, sized for a
             {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses

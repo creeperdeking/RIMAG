@@ -412,12 +412,14 @@ const Explorer: React.FC = () => {
     layout.fuelArea,
     oppositeArea,
   ]);
-  // Both TPV faces count. 1 W/cm² over 1 m² is 10 kW. Cell coverage scales that density.
+  // Both TPV faces count. 1 W/cm² over 1 m² is 10 kW.
   const cellCoverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
-  const slicePower = 2 * operatingPoint.powerWPerCm2 * cellCoverage * 10 * oppositeArea * columns;
+  const sliceTpvAreaM2 = 2 * oppositeArea * columns;
+  const slicePower = operatingPoint.powerWPerCm2 * cellCoverage * 10 * sliceTpvAreaM2;
   const nSlices = layerCm === null ? null : setup.stack_m / (layerCm / 100);
   const stackPower = nSlices === null ? null : slicePower * nSlices;
-  const sliceThermalKw = 2 * operatingPoint.absorbedWPerCm2 * 10 * oppositeArea * columns;
+  const stackTpvAreaM2 = nSlices === null ? null : sliceTpvAreaM2 * nSlices;
+  const sliceThermalKw = operatingPoint.absorbedWPerCm2 * 10 * sliceTpvAreaM2;
   const thermalPower = nSlices === null ? null : sliceThermalKw * nSlices;
 
   // -- Fuel / materials -----------------------------------------------------
@@ -991,7 +993,12 @@ const Explorer: React.FC = () => {
     thermophotovoltaics: thermophotovoltaicsTab,
     thermodynamic: thermodynamicTab,
     powerplant: (
-      <PowerplantTab thermalKw={thermalPower} cellEfficiencyPct={operatingPoint.efficiencyPct} />
+      <PowerplantTab
+        thermalKw={thermalPower}
+        tpvAreaM2={stackTpvAreaM2}
+        cellCoverage={cellCoverage}
+        cellEfficiencyPct={operatingPoint.efficiencyPct}
+      />
     ),
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
