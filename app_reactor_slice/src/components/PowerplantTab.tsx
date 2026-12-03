@@ -343,7 +343,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               <div className="plant-cooling-label">
                 <h3>Cooling circuit</h3>
                 <strong className="plant-reading">
-                  {thermalKw == null ? "—" : `${(cooling.flowLps / 1000).toFixed(3)} m³/s`}
+                  {thermalKw == null ? "—" : `${(cooling.flowLps / 1000).toFixed(1)} m³/s`}
                 </strong>
                 <span>Per loop · {HX_RISE_K} K design rise</span>
               </div>
