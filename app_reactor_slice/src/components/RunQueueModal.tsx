@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
+import { formatPowerMw } from "../../shared/powerDisplay";
 import {
   NSM_MATERIALS,
   PARTICLE_TYPES,
@@ -1041,7 +1042,7 @@ const RunQueueModal: React.FC<Props> = ({
             step="any"
             placeholder={
               defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-                ? `auto ≈ ${(defaultThermalPowerMw * columnPowerFactor).toPrecision(4)} MWth`
+                ? `auto ≈ ${formatPowerMw(defaultThermalPowerMw * columnPowerFactor, "thermal")}`
                 : "thermodynamics-tab period"
             }
             value={draft.thermal_power_mw ?? ""}
@@ -1058,10 +1059,10 @@ const RunQueueModal: React.FC<Props> = ({
           />
           <div className="small text-secondary mt-1">
             {setup.period_thermal_w > 0
-              ? `${Number(((setup.period_thermal_w * columnPowerFactor) / 1e6).toPrecision(4))} MWth in the modeled period, from the thermodynamics tab`
+              ? `${formatPowerMw((setup.period_thermal_w * columnPowerFactor) / 1e6, "thermal")} in the modeled period, from the thermodynamics tab`
               : "The thermodynamics tab has no TPV heat for this geometry."}
             {defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-              ? ` (${Number((defaultThermalPowerMw * columnPowerFactor).toPrecision(4))} MWth over the stack).`
+              ? ` (${formatPowerMw(defaultThermalPowerMw * columnPowerFactor, "thermal")} over the stack).`
               : "."}{" "}
             Shell {setup.shell_temp_c.toFixed(0)} °C.
           </div>

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { formatPowerMw } from "../shared/powerDisplay";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, "..");
@@ -138,9 +139,9 @@ export function labelFromPayload(payload: unknown): string {
   const overrideMw = simulation.thermal_power_mw;
   const thermalW = setup.period_thermal_w;
   if (typeof overrideMw === "number" && Number.isFinite(overrideMw) && overrideMw > 0) {
-    bits.push(`${Number(overrideMw.toPrecision(4))} MWth`);
+    bits.push(formatPowerMw(overrideMw, "thermal"));
   } else if (typeof thermalW === "number" && Number.isFinite(thermalW) && thermalW > 0) {
-    bits.push(`${Number((thermalW / 1e6).toPrecision(4))} MWth/period`);
+    bits.push(`${formatPowerMw(thermalW / 1e6, "thermal")}/period`);
   }
   return bits.join(" · ");
 }

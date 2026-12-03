@@ -3,6 +3,7 @@ import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
 import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
+import { formatPowerMw } from "../../shared/powerDisplay";
 import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
 import { MAX_DISK_RPS, buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
@@ -74,12 +75,9 @@ function rampCommandKw(appliedKw: number, targetKw: number, ratedKw: number, mod
   return targetKw;
 }
 
-/** Whole-reactor electricity, always in megawatts. Above 10 MW the decimal is rounded away. */
+/** Whole-reactor electricity, always in megawatts. */
 function formatElectricMw(kw: number): string {
-  if (!Number.isFinite(kw)) return "—";
-  const mw = kw / 1000;
-  if (mw > 10) return `${Math.round(mw)} MWe`;
-  return `${Number(mw.toPrecision(4))} MWe`;
+  return formatPowerMw(kw / 1000, "electric");
 }
 
 export type LiveSample = {

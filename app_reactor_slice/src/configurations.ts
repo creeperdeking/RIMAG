@@ -13,6 +13,7 @@ import type { LayerRow } from "./geometry";
 import { parseSlabLayers, type SlabLayerSpec } from "./slabShield";
 
 export type { WeightWindowsRun } from "./constants";
+export { formatPower, type PowerKind } from "../shared/powerDisplay";
 
 export const PLANT_FIELDS = {
   cooling_wet_bulb_c: [0, 35, 0.5, 16],
@@ -376,15 +377,6 @@ export function normalizeSetup(data: unknown): Setup {
     values.simulation.nsm_material,
   );
   return values;
-}
-
-export type PowerKind = "thermal" | "electric";
-
-export function formatPower(kw: number | null, kind: PowerKind): string {
-  if (kw === null) return "—";
-  const suffix = kind === "thermal" ? "th" : "e";
-  if (kw >= 1000) return `${Number((kw / 1000).toPrecision(4))} MW${suffix}`;
-  return `${Number(kw.toPrecision(4))} kW${suffix}`;
 }
 
 export function reloadShare(label: string): number {
