@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
+import { TpvColdPlateModal } from "./TpvColdPlateModal";
 
 import { PLANT_FIELDS, formatPower, type PlantKey, type PowerKind } from "../configurations";
 import {
@@ -23,6 +24,7 @@ type Plant = ReturnType<typeof calculatePowerplant>;
 
 type Props = {
   plant: Plant;
+  cellIndex: number;
   onPlantChange: (key: PlantKey, value: number) => void;
 };
 
@@ -178,24 +180,34 @@ function WaterNode({
   name,
   children,
   next = false,
+  onOpen,
 }: {
   symbol: EquipmentName;
   name: string;
   children: React.ReactNode;
   next?: boolean;
+  onOpen?: () => void;
 }) {
   return (
     <section className={`plant-water-node plant-water-node--${symbol}`}>
-      <div className="plant-machine">
-        <Equipment name={symbol} />
-        {next && (
-          <span className="plant-water-pipes" aria-hidden="true">
-            <span className="plant-wire plant-wire--return" />
-            <span className="plant-wire plant-wire--supply" />
-          </span>
-        )}
-      </div>
-      <h3>{name}</h3>
+      {onOpen ? (
+        <button type="button" className="plant-node-trigger" aria-haspopup="dialog"
+          aria-label={`View ${name} cross section`} onClick={onOpen}>
+          <span className="plant-machine"><Equipment name={symbol} /></span>
+          <span className="plant-node-title">{name} <span aria-hidden="true">↗</span></span>
+        </button>
+      ) : (
+        <>
+          <div className="plant-machine"><Equipment name={symbol} /></div>
+          <h3>{name}</h3>
+        </>
+      )}
+      {next && (
+        <span className="plant-water-pipes" aria-hidden="true">
+          <span className="plant-wire plant-wire--return" />
+          <span className="plant-wire plant-wire--supply" />
+        </span>
+      )}
       <dl className="plant-water-readings">{children}</dl>
     </section>
   );
@@ -210,7 +222,8 @@ function Reading({ label, value }: { label: string; value: string }) {
   );
 }
 
-export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
+export const PowerplantTab: React.FC<Props> = ({ plant, cellIndex, onPlantChange }) => {
+  const [coldPlateOpen, setColdPlateOpen] = useState(false);
   const {
     thermalKw, cellEfficiencyPct, plantSettings, cooling, heat, cells, inverter,
     mediumVoltage, highVoltage, fuelShare, primaryPumpKw, secondaryPumpKw,
@@ -343,7 +356,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 <strong className="plant-reading">{thermalKw == null ? "—" : `${cooling.flowLps.toFixed(0)} L/s`}</strong>
                 <span>Per loop · {HX_RISE_K} K design rise</span>
               </div>
-              <WaterNode symbol="coldPlate" name="TPV cold plate" next>
+              <WaterNode symbol="coldPlate" name="TPV cold plate" next onOpen={() => setColdPlateOpen(true)}>
                 <Reading label="Supply in" value={degrees(cooling.supplyC)} />
                 <Reading label="Return out" value={degrees(cooling.returnC)} />
                 <Reading label="Mean water" value={degrees(cooling.waterAvgC)} />
@@ -443,6 +456,14 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
           </p>
         </details>
       </section>
+      <TpvColdPlateModal
+        show={coldPlateOpen}
+        onHide={() => setColdPlateOpen(false)}
+        cellIndex={cellIndex}
+        cellTemp={cellTemp}
+        waterTemp={degrees(cooling.waterAvgC)}
+        heatFlux={cellHeatFlux}
+      />
     </div>
   );
 };

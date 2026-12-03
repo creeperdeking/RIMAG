@@ -1005,7 +1005,7 @@ const Explorer: React.FC = () => {
     designer: designerTab,
     thermophotovoltaics: thermophotovoltaicsTab,
     thermodynamic: thermodynamicTab,
-    powerplant: <PowerplantTab plant={powerplant} onPlantChange={setNumber} />,
+    powerplant: <PowerplantTab plant={powerplant} cellIndex={setup.tpv_airbridge_cell} onPlantChange={setNumber} />,
     simulation: simulationTab,
     visualisation: <VisualisationTab />,
     compute: <ComputeTab />,
