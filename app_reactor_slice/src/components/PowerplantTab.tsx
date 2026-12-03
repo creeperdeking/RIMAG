@@ -19,8 +19,8 @@ import {
 const INVERTER_EFFICIENCY = 0.988;
 const MV_TRANSFORMER_EFFICIENCY = 0.992;
 const HV_TRANSFORMER_EFFICIENCY = 0.996;
-/** Share of the electricity left after cooling loads that the rest of the plant uses. */
-const SELF_CONSUMPTION = 0.01;
+/** Fixed electrical draw for plant systems other than the cooling fans and pumps. */
+const OTHER_PLANT_LOAD_KW = 1000;
 /** Assumed combined efficiency of the pump, drive, and motor. */
 const PUMP_WIRE_TO_WATER_EFFICIENCY = 0.75;
 /**
@@ -357,12 +357,15 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
   const fuelShare = (kw: number) => thermalKw != null && thermalKw > 0 ? kw / thermalKw : 0;
-  const fanShare = fuelShare(cooling.fanKw);
-  const primaryPumpShare = fuelShare(pumpPowerKw(cooling.flowLps, primaryPumpKpa));
-  const secondaryPumpShare = fuelShare(pumpPowerKw(cooling.flowLps, secondaryPumpKpa));
-  const coolingShare = fanShare + primaryPumpShare + secondaryPumpShare;
-  const station = conversion(Math.max(0, highVoltage.output - coolingShare), 1 - SELF_CONSUMPTION);
-  const importShare = Math.max(0, coolingShare - highVoltage.output);
+  const primaryPumpKw = pumpPowerKw(cooling.flowLps, primaryPumpKpa);
+  const secondaryPumpKw = pumpPowerKw(cooling.flowLps, secondaryPumpKpa);
+  const coolingLoadKw = cooling.fanKw + primaryPumpKw + secondaryPumpKw;
+  const totalLoadKw = coolingLoadKw + OTHER_PLANT_LOAD_KW;
+  const grossGridKw = thermalKw == null ? null : thermalKw * highVoltage.output;
+  const gridBalanceKw = grossGridKw == null ? null : grossGridKw - totalLoadKw;
+  const exportKw = gridBalanceKw == null ? null : Math.max(0, gridBalanceKw);
+  const importKw = gridBalanceKw == null ? 0 : Math.max(0, -gridBalanceKw);
+  const afterCoolingShare = Math.max(0, highVoltage.output - fuelShare(coolingLoadKw));
 
   const power = (fraction: number) => powerOf(thermalKw, fraction);
   const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
@@ -405,8 +408,8 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
           <div className="plant-total--electric">
             <dt>Net grid export</dt>
             <dd>
-              {power(station.output)}
-              {thermalKw != null && thermalKw > 0 && <small>{percent(station.output)} of fuel heat</small>}
+              {powerOf(exportKw, 1)}
+              {thermalKw != null && thermalKw > 0 && <small>{percent(fuelShare(exportKw ?? 0))} of fuel heat</small>}
             </dd>
           </div>
         </dl>
@@ -469,7 +472,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
                 symbol="grid"
                 name="Grid"
                 voltage="150 kV AC"
-                power={power(station.output)}
+                power={powerOf(exportKw, 1)}
                 detail="Net after plant loads"
               />
             </ol>
@@ -498,20 +501,22 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
               <section className="plant-station">
                 <h3>Plant electrical loads</h3>
                 <dl>
-                  <Reading label="Cooling tower fans" value={lossReading(fanShare, highVoltage.output)} />
-                  <Reading label="Primary pump (TPV)" value={lossReading(primaryPumpShare, highVoltage.output)} />
-                  <Reading label="Secondary pump (tower)" value={lossReading(secondaryPumpShare, highVoltage.output)} />
-                  <Reading label="Other plant loads" value={lossReading(station.loss, station.input)} />
-                  {importShare > 0 && <Reading label="Grid import needed" value={power(importShare)} />}
-                  <Reading label="Total draw" value={lossReading(coolingShare + station.loss, highVoltage.output)} />
+                  <Reading label="Cooling tower fans" value={lossReading(fuelShare(cooling.fanKw), highVoltage.output)} />
+                  <Reading label="Primary pump (TPV)" value={lossReading(fuelShare(primaryPumpKw), highVoltage.output)} />
+                  <Reading label="Secondary pump (tower)" value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output)} />
+                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterCoolingShare)} · ${formatPower(OTHER_PLANT_LOAD_KW)}`} />
+                  {importKw > 0 && <Reading label="Grid import needed" value={formatPower(importKw)} />}
+                  <Reading label="Total draw" value={grossGridKw == null
+                    ? "—"
+                    : `${lossPercent(fuelShare(totalLoadKw), highVoltage.output)} · ${formatPower(totalLoadKw)}`} />
                 </dl>
               </section>
             </div>
           </div>
         </div>
         <p className="plant-loss-note">
-          Loss percentages use the power entering each stage. Other plant loads use the power left
-          after the fans and pumps.
+          Loss percentages use the power entering each stage. The fixed plant draw is shown as a
+          percentage of the power left after the fans and pumps.
         </p>
       </section>
 
@@ -551,7 +556,7 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
             The water loops on both sides of the plate exchanger use the same flow, sized for a
             {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses
             {" "}{FAN_KW_PER_WASTE_KW * 1000} kW of fan power per MW of rejected heat. Other plant loads
-            use {percent(SELF_CONSUMPTION)} of the electricity left after the fans and pumps. Inverter and
+            draw a fixed {formatPower(OTHER_PLANT_LOAD_KW)}. Inverter and
             transformer efficiencies are typical rated values.
           </p>
           <p>
