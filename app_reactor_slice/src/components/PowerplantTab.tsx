@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
 
-import { formatPower } from "../configurations";
+import { COOLING_FIELDS, formatPower, type CoolingKey, type Setup } from "../configurations";
 import {
   AIRBRIDGE_CELL_TEMPERATURE_C,
   INGAAS_CELL_TEMP_MAX_C,
@@ -38,6 +38,8 @@ type Props = {
   cellCoverage: number;
   /** Air-bridge efficiency at the model cell temperature, in percent. */
   cellEfficiencyPct: number;
+  coolingSettings: Pick<Setup, CoolingKey>;
+  onCoolingChange: (key: CoolingKey, value: number) => void;
 };
 
 const percent = (fraction: number): string => {
@@ -152,30 +154,30 @@ const degrees = (value: number): string => `${value.toFixed(1)} °C`;
 
 const Knob: React.FC<{
   id: string;
+  field: CoolingKey;
   label: string;
-  min: number;
-  max: number;
-  step: number;
   value: number;
   unit: string;
-  digits?: number;
-  onChange: (value: number) => void;
-}> = ({ id, label, min, max, step, value, unit, digits = 1, onChange }) => (
-  <div className="powerplant-knob">
-    <div className="d-flex justify-content-between gap-2">
-      <label className="mb-0" htmlFor={id}>{label}</label>
-      <span className="fw-semibold">{value.toFixed(digits)} {unit}</span>
+  onChange: Props["onCoolingChange"];
+}> = ({ id, field, label, value, unit, onChange }) => {
+  const [min, max, step] = COOLING_FIELDS[field];
+  return (
+    <div className="powerplant-knob">
+      <div className="d-flex justify-content-between gap-2">
+        <label className="mb-0" htmlFor={id}>{label}</label>
+        <span className="fw-semibold">{value.toFixed(1)} {unit}</span>
+      </div>
+      <Form.Range
+        id={id}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => onChange(field, Number(event.target.value))}
+      />
     </div>
-    <Form.Range
-      id={id}
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(event) => onChange(Number(event.target.value))}
-    />
-  </div>
-);
+  );
+};
 
 const equipment = {
   reactor: (
@@ -326,11 +328,13 @@ function Reading({ label, value }: { label: string; value: string }) {
 }
 
 export const PowerplantTab: React.FC<Props> = (plant) => {
-  const { thermalKw, cellEfficiencyPct, cellCoverage } = plant;
-  const [wetBulbC, setWetBulbC] = useState(16);
-  const [towerApproachC, setTowerApproachC] = useState(4);
-  const [hxApproachC, setHxApproachC] = useState(1.5);
-  const [cellResistanceKCm2PerW, setCellResistanceKCm2PerW] = useState(1);
+  const { thermalKw, cellEfficiencyPct, cellCoverage, coolingSettings, onCoolingChange } = plant;
+  const {
+    cooling_wet_bulb_c: wetBulbC,
+    cooling_tower_approach_c: towerApproachC,
+    cooling_exchanger_approach_c: hxApproachC,
+    cooling_cell_resistance_k_cm2_per_w: cellResistanceKCm2PerW,
+  } = coolingSettings;
   const cooling = solveCooling(plant, {
     wetBulbC,
     towerApproachC,
@@ -499,14 +503,14 @@ export const PowerplantTab: React.FC<Props> = (plant) => {
       <section className="plant-controls" aria-labelledby="plant-controls-title">
         <h2 id="plant-controls-title">Cooling settings</h2>
         <div className="plant-controls-grid">
-          <Knob id="powerplant-wet-bulb" label="Ambient wet bulb" min={0} max={35} step={0.5}
-            value={wetBulbC} unit="°C" onChange={setWetBulbC} />
-          <Knob id="powerplant-tower-approach" label="Cooling tower approach" min={1} max={12} step={0.5}
-            value={towerApproachC} unit="°C" onChange={setTowerApproachC} />
-          <Knob id="powerplant-hx-approach" label="Plate exchanger approach" min={0.5} max={10} step={0.5}
-            value={hxApproachC} unit="°C" onChange={setHxApproachC} />
-          <Knob id="powerplant-tpv-resistance" label="Cell thermal resistance" min={0} max={20} step={0.1}
-            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={setCellResistanceKCm2PerW} />
+          <Knob id="powerplant-wet-bulb" field="cooling_wet_bulb_c" label="Ambient wet bulb"
+            value={wetBulbC} unit="°C" onChange={onCoolingChange} />
+          <Knob id="powerplant-tower-approach" field="cooling_tower_approach_c" label="Cooling tower approach"
+            value={towerApproachC} unit="°C" onChange={onCoolingChange} />
+          <Knob id="powerplant-hx-approach" field="cooling_exchanger_approach_c" label="Plate exchanger approach"
+            value={hxApproachC} unit="°C" onChange={onCoolingChange} />
+          <Knob id="powerplant-tpv-resistance" field="cooling_cell_resistance_k_cm2_per_w" label="Cell thermal resistance"
+            value={cellResistanceKCm2PerW} unit="K·cm²/W" onChange={onCoolingChange} />
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
