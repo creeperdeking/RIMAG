@@ -1,5 +1,8 @@
-import { useId, useState, type ReactElement, type SVGProps } from "react";
-import { OverlayTrigger, Tooltip } from "react-bootstrap";
+import {
+  cloneElement, useId, useMemo, useRef, useState,
+  type FocusEventHandler, type PointerEvent, type PointerEventHandler, type ReactElement, type SVGProps,
+} from "react";
+import { Overlay, Tooltip, type OverlayProps } from "react-bootstrap";
 import {
   CONTACT_PITCH_UM,
   CONTACT_WIDTH_UM,
@@ -83,22 +86,75 @@ const LAYER_TIPS = {
   water: { title: "Cooling water", detail: "Water removes heat from the steel. The thermal model represents it at the mean coolant temperature." },
 } satisfies Record<string, LayerTip>;
 
-function LayerTooltip({ tip, hoverOnly, children }: { tip: LayerTip; hoverOnly?: boolean; children: ReactElement }) {
+type LayerTriggerProps = {
+  onPointerEnter?: PointerEventHandler<Element>;
+  onPointerMove?: PointerEventHandler<Element>;
+  onPointerLeave?: PointerEventHandler<Element>;
+  onPointerCancel?: PointerEventHandler<Element>;
+  onFocus?: FocusEventHandler<HTMLElement>;
+  onBlur?: FocusEventHandler<HTMLElement>;
+};
+
+function LayerTooltip({ tip, hoverOnly, children }: {
+  tip: LayerTip;
+  hoverOnly?: boolean;
+  children: ReactElement<LayerTriggerProps>;
+}) {
   const id = useId();
+  const [hovering, setHovering] = useState(false);
+  const [focusedElement, setFocusedElement] = useState<HTMLElement | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+  const updatePosition = useRef<(() => void) | null>(null);
+  const pointerTarget = useMemo(() => ({
+    getBoundingClientRect: () => new DOMRect(pointer.current.x, pointer.current.y, 0, 0),
+  }), []);
+  const popperConfig = useMemo<OverlayProps["popperConfig"]>(() => ({
+    strategy: "fixed",
+    modifiers: [{
+      name: "followLayerPointer",
+      enabled: true,
+      phase: "write",
+      fn: () => {},
+      effect: ({ instance }) => {
+        updatePosition.current = () => { void instance.update(); };
+        return () => { updatePosition.current = null; };
+      },
+    }],
+  }), []);
+
+  const followPointer = (event: PointerEvent<Element>) => {
+    if (event.pointerType === "touch") return;
+    pointer.current = { x: event.clientX, y: event.clientY };
+    if (!hovering) setHovering(true);
+    updatePosition.current?.();
+  };
+
   return (
-    <OverlayTrigger
-      placement="auto"
-      trigger={hoverOnly ? "hover" : ["hover", "focus"]}
-      delay={{ show: 120, hide: 0 }}
-      overlay={
+    <>
+      {cloneElement(children, {
+        onPointerEnter: followPointer,
+        onPointerMove: followPointer,
+        onPointerLeave: () => setHovering(false),
+        onPointerCancel: () => setHovering(false),
+        onFocus: hoverOnly ? undefined : (event) => setFocusedElement(event.currentTarget),
+        onBlur: hoverOnly ? undefined : () => setFocusedElement(null),
+      })}
+      <Overlay
+        show={hovering || focusedElement !== null}
+        target={hovering ? pointerTarget : focusedElement}
+        placement={hovering ? "right-start" : "top"}
+        offset={hovering ? [6, 12] : [0, 8]}
+        popperConfig={popperConfig}
+        containerPadding={8}
+        flip
+        transition={false}
+      >
         <Tooltip id={id} className="tpv-layer-tooltip">
           <strong className="d-block">{tip.title}</strong>
           {tip.detail}
         </Tooltip>
-      }
-    >
-      {children}
-    </OverlayTrigger>
+      </Overlay>
+    </>
   );
 }
 
