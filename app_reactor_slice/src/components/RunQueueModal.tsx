@@ -291,9 +291,33 @@ function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
   );
 }
 
-function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
+function formatElapsed(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days) return `${days}d ${hours}h ${minutes}m`;
+  if (hours) return `${hours}h ${minutes}m ${seconds}s`;
+  return `${minutes}m ${seconds}s`;
+}
+
+function LiveWwCoverage({
+  startedAt,
+  finishedAt,
+}: {
+  startedAt: string | null;
+  finishedAt: string | null;
+}) {
   const [status, setStatus] = useState<WwLive | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (finishedAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [finishedAt]);
 
   useEffect(() => {
     let stop = false;
@@ -318,14 +342,41 @@ function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
   }, []);
 
   const ready = status != null && coverageBelongs(status.updatedAt, startedAt);
+  const startedMs = startedAt ? Date.parse(startedAt) : NaN;
+  const finishedMs = finishedAt ? Date.parse(finishedAt) : NaN;
+  const elapsedEnd = Number.isFinite(finishedMs) ? finishedMs : now;
+  const startLabel = Number.isFinite(startedMs)
+    ? new Intl.DateTimeFormat(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(startedMs)
+    : null;
+  const elapsedLabel = Number.isFinite(startedMs)
+    ? formatElapsed(elapsedEnd - startedMs)
+    : null;
+  const timing = startLabel && elapsedLabel
+    ? `Started ${startLabel} · Total time ${elapsedLabel}`
+    : null;
   if (!loaded) {
-    return <p className="small text-secondary mb-0">Reading the latest weight-window coverage…</p>;
+    return (
+      <>
+        {timing && <p className="small text-secondary mb-2">{timing}</p>}
+        <p className="small text-secondary mb-0">Reading the latest weight-window coverage…</p>
+      </>
+    );
   }
   if (!ready || status.ingaasReachFraction == null) {
     return (
-      <p className="small text-secondary mb-0">
-        The first pass is still running. Coverage shows here when that pass finishes.
-      </p>
+      <>
+        {timing && <p className="small text-secondary mb-2">{timing}</p>}
+        <p className="small text-secondary mb-0">
+          The first pass is still running. Coverage shows here when that pass finishes.
+        </p>
+      </>
     );
   }
   const ingaas = status.ingaasReachFraction;
@@ -335,6 +386,7 @@ function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
       : null;
   return (
     <div>
+      {timing && <div className="small text-secondary mb-2">{timing}</div>}
       <div className="small text-secondary mb-2">
         After pass {status.passes ?? "—"}
         {status.updatedAt ? ` · ${status.updatedAt.replace("T", " ").replace("Z", " UTC")}` : ""}
@@ -481,7 +533,7 @@ const RunQueueModal: React.FC<Props> = ({
           statusLabel === "running" && (
             <div className="border rounded p-2 mb-3 bg-light-subtle">
               <div className="small text-uppercase text-secondary fw-semibold mb-2">Coverage</div>
-              <LiveWwCoverage startedAt={startedAt} />
+              <LiveWwCoverage startedAt={startedAt} finishedAt={finishedAt} />
             </div>
           )}
         {mode === "view" &&
