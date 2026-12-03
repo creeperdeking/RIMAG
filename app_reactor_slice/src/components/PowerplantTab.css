@@ -210,10 +210,25 @@
   list-style: none;
 }
 
-.tpv-section-key li {
+.tpv-section-key-label {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.15rem;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.tpv-section-key-label:hover {
+  text-decoration: underline;
+}
+
+.tpv-section-key-label:focus-visible {
+  outline: 2px solid #1a69a6;
+  outline-offset: 2px;
 }
 
 .tpv-section-key i {
@@ -221,6 +236,11 @@
   height: 0.75rem;
   border: 1px solid #879eaf;
   border-radius: 0.15rem;
+}
+
+.tpv-layer-tooltip .tooltip-inner {
+  max-width: 16rem;
+  text-align: left;
 }
 
 .plant-voltage,
