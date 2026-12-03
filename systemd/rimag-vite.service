@@ -1,0 +1,13 @@
+[Unit]
+Description=RIMAG Vite app in tmux
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/RIMAG/app_reactor_slice
+ExecStart=/bin/bash -c '/usr/bin/tmux has-session -t =rimag-vite 2>/dev/null || exec /usr/bin/tmux new-session -d -s rimag-vite /bin/bash -lc "exec npm run start"'
+ExecStop=-/usr/bin/tmux kill-session -t =rimag-vite
+KillMode=process
+
+[Install]
+WantedBy=default.target

@@ -42,3 +42,18 @@ Pitch curves. The column named `0` is drawn without a fit. Every other series is
 ```powershell
 python .\data_plotter.py .\pitch_sim_curve.csv 170 1.16e7 --no-fit-material "0" --global-fit-start 2
 ```
+
+## Start the web app at Linux boot
+
+For a checkout at `~/RIMAG`, install the app dependencies with `npm ci` in
+`app_reactor_slice` and make sure `npm` is available in a Bash login shell.
+Then run these commands from the repository root.
+
+```bash
+loginctl enable-linger "$(id -un)"
+systemctl --user enable --now "$PWD/systemd/rimag-vite.service"
+```
+
+The service starts the app in the `rimag-vite` tmux session, or reuses the
+session if it is already running. Attach with `tmux attach -t rimag-vite` to
+view the app's output.
