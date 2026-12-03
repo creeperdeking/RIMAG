@@ -350,12 +350,6 @@ function LiveWwCoverage({ startedAt }: { startedAt: string | null }) {
         }
       />
       <div className="small text-secondary mb-2">At 80% mesh coverage, autorefine starts checking the InGaAs dose.</div>
-      {ingaas < 1 && (
-        <Alert variant="warning" className="py-2 px-3 small mb-2">
-          Empty InGaAs cells score no neutrons. A tally run multiplies the InGaAs dose by
-          mesh cells over reached cells, so the scored cells stand in for the whole sheet.
-        </Alert>
-      )}
       {status.ingaasEnergyFraction != null && (
         <CoverageBar
           label="Energy groups in reached cells"
@@ -1004,7 +998,8 @@ const RunQueueModal: React.FC<Props> = ({
           label={
             <span className="d-inline-flex align-items-center gap-1">
               Photovoltaic DDD tallies only
-              <InfoTip text="When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. Empty InGaAs weight-window cells score no neutrons; the dose is multiplied by mesh cells over reached cells so the scored cells stand in for the whole sheet. Turn off for heating, tritium, C-14, IFP, and the rest." />            </span>
+              <InfoTip text="When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. DDD is reported as unresolved if the InGaAs scores are missing or transport is incomplete. Turn off for heating, tritium, C-14, IFP, and the rest." />
+            </span>
           }
           checked={draft.ddd_tallies_only}
           disabled={fieldDisabled}
