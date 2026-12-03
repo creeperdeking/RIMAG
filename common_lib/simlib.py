@@ -19,6 +19,7 @@ from common_lib.depletion_lifetime import (
     next_step_days,
 )
 from common_lib.materials import MonitoredNuclide
+from common_lib.material_z import grids_match, lab_z_in_period
 from common_lib.weight_window_bounds import (
     DEFAULT_HISTORY_SPLITS,
     DEFAULT_MAX_SPLIT,
@@ -454,31 +455,114 @@ def prepare_weight_windows_for_transport(ww):
     return ww
 
 
+def _uniform_edges(start: float, end: float, cell: float) -> np.ndarray:
+    count = max(int(math.ceil((end - start) / cell)), 1)
+    return np.linspace(float(start), float(end), count + 1)
+
+
+def mesh_axis_edges(mesh, axis: int) -> np.ndarray:
+    """Grid edges along x, y, or z. Regular meshes are uniform."""
+    grids = ("x_grid", "y_grid", "z_grid")
+    grid = getattr(mesh, grids[axis], None)
+    if grid is not None:
+        return np.asarray(grid, dtype=float)
+    lower = float(np.asarray(mesh.lower_left, dtype=float)[axis])
+    upper = float(np.asarray(mesh.upper_right, dtype=float)[axis])
+    count = int(np.asarray(mesh.dimension)[axis])
+    return np.linspace(lower, upper, count + 1)
+
+
+def saved_map_matches_frame(saved_mesh, fresh_mesh) -> bool:
+    """True when the file was built on this layer mesh, not a one-bin lab map."""
+    for axis in (0, 1, 2):
+        if not grids_match(mesh_axis_edges(saved_mesh, axis), mesh_axis_edges(fresh_mesh, axis)):
+            return False
+    return True
+
+
+def attach_material_frame(mesh, frame) -> None:
+    """Write the cone frame onto the mesh element OpenMC reads back.
+
+    The lookup lives in the OpenMC binary. It reads conical_pitch, material_pitch,
+    and column_axes from the mesh XML. Pitch 0 leaves the lookup as lab z.
+    """
+    if frame is None:
+        return
+    mesh._rimag_material_frame = frame
+    if getattr(mesh, "_rimag_frame_wrapped", False):
+        return
+    original = mesh.to_xml_element
+
+    def to_xml_element():
+        element = original()
+        _write_frame_xml(element, mesh._rimag_material_frame)
+        return element
+
+    mesh.to_xml_element = to_xml_element
+    mesh._rimag_frame_wrapped = True
+
+
+def _write_frame_xml(element, frame) -> None:
+    from lxml import etree
+
+    for child in list(element):
+        if child.tag in ("conical_pitch", "material_pitch", "column_axes"):
+            element.remove(child)
+    values = {
+        "conical_pitch": f"{float(frame.pitch_deg):.12g}",
+        "material_pitch": f"{float(frame.pitch_cm):.12g}",
+        "column_axes": " ".join(
+            f"{float(v):.12g}" for axis in frame.axes for v in axis
+        ),
+    }
+    for tag, text in values.items():
+        node = etree.SubElement(element, tag)
+        node.text = text
+
+
 def make_ww_mesh(
     lower_left_corner: tuple,
     upper_right_corner: tuple,
     cell_dimension: float = 10.0,
+    material_frame=None,
 ):
     cell = max(0.5, float(cell_dimension))
-    ww_mesh = openmc.RegularMesh()
-    dimension_x = max(
-        int(math.ceil((upper_right_corner[0] - lower_left_corner[0]) / cell)), 1
-    )
-    dimension_y = max(
-        int(math.ceil((upper_right_corner[1] - lower_left_corner[1]) / cell)), 1
-    )
-    dimension_z = max(
-        int(math.ceil((upper_right_corner[2] - lower_left_corner[2]) / cell)), 1
-    )
-    ww_mesh.dimension = (dimension_x, dimension_y, dimension_z)
-    ww_mesh.lower_left = lower_left_corner
-    ww_mesh.upper_right = upper_right_corner
+    if material_frame is None:
+        ww_mesh = openmc.RegularMesh()
+        dimension_x = max(
+            int(math.ceil((upper_right_corner[0] - lower_left_corner[0]) / cell)), 1
+        )
+        dimension_y = max(
+            int(math.ceil((upper_right_corner[1] - lower_left_corner[1]) / cell)), 1
+        )
+        dimension_z = max(
+            int(math.ceil((upper_right_corner[2] - lower_left_corner[2]) / cell)), 1
+        )
+        ww_mesh.dimension = (dimension_x, dimension_y, dimension_z)
+        ww_mesh.lower_left = lower_left_corner
+        ww_mesh.upper_right = upper_right_corner
+        print(
+            f"Weight-window mesh {ww_mesh.dimension} "
+            f"(~{cell:.2f} cm cells over "
+            f"[{lower_left_corner[0]:.1f},{upper_right_corner[0]:.1f}] × "
+            f"[{lower_left_corner[1]:.1f},{upper_right_corner[1]:.1f}] × "
+            f"[{lower_left_corner[2]:.1f},{upper_right_corner[2]:.1f}] cm)"
+        )
+        return ww_mesh
+
+    ww_mesh = openmc.RectilinearMesh()
+    ww_mesh.x_grid = _uniform_edges(lower_left_corner[0], upper_right_corner[0], cell)
+    ww_mesh.y_grid = _uniform_edges(lower_left_corner[1], upper_right_corner[1], cell)
+    ww_mesh.z_grid = np.asarray(material_frame.edges_cm, dtype=float)
+    attach_material_frame(ww_mesh, material_frame)
+    nz = int(ww_mesh.dimension[2])
+    sheets = len(material_frame.ingaas_cm)
     print(
-        f"Weight-window mesh {ww_mesh.dimension} "
-        f"(~{cell:.2f} cm cells over "
-        f"[{lower_left_corner[0]:.1f},{upper_right_corner[0]:.1f}] × "
-        f"[{lower_left_corner[1]:.1f},{upper_right_corner[1]:.1f}] × "
-        f"[{lower_left_corner[2]:.1f},{upper_right_corner[2]:.1f}] cm)"
+        f"Weight-window mesh {ww_mesh.dimension[0]}×{ww_mesh.dimension[1]}×{nz} "
+        f"(xy ~{cell:.2f} cm, {nz} material layers, conical pitch "
+        f"{float(material_frame.pitch_deg):.4g}°). "
+        f"z is the layer coordinate over ±{0.5 * float(material_frame.pitch_cm):.4g} cm. "
+        f"InGaAs has {sheets} sheet{'s' if sheets != 1 else ''} of its own."
     )
     return ww_mesh
 
@@ -605,7 +689,75 @@ def summarize_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
     }
 
 
-def summarize_ingaas_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
+def _probe_material_layer_hits(
+    ll, ur, nx, ny, nz, z_edges, frame, walkable, lo, n_e, mats
+) -> tuple[int, int, list[float]]:
+    """InGaAs voxels when z bins are material layers, not lab slices.
+
+    One find_cell per sheet at the lab z of that material coordinate. A hit
+    counts every z bin of that column that overlaps the sheet.
+    """
+    dx = (ur[0] - ll[0]) / nx
+    dy = (ur[1] - ll[1]) / ny
+    xy_offsets = (-0.35, 0.0, 0.35)
+    total = 0
+    reached = 0
+    energy_fracs: list[float] = []
+    intervals = list(frame.ingaas_cm)
+    if not intervals:
+        return 0, 0, []
+
+    def _name(cell) -> str:
+        fill = cell.fill
+        name = getattr(fill, "name", "") or ""
+        if name:
+            return name
+        mid = getattr(fill, "id", None)
+        mat = mats.get(mid) if mid is not None else None
+        return getattr(mat, "name", "") if mat is not None else ""
+
+    for ix in range(nx):
+        for iy in range(ny):
+            x0 = float(ll[0] + (ix + 0.5) * dx)
+            y0 = float(ll[1] + (iy + 0.5) * dy)
+            hit_bins: set[int] = set()
+            for ox in xy_offsets:
+                for oy in xy_offsets:
+                    x = x0 + ox * dx
+                    y = y0 + oy * dy
+                    if x < ll[0] or x > ur[0] or y < ll[1] or y > ur[1]:
+                        continue
+                    for start, end in intervals:
+                        s = 0.5 * (float(start) + float(end))
+                        z = lab_z_in_period(
+                            x, y, s, frame.pitch_deg, frame.pitch_cm, frame.axes
+                        )
+                        try:
+                            cell, _ = openmc.lib.find_cell((x, y, z))
+                        except Exception:
+                            continue
+                        if "InGaAs" not in _name(cell):
+                            continue
+                        for iz in range(nz):
+                            z0 = float(z_edges[iz])
+                            z1 = float(z_edges[iz + 1])
+                            if z1 > float(start) + 1e-9 and z0 < float(end) - 1e-9:
+                                hit_bins.add(iz)
+            for iz in hit_bins:
+                total += 1
+                if not bool(walkable[ix, iy, iz]):
+                    continue
+                cell_vals = lo[ix, iy, iz, :]
+                pos = cell_vals[np.isfinite(cell_vals) & (cell_vals > 0.0)]
+                if pos.size:
+                    reached += 1
+                    energy_fracs.append(float(pos.size / n_e) if n_e else 0.0)
+    return total, reached, energy_fracs
+
+
+def summarize_ingaas_weight_windows(
+    ww_path: str | Path = WW_FILE, material_frame=None
+) -> dict:
     """How many WW mesh voxels overlap InGaAs, and how many a history can enter.
 
     A positive lower bound on the flat floor does not count. The slope has to
@@ -687,48 +839,63 @@ def summarize_ingaas_weight_windows(ww_path: str | Path = WW_FILE) -> dict:
             total = 0
             reached = 0
             energy_fracs: List[float] = []
-            for ix in range(nx):
-                for iy in range(ny):
-                    for iz in range(nz):
-                        x0 = float(ll[0] + (ix + 0.5) * dx)
-                        y0 = float(ll[1] + (iy + 0.5) * dy)
-                        hit = False
-                        for ox in xy_offsets:
-                            for oy in xy_offsets:
-                                x = x0 + ox * dx
-                                y = y0 + oy * dy
-                                if x < ll[0] or x > ur[0] or y < ll[1] or y > ur[1]:
-                                    continue
-                                for jz in range(z_samples):
-                                    z = float(
-                                        ll[2]
-                                        + (iz + (jz + 0.5) / z_samples) * dz
-                                    )
-                                    try:
-                                        cell, _ = openmc.lib.find_cell((x, y, z))
-                                    except Exception:
+            if material_frame is not None:
+                total, reached, energy_fracs = _probe_material_layer_hits(
+                    ll,
+                    ur,
+                    nx,
+                    ny,
+                    nz,
+                    mesh_axis_edges(mesh, 2),
+                    material_frame,
+                    walkable,
+                    lo,
+                    n_e,
+                    mats,
+                )
+            else:
+                for ix in range(nx):
+                    for iy in range(ny):
+                        for iz in range(nz):
+                            x0 = float(ll[0] + (ix + 0.5) * dx)
+                            y0 = float(ll[1] + (iy + 0.5) * dy)
+                            hit = False
+                            for ox in xy_offsets:
+                                for oy in xy_offsets:
+                                    x = x0 + ox * dx
+                                    y = y0 + oy * dy
+                                    if x < ll[0] or x > ur[0] or y < ll[1] or y > ur[1]:
                                         continue
-                                    if "InGaAs" in _mat_name(cell, mats):
-                                        hit = True
+                                    for jz in range(z_samples):
+                                        z = float(
+                                            ll[2]
+                                            + (iz + (jz + 0.5) / z_samples) * dz
+                                        )
+                                        try:
+                                            cell, _ = openmc.lib.find_cell((x, y, z))
+                                        except Exception:
+                                            continue
+                                        if "InGaAs" in _mat_name(cell, mats):
+                                            hit = True
+                                            break
+                                    if hit:
                                         break
                                 if hit:
                                     break
-                            if hit:
-                                break
-                        if not hit:
-                            continue
-                        total += 1
-                        if not bool(walkable[ix, iy, iz]):
-                            continue
-                        cell_vals = lo[ix, iy, iz, :]
-                        pos = cell_vals[
-                            np.isfinite(cell_vals) & (cell_vals > 0.0)
-                        ]
-                        if pos.size:
-                            reached += 1
-                            energy_fracs.append(
-                                float(pos.size / n_e) if n_e else 0.0
-                            )
+                            if not hit:
+                                continue
+                            total += 1
+                            if not bool(walkable[ix, iy, iz]):
+                                continue
+                            cell_vals = lo[ix, iy, iz, :]
+                            pos = cell_vals[
+                                np.isfinite(cell_vals) & (cell_vals > 0.0)
+                            ]
+                            if pos.size:
+                                reached += 1
+                                energy_fracs.append(
+                                    float(pos.size / n_e) if n_e else 0.0
+                                )
         finally:
             if getattr(openmc.lib, "is_initialized", False):
                 openmc.lib.finalize()
@@ -788,12 +955,21 @@ def print_weight_windows_depth_summary(stats: dict, ingaas: dict | None = None) 
     print("------------------------------------")
 
 
+_LAYER_MAP_REQUIRED = (
+    "Weight windows on disk are a single lab-z column, so each InGaAs sheet "
+    "shares its bin with the disc and the void around it. Seed a new map: "
+    "z bins now follow the material layers, and the cone lookup gives the "
+    "sheet its own window."
+)
+
+
 def write_ww_meta(
     *,
     pass_kind: str,
     mesh_cm: float,
     energy_groups: int,
     batches: int,
+    material_frame=None,
 ) -> None:
     """Record how weight_windows.h5 was produced (read by the Simulation tab)."""
     previous = 0
@@ -813,6 +989,11 @@ def write_ww_meta(
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "file": WW_FILE,
     }
+    if material_frame is not None:
+        payload["material_z"] = True
+        payload["conical_pitch_deg"] = float(material_frame.pitch_deg)
+        payload["material_pitch_cm"] = float(material_frame.pitch_cm)
+        payload["material_z_bins"] = max(0, len(material_frame.edges_cm) - 1)
     try:
         limit_saved_weight_windows(WW_FILE)
         depth = summarize_weight_windows(WW_FILE)
@@ -826,7 +1007,9 @@ def write_ww_meta(
         payload["mesh_r_max_cm"] = depth["mesh_r_max_cm"]
         ingaas = None
         try:
-            ingaas = summarize_ingaas_weight_windows(WW_FILE)
+            ingaas = summarize_ingaas_weight_windows(
+                WW_FILE, material_frame=material_frame
+            )
             payload["ingaas_voxels"] = ingaas["ingaas_voxels"]
             payload["ingaas_reached"] = ingaas["ingaas_reached"]
             payload["ingaas_missed"] = ingaas["ingaas_missed"]
@@ -847,7 +1030,7 @@ def write_ww_meta(
     )
 
 
-def check_ww_mesh_is_inside_geometry(mesh, geometry):
+def check_ww_mesh_is_inside_geometry(mesh, geometry, *, material_z_axis: bool = False):
     # App-slice vacuum planes leave OpenMC's auto bbox at ±inf in z.
     # Compare only finite coordinates against the mesh we built from bounding_box.
     ll_geom = np.asarray(geometry.bounding_box[0], dtype=float)
@@ -855,6 +1038,11 @@ def check_ww_mesh_is_inside_geometry(mesh, geometry):
     mesh_ll = np.asarray(mesh.lower_left, dtype=float)
     mesh_ur = np.asarray(mesh.upper_right, dtype=float)
     finite = np.isfinite(ll_geom) & np.isfinite(ur_geom)
+    if material_z_axis and finite.shape[0] >= 3:
+        # Mesh z is the material pitch, not the lab period of the bounding box.
+        finite = finite.copy()
+        finite[2] = False
+        print("Weight-window z axis is the material layer coordinate.")
     if not np.any(finite):
         print("Weight-window mesh: geometry bbox is unbounded; using the run bounding box")
         return
@@ -883,6 +1071,7 @@ def make_sim_settings(
     ww_energy_groups: int = 10,
     *,
     transport_photons: bool = False,
+    material_frame=None,
 ):
     # Define neutron source
     source = openmc.IndependentSource(space=openmc.stats.Point((0, 0, 0)))
@@ -953,9 +1142,14 @@ def make_sim_settings(
         settings.max_history_splits = DEFAULT_HISTORY_SPLITS
         settings.max_generation_tracks = generation_track_limit()
         ww_mesh = make_ww_mesh(
-            lower_left_corner, upper_right_corner, cell_dimension=ww_mesh_cm
+            lower_left_corner,
+            upper_right_corner,
+            cell_dimension=ww_mesh_cm,
+            material_frame=material_frame,
         )
-        check_ww_mesh_is_inside_geometry(ww_mesh, geometry)
+        check_ww_mesh_is_inside_geometry(
+            ww_mesh, geometry, material_z_axis=material_frame is not None
+        )
         # on_the_fly=False: tally during analog/biased transport, write WW at
         # end. on_the_fly=True + periodic z-cones aborts with lost particles.
         wwg = openmc.WeightWindowGenerator(
@@ -967,11 +1161,22 @@ def make_sim_settings(
             on_the_fly=False,
         )
         settings.weight_window_generators = wwg
-        if weight_windows == "refine":
-            if not Path(WW_FILE).is_file():
-                raise FileNotFoundError(
-                    f"{WW_FILE} not found. Run a seed pass before refine."
-                )
+        settings._rimag_ww_kind = "seed"
+        apply_saved = weight_windows == "refine"
+        if apply_saved and not Path(WW_FILE).is_file():
+            raise FileNotFoundError(
+                f"{WW_FILE} not found. Run a seed pass before refine."
+            )
+        if apply_saved and material_frame is not None:
+            saved = latest_weight_windows(WW_FILE)
+            if not saved_map_matches_frame(saved.mesh, ww_mesh):
+                print(_LAYER_MAP_REQUIRED)
+                print("Weight windows: that file cannot be refined. Starting a material-layer seed.")
+                apply_saved = False
+        if apply_saved:
+            saved = latest_weight_windows(WW_FILE)
+            if material_frame is not None:
+                attach_material_frame(saved.mesh, material_frame)
             # Apply the previous windows while MAGIC regenerates deeper ones.
             settings.weight_window_checkpoints = {
                 "collision": True,
@@ -979,10 +1184,11 @@ def make_sim_settings(
             }
             settings.weight_windows_on = True
             settings.weight_windows = [
-                prepare_weight_windows_for_transport(latest_weight_windows(WW_FILE))
+                prepare_weight_windows_for_transport(saved)
             ]
             settings.survival_biasing = False
             settings.cutoff = {"weight": 1e-4, "weight_avg": 1.0}
+            settings._rimag_ww_kind = "refine"
             print(f"Weight windows: refining from latest set in {WW_FILE}")
         else:
             print("Weight windows: seeding MAGIC (offline, after analog transport)")
@@ -1002,9 +1208,21 @@ def make_sim_settings(
             "collision": True,
             "surface": False,
         }
+        saved = latest_weight_windows(WW_FILE)
+        if material_frame is not None:
+            fresh = make_ww_mesh(
+                lower_left_corner,
+                upper_right_corner,
+                cell_dimension=ww_mesh_cm,
+                material_frame=material_frame,
+            )
+            if not saved_map_matches_frame(saved.mesh, fresh):
+                print(_LAYER_MAP_REQUIRED)
+                raise SystemExit(1)
+            attach_material_frame(saved.mesh, material_frame)
         settings.weight_windows_on = True
         settings.weight_windows = [
-            prepare_weight_windows_for_transport(latest_weight_windows(WW_FILE))
+            prepare_weight_windows_for_transport(saved)
         ]
         settings.survival_biasing = False  # WW handles weights
         settings.cutoff = {"weight": 1e-4, "weight_avg": 1.0}  # RR safety

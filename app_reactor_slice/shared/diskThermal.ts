@@ -12,8 +12,10 @@ export const GRAPHITE_CP_J_KG_K = 1800;
 /** Through-thickness conductivity of polycrystalline graphite at elevated T (W/(m·K)). */
 export const GRAPHITE_K_W_M_K = 40;
 
-/** Angular sectors in RIMAEL.Disk / TwoFaceDiskSection. */
-export const RIMAEL_N_SECTIONS = 12;
+/** Angular sectors in the Modelica disk. That source lists twelve sections. */
+export const MODELICA_N_SECTIONS = 12;
+/** Angular sectors in the browser disk. Each window is 15°. */
+export const RIMAEL_N_SECTIONS = MODELICA_N_SECTIONS * 2;
 
 export type GraphiteLumpedThermal = {
   heatCapacity: number;
@@ -177,7 +179,7 @@ export function modelicaFuelHeatingPowerW(
 
 /**
  * Modelica per-face factor for one sector window fully on an arc.
- * Twelve sectors rotate together. The shield path is zero unless the whole
+ * The sectors rotate together. The shield path is zero unless the whole
  * section is on the arc, then a constant gain. That gain is chosen so the
  * time average still equals the arc fraction. Each sector has two faces, so
  * 2 · N · arcFrac · value_face = value over the whole area.

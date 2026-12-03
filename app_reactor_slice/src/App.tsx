@@ -42,7 +42,7 @@ import {
   type Groups,
 } from "./layers";
 import { isGraphiteLike, materialLibrary, materialLines } from "./materials";
-import { airbridgeOperatingPoint } from "./data/tpvEmpiricalLimits";
+import { airbridgeOperatingPoint, cellCoverageFraction } from "./data/tpvEmpiricalLimits";
 import { chooseSetupToOpen, readStoredSetup, usesSavedFile, writeStoredSetup } from "./openSetup";
 import { downloadBlend } from "./blenderPaste";
 
@@ -412,8 +412,9 @@ const Explorer: React.FC = () => {
     layout.fuelArea,
     oppositeArea,
   ]);
-  // Both TPV faces count. 1 W/cm² over 1 m² is 10 kW.
-  const slicePower = 2 * operatingPoint.powerWPerCm2 * 10 * oppositeArea * columns;
+  // Both TPV faces count. 1 W/cm² over 1 m² is 10 kW. Cell coverage scales that density.
+  const cellCoverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
+  const slicePower = 2 * operatingPoint.powerWPerCm2 * cellCoverage * 10 * oppositeArea * columns;
   const nSlices = layerCm === null ? null : setup.stack_m / (layerCm / 100);
   const stackPower = nSlices === null ? null : slicePower * nSlices;
   const sliceThermalKw = 2 * operatingPoint.absorbedWPerCm2 * 10 * oppositeArea * columns;
@@ -476,6 +477,7 @@ const Explorer: React.FC = () => {
     params.set("disk_emissivity", setup.disk_emissivity.toFixed(2));
     params.set("shell_emissivity", setup.shell_emissivity.toFixed(2));
     params.set("tpv_airbridge_cell", String(setup.tpv_airbridge_cell));
+    params.set("tpv_cell_coverage_pct", String(Math.round(setup.tpv_cell_coverage_pct)));
     params.set("rimael_run_min", (Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67).toFixed(2));
     params.set("rimael_disk_rps", (Number.isFinite(setup.rimael_disk_rps) ? setup.rimael_disk_rps : 0.2).toFixed(2));
     params.set("rimael_section", String(Math.round(Number.isFinite(setup.rimael_section) ? setup.rimael_section : 0)));
@@ -524,7 +526,7 @@ const Explorer: React.FC = () => {
 
   const withOperatingPoint = (base: Setup): Setup => ({
     ...base,
-    tpv_density: operatingPoint.powerWPerCm2,
+    tpv_density: operatingPoint.powerWPerCm2 * cellCoverageFraction(base.tpv_cell_coverage_pct),
     tpv_eff_pct: operatingPoint.efficiencyPct,
     tpv_absorbed_w_per_cm2: operatingPoint.absorbedWPerCm2,
     shell_temp_c: operatingPoint.shellTempC,
@@ -961,9 +963,11 @@ const Explorer: React.FC = () => {
       moderatorThicknessCm={moderatorThicknessCm}
       absorberThicknessCm={absorberThicknessCm}
       operatingPoint={operatingPoint}
+      reactorPowerKw={thermalPower}
+      reactorElectricKw={stackPower}
+      reactorDisks={(nSlices ?? 1) * columns}
       renderSlider={renderSlider}
       onNumericChange={setNumber}
-      columns={columns}
     />
   );
 

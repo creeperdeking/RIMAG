@@ -214,6 +214,38 @@ export function airbridgeCurves(cellIndex: number, shellEmissivity = 1): Airbrid
   return curves;
 }
 
+/**
+ * Electrical output of one disk, both faces [kW].
+ * 1 W/cm² over 1 m² is 10 kW on one face.
+ */
+export function electricKwFromFlux(powerWPerCm2: number, tpvAreaM2: number): number {
+  if (!(powerWPerCm2 > 0) || !(tpvAreaM2 > 0)) return 0;
+  return 2 * powerWPerCm2 * 10 * tpvAreaM2;
+}
+
+/**
+ * Electricity one disk produces when its shell, the emitter, is at `shellTempC`.
+ * Uses the selected air-bridge cell and the shell emissivity. Both faces count.
+ */
+/** Cell coverage of the TPV area, as a fraction from 0 to 1. Missing values use 95%. */
+export function cellCoverageFraction(percent: number | undefined): number {
+  if (percent == null || !Number.isFinite(percent)) return 0.95;
+  return Math.min(1, Math.max(0, percent / 100));
+}
+
+export function diskElectricKw(
+  shellTempC: number,
+  tpvAreaM2: number,
+  cellIndex: number,
+  shellEmissivity: number,
+  coverage = 1,
+): number {
+  if (!Number.isFinite(shellTempC)) return 0;
+  const fraction = Number.isFinite(coverage) ? Math.min(1, Math.max(0, coverage)) : 1;
+  const density = (interpolateTpvValue(airbridgeCurves(cellIndex, shellEmissivity).power, shellTempC) ?? 0) * fraction;
+  return electricKwFromFlux(density, tpvAreaM2);
+}
+
 /** Linear interpolation on a sorted table. Clamps outside the domain. */
 export function interpolateTpvValue(points: TpvPoint[], tempC: number): number | null {
   if (!points.length) return null;

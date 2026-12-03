@@ -19,15 +19,17 @@ import {
 import {
   AIRBRIDGE_CELLS,
   airbridgeCurves,
+  cellCoverageFraction,
   interpolateTpvValue,
   type AirbridgeOperatingPoint,
   type TpvPoint,
 } from "../data/tpvEmpiricalLimits";
+import { MAX_DISK_RPS, buildRimael, resolveStopSeconds, simulateRimaelTrace } from "../../shared/rimaelParams";
 
 /** Disk speed the live slider can set, in revolutions per second. */
 function clampDiskRps(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.min(1, value);
+  return Math.min(MAX_DISK_RPS, value);
 }
 
 type FuelTrace = {
@@ -37,7 +39,7 @@ type FuelTrace = {
   diskTempC?: number[];
   shellTempC?: number[];
   section0TempC?: number[];
-  /** Twelve section temperatures. Index 0 is the window that starts at 0°. */
+  /** Section temperatures. Index 0 is the window that starts at 0°. */
   sectionTempsC?: number[][];
   stopTimeS: number;
   fuelTempStartC: number;
@@ -82,11 +84,15 @@ type Props = {
   absorberThicknessCm: number;
   /** Shell temperature, power, efficiency, and reflectance at the fixed fuel temperature. */
   operatingPoint: AirbridgeOperatingPoint;
+  /** Whole-reactor thermal power from the geometry results [kW]. Null when layers do not match. */
+  reactorPowerKw: number | null;
+  /** Whole-reactor electricity from the geometry results [kW]. Null when layers do not match. */
+  reactorElectricKw: number | null;
+  /** Disks in the reactor: columns × slices. */
+  reactorDisks: number;
   renderSlider: (key: NumericKey, label: string, format: (value: number) => string) => React.ReactNode;
   /** Apply a numeric setup field (the air-bridge cell choice). */
   onNumericChange?: (key: NumericKey, value: number) => void;
-  /** Geometry columns. Each column draws the same modeled disk. */
-  columns?: number;
 };
 
 function polylinePath(points: TpvPoint[], xOf: (t: number) => number, yOf: (v: number) => number): string {
@@ -261,7 +267,7 @@ function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
   return [];
 }
 
-/** Mean of the twelve section temperatures. The model records this as disk.T_mean. */
+/** Mean of the section temperatures. The model records this as disk.T_mean. */
 function diskAverageSeries(trace: FuelTrace): number[] {
   if (trace.diskTempC && trace.diskTempC.length === trace.timeS.length) return trace.diskTempC;
   const sections = trace.sectionTempsC;
@@ -322,11 +328,12 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * xMax);
+  const axisInSeconds = xMax < 4 * 60;
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = ((x - pad.left) / plotW) * xMax;
     return {
-      title: `${(time / 60).toFixed(2)} min`,
+      title: axisInSeconds ? `${time.toFixed(time < 10 ? 1 : 0)} s` : `${(time / 60).toFixed(2)} min`,
       rows: paths.map((item) => {
         const value = interpolateSeries(trace.timeS, item.values, time);
         return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
@@ -372,7 +379,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
           <g key={`x-${value}`}>
             <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotH} stroke="#e9ecef" />
             <text x={x} y={height - 12} textAnchor="middle" className="rimael-chart-label">
-              {(value / 60).toFixed(xMax >= 600 ? 1 : 2)}
+              {axisInSeconds ? value.toFixed(xMax >= 10 ? 0 : 1) : (value / 60).toFixed(xMax >= 600 ? 1 : 2)}
             </text>
           </g>
         );
@@ -381,7 +388,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
         <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
       ))}
       <text x={width / 2} y={height - 2} textAnchor="middle" className="rimael-chart-axis">
-        time (min)
+        {axisInSeconds ? "time (s)" : "time (min)"}
       </text>
       <text
         x={14}
@@ -416,12 +423,15 @@ const ThermodynamicTab: React.FC<Props> = ({
   moderatorThicknessCm,
   absorberThicknessCm,
   operatingPoint,
+  reactorPowerKw,
+  reactorElectricKw,
+  reactorDisks,
   onNumericChange,
-  columns = 1,
 }) => {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trace, setTrace] = useState<FuelTrace | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [runTimeMin, setRunTimeMin] = useState(() =>
     String(Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67),
   );
@@ -484,7 +494,7 @@ const ThermodynamicTab: React.FC<Props> = ({
     setError(null);
     try {
       if (!(fuelHeatingPowerW > 0)) {
-        setError("TPV area is zero — cannot set Modelica fuel heating power P0.");
+        setError("TPV area is zero — cannot set the fuel heating power.");
         return;
       }
       const runMinutes = Number(runTimeMin);
@@ -493,10 +503,9 @@ const ThermodynamicTab: React.FC<Props> = ({
         setError("Run time must be a positive number of minutes.");
         return;
       }
-      const response = await fetch("/api/rimael/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const stopS = resolveStopSeconds(runMinutes);
+      const built = buildRimael(
+        {
           fuel_temp_c: setup.fuel_temp_c,
           fuel_emissivity: setup.fuel_emissivity,
           disk_emissivity: setup.disk_emissivity,
@@ -508,7 +517,6 @@ const ThermodynamicTab: React.FC<Props> = ({
           tpv_arc_frac: circuitArcs.tpvArcFrac,
           shield1_arc_frac: circuitArcs.shield1ArcFrac,
           shield2_arc_frac: circuitArcs.shield2ArcFrac,
-          fuel_heating_power_w: fuelHeatingPowerW,
           shell_emissivity: setup.shell_emissivity,
           fuel_gap_cm: fuelGapCm,
           tpv_gap_cm: tpvGapCm,
@@ -520,20 +528,19 @@ const ThermodynamicTab: React.FC<Props> = ({
           reflector_thickness_cm: reflectorThicknessCm,
           moderator_thickness_cm: moderatorThicknessCm,
           absorber_thickness_cm: absorberThicknessCm,
-          run_time_min: runMinutes,
           disk_rps: rps,
-        }),
-      });
-      const data = (await response.json()) as FuelTrace & { error?: string };
-      if (!response.ok) {
-        setError(data.error || `Run failed (${response.status})`);
-        return;
-      }
+        },
+        rps,
+      );
+      setProgress(0);
+      const data = await simulateRimaelTrace(built, stopS, setProgress);
       setTrace(data);
+      setProgress(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setRunning(false);
+      setProgress(null);
     }
   };
 
@@ -543,7 +550,7 @@ const ThermodynamicTab: React.FC<Props> = ({
         <Form.Label className="small mb-1">Disk speed {clampDiskRps(Number(diskRps)).toFixed(2)} rev/s</Form.Label>
         <Form.Range
           min={0}
-          max={1}
+          max={MAX_DISK_RPS}
           step={0.01}
           value={clampDiskRps(Number(diskRps))}
           onChange={(event) => {
@@ -575,7 +582,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   <>
                     <div>
                       Fuel temperature is the OpenMC fuel temperature and the initial <code>FuelPlate.T</code> of Run
-                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the twelve disk sections meets the
+                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the {RIMAEL_N_SECTIONS} disk sections meets the
                       fuel, the shield, and the shell only while its window overlaps that arc. Across the helium gap,{" "}
                       <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>. From the shell to the cells the gap is
                       vacuum, so that step is radiation only, and the absorbed fraction of the blackbody is{" "}
@@ -634,8 +641,8 @@ const ThermodynamicTab: React.FC<Props> = ({
             unmountOnExit={false}
           >
             <Tab eventKey="live" title="Live reactor">
-              <div className="d-flex flex-wrap align-items-end gap-3 mb-2">{diskSpeedFields("live-disk-rps")}</div>
               <LiveReactorPanel
+            speedControl={diskSpeedFields("live-disk-rps")}
             geometryBody={{
               fuel_temp_c: setup.fuel_temp_c,
               fuel_emissivity: setup.fuel_emissivity,
@@ -654,6 +661,7 @@ const ThermodynamicTab: React.FC<Props> = ({
               tpv_gap_cm: tpvGapCm,
               tpv_area_m2: tpvAreaM2,
               tpv_cell_index: cellIndex,
+              tpv_cell_coverage: cellCoverageFraction(setup.tpv_cell_coverage_pct),
               reflector_area_m2: reflectorAreaM2,
               moderator_area_m2: moderatorAreaM2,
               absorber_area_m2: absorberAreaM2,
@@ -662,8 +670,15 @@ const ThermodynamicTab: React.FC<Props> = ({
               absorber_thickness_cm: absorberThicknessCm,
             }}
             nominalPowerW={fuelHeatingPowerW}
+            reactorPowerKw={reactorPowerKw}
+            reactorElectricKw={reactorElectricKw}
+            reactorDisks={reactorDisks}
             diskRps={diskRps}
-            columns={columns}
+            onDiskRps={(rps) => {
+              const clamped = clampDiskRps(rps);
+              setDiskRps(clamped.toFixed(2));
+              onNumericChange?.("rimael_disk_rps", clamped);
+            }}
             innerRadiusM={diskInnerRadiusM}
             outerRadiusM={diskOuterRadiusM}
             fuelArcFrac={circuitArcs.fuelArcFrac}
@@ -710,7 +725,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   >
                     {Array.from({ length: RIMAEL_N_SECTIONS }, (_, index) => (
                       <option key={index} value={index}>
-                        Section {index} · {index * 30}°
+                        Section {index} · {index * (360 / RIMAEL_N_SECTIONS)}°
                       </option>
                     ))}
                   </Form.Select>
@@ -720,15 +735,13 @@ const ThermodynamicTab: React.FC<Props> = ({
                     text={
                       <>
                         Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on,
-                        including on the shield arcs. The shield is one graphite mass that starts at the disk
+                        including on the shield arcs. Each shield arc has its own share of the graphite mass and starts at the disk
                         temperature. The vacuum shell is its own node, and the cells at{" "}
                         {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
-                        the speed above until 4 min, then stops. A shorter run ends while it is still turning. The
-                        menu picks which of the twelve sections is drawn. Section 0 is the window that starts at 0°,
-                        on the fuel. While the disk turns, every section spends the same share of the turn on each
-                        arc, so it stays near the disk mean. After shutdown the disk stops and that section stays on
-                        the arc at its start angle. The first compile can take a couple of minutes; later runs reuse
-                        the binary.
+                        the speed above for the whole run. The menu picks which of the {RIMAEL_N_SECTIONS} sections is drawn.
+                        Section 0 is the window that starts at 0°, on the fuel. While the disk turns, every section
+                        spends the same share of the turn on each arc, so it stays near the disk mean. The integration
+                        runs in this browser.
                       </>
                     }
                   />
@@ -753,7 +766,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                   <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
                   {sectionSeries(trace, sectionIndex).length === 0 && (
                     <div className="small text-secondary mt-2">
-                      This run did not record section {sectionIndex}. Run Sim again to load all twelve.
+                      This run did not record section {sectionIndex}. Run Sim again to load all {RIMAEL_N_SECTIONS}.
                     </div>
                   )}
                 </>
@@ -761,7 +774,11 @@ const ThermodynamicTab: React.FC<Props> = ({
               {!trace && !running && !error && (
                 <div className="small text-secondary">Click Run Sim to simulate and plot fuel temperature.</div>
               )}
-              {running && <div className="small text-secondary">OpenModelica is simulating…</div>}
+              {running && (
+                <div className="small text-secondary">
+                  Integrating… {progress == null ? "" : `${Math.round(progress * 100)}%`}
+                </div>
+              )}
             </Tab>
           </Tabs>
         </div>
@@ -779,11 +796,17 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
   onNumericChange,
 }) => {
   const cellIndex = setup.tpv_airbridge_cell;
+  const coverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
   const curves = useMemo(
     () => airbridgeCurves(cellIndex, setup.shell_emissivity),
     [cellIndex, setup.shell_emissivity],
   );
+  const coveredPower = useMemo(
+    () => curves.power.map((point) => ({ ...point, value: point.value * coverage })),
+    [curves.power, coverage],
+  );
   const emitterTempC = operatingPoint.shellTempC;
+  const powerDensity = operatingPoint.powerWPerCm2 * coverage;
 
   return (
     <Row className="g-4">
@@ -791,15 +814,16 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
         <div className="border rounded p-3 bg-white h-100">
           <h2 className="h6 mb-3">TPV and fuel temperature</h2>
           <p className="small text-secondary mb-3">
-            Fuel temperature is fixed. Power density and efficiency are what the selected cell produces when the
-            shell sits at the temperature that carries that heat.
+            Fuel temperature is fixed. Power density is the selected cell scaled by how much of the TPV area the
+            cells cover. Efficiency is the cell efficiency when the shell sits at the temperature that carries that heat.
           </p>
           {renderSlider("fuel_temp_c", "Fuel temperature (°C)", fixed(0))}
           {renderSlider("fuel_emissivity", "Fuel emissivity", fixed(2))}
           {renderSlider("disk_emissivity", "Disk emissivity", fixed(2))}
           {renderSlider("shell_emissivity", "Vacuum shell emissivity", fixed(2))}
+          {renderSlider("tpv_cell_coverage_pct", "Cell coverage of TPV area", fixed(0, "%"))}
           <div className="small mb-2">
-            Power density <strong>{operatingPoint.powerWPerCm2.toFixed(2)} W/cm²</strong>
+            Power density <strong>{powerDensity.toFixed(2)} W/cm²</strong>
             <span className="text-secondary"> · efficiency </span>
             <strong>{operatingPoint.efficiencyPct.toFixed(1)}%</strong>
             <span className="text-secondary"> · conduction </span>
@@ -873,7 +897,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
           <TpvModelChart
             title={`Power density — ${curves.label} · ε ${setup.shell_emissivity.toFixed(2)}`}
             yLabel="P (W/cm²)"
-            points={curves.power}
+            points={coveredPower}
             color={curves.color}
             emitterTempC={emitterTempC}
             yMin={0.001}
