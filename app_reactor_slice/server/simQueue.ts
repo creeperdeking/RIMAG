@@ -138,9 +138,9 @@ export function labelFromPayload(payload: unknown): string {
   const overrideMw = simulation.thermal_power_mw;
   const thermalW = setup.period_thermal_w;
   if (typeof overrideMw === "number" && Number.isFinite(overrideMw) && overrideMw > 0) {
-    bits.push(`${Number(overrideMw.toPrecision(4))} MWₜₕ`);
+    bits.push(`${Number(overrideMw.toPrecision(4))} MWth`);
   } else if (typeof thermalW === "number" && Number.isFinite(thermalW) && thermalW > 0) {
-    bits.push(`${Number((thermalW / 1e6).toPrecision(4))} MWₜₕ/period`);
+    bits.push(`${Number((thermalW / 1e6).toPrecision(4))} MWth/period`);
   }
   return bits.join(" · ");
 }
@@ -159,6 +159,10 @@ export function loadQueue(): SimQueueState {
           typeof item === "object" &&
           typeof (item as QueueItem).id === "string" &&
           typeof (item as QueueItem).status === "string",
+      ).map((item) =>
+        typeof item.label === "string" && item.label.includes("MWₜₕ")
+          ? { ...item, label: item.label.replaceAll("MWₜₕ", "MWth") }
+          : item,
       ),
     };
   } catch {

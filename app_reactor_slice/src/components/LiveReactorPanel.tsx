@@ -78,8 +78,8 @@ function rampCommandKw(appliedKw: number, targetKw: number, ratedKw: number, mod
 function formatElectricMw(kw: number): string {
   if (!Number.isFinite(kw)) return "—";
   const mw = kw / 1000;
-  if (mw > 10) return `${Math.round(mw)} MW`;
-  return `${Number(mw.toPrecision(4))} MW`;
+  if (mw > 10) return `${Math.round(mw)} MWe`;
+  return `${Number(mw.toPrecision(4))} MWe`;
 }
 
 export type LiveSample = {
@@ -608,7 +608,7 @@ function LiveChart({
       { name: "Shield 1", color: "#64748b", unit: "°C", values: windowed.map((sample) => sample.shield1C ?? sample.shieldC), path: line(yOf, (sample) => sample.shield1C ?? sample.shieldC) },
       { name: "Shield 2", color: "#334155", unit: "°C", values: windowed.map((sample) => sample.shield2C ?? sample.shieldC), path: line(yOf, (sample) => sample.shield2C ?? sample.shieldC) },
       { name: "Shell", color: "#2563eb", unit: "°C", values: windowed.map((sample) => sample.shellC), path: line(yOf, (sample) => sample.shellC) },
-      { name: "Electric", color: ELECTRIC_COLOR, unit: "kW", values: electric, path: line(yElectric, (_sample, index) => electric[index]) },
+      { name: "Electric", color: ELECTRIC_COLOR, unit: "kWe", values: electric, path: line(yElectric, (_sample, index) => electric[index]) },
     ];
     return { t0, t1, lo, hi, electricHi, series, times: windowed.map((sample) => sample.timeS) };
   }, [windowed, viewStart, viewEnd, plotW, plotH, electricKw, geometryElectricKw]);
@@ -751,7 +751,7 @@ function LiveChart({
         {axisInSeconds ? "model time (s)" : "model time (min)"}
       </text>
       <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
-        electric (MW)
+        electric (MWe)
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
         temperature (°C)
@@ -1240,7 +1240,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
           <Form.Label className="small mb-1">
-            Reactor power {Number.isFinite(realKw) ? formatPower(realKw) : "—"}
+            Reactor power {Number.isFinite(realKw) ? formatPower(realKw, "thermal") : "—"}
           </Form.Label>
           <div className="live-power-slider">
             <Form.Range
@@ -1251,7 +1251,7 @@ const LiveReactorPanel: React.FC<Props> = ({
               aria-label="Fission power"
               title={
                 geometryKw > 0
-                  ? `Target. It stops on the marks: off, quarter, half, three quarters, or ${formatPower(geometryKw)}. The command follows at 5% of that per minute.`
+                  ? `Target. It stops on the marks: off, quarter, half, three quarters, or ${formatPower(geometryKw, "thermal")}. The command follows at 5% of that per minute.`
                   : "Target. The command follows at 5% per minute."
               }
               onChange={(event) => {
@@ -1270,7 +1270,7 @@ const LiveReactorPanel: React.FC<Props> = ({
               <span
                 className="live-power-cursor"
                 style={{ left: `calc(${Math.min(1, Math.max(0, appliedKw / sliderMax))} * (100% - 12px) + 6px)` }}
-                title={`Command ${formatPower(appliedKw)}, moving toward the target at 5% of geometry power per minute`}
+                title={`Command ${formatPower(appliedKw, "thermal")}, moving toward the target at 5% of geometry power per minute`}
               />
             )}
             {geometryMark != null &&
@@ -1287,7 +1287,7 @@ const LiveReactorPanel: React.FC<Props> = ({
                     left: `calc(${mark.fraction * geometryMark} * (100% - 12px) + 6px)`,
                     background: mark.color,
                   }}
-                  title={`${mark.name}, ${formatPower(geometryKw * mark.fraction)}`}
+                  title={`${mark.name}, ${formatPower(geometryKw * mark.fraction, "thermal")}`}
                 />
               ))}
           </div>
@@ -1337,7 +1337,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         aria-live="polite"
         title="Whole-reactor electricity from the shell temperature"
       >
-        {sample ? formatElectricMw(electricKw(sample.shellC)) : "— MW"}
+        {sample ? formatElectricMw(electricKw(sample.shellC)) : "— MWe"}
       </div>
       <DiskView
         innerFrac={innerFrac}

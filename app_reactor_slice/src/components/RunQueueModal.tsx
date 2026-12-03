@@ -1032,7 +1032,7 @@ const RunQueueModal: React.FC<Props> = ({
               </>
             }
           >
-            Thermal power (MW)
+            Thermal power (MWth)
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -1041,7 +1041,7 @@ const RunQueueModal: React.FC<Props> = ({
             step="any"
             placeholder={
               defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-                ? `auto ≈ ${(defaultThermalPowerMw * columnPowerFactor).toPrecision(4)} MW`
+                ? `auto ≈ ${(defaultThermalPowerMw * columnPowerFactor).toPrecision(4)} MWth`
                 : "thermodynamics-tab period"
             }
             value={draft.thermal_power_mw ?? ""}
@@ -1058,10 +1058,10 @@ const RunQueueModal: React.FC<Props> = ({
           />
           <div className="small text-secondary mt-1">
             {setup.period_thermal_w > 0
-              ? `${Number(((setup.period_thermal_w * columnPowerFactor) / 1e6).toPrecision(4))} MW thermal in the modeled period, from the thermodynamics tab`
+              ? `${Number(((setup.period_thermal_w * columnPowerFactor) / 1e6).toPrecision(4))} MWth in the modeled period, from the thermodynamics tab`
               : "The thermodynamics tab has no TPV heat for this geometry."}
             {defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-              ? ` (${Number((defaultThermalPowerMw * columnPowerFactor).toPrecision(4))} MW over the stack).`
+              ? ` (${Number((defaultThermalPowerMw * columnPowerFactor).toPrecision(4))} MWth over the stack).`
               : "."}{" "}
             Shell {setup.shell_temp_c.toFixed(0)} °C.
           </div>

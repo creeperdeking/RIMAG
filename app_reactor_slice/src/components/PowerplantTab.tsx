@@ -2,7 +2,7 @@ import React from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
 
-import { PLANT_FIELDS, formatPower, type PlantKey } from "../configurations";
+import { PLANT_FIELDS, formatPower, type PlantKey, type PowerKind } from "../configurations";
 import {
   AIRBRIDGE_CELL_TEMPERATURE_C,
   INGAAS_CELL_TEMP_MAX_C,
@@ -32,9 +32,6 @@ const percent = (fraction: number): string => {
   const digits = value >= 10 ? 1 : value >= 1 ? 2 : 3;
   return `${value.toFixed(digits)}%`;
 };
-
-const powerOf = (thermalKw: number | null, fraction: number): string =>
-  thermalKw === null ? "—" : formatPower(thermalKw * fraction);
 
 const degrees = (value: number): string => `${value.toFixed(1)} °C`;
 
@@ -228,8 +225,10 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
     cooling_secondary_pump_kpa: secondaryPumpKpa,
     disk_helium_pump_kw: heliumPumpKw,
   } = plantSettings;
-  const power = (fraction: number) => powerOf(thermalKw, fraction);
-  const heatRejected = thermalKw == null ? "—" : formatPower(cooling.wasteKw);
+  const power = (fraction: number, kind: PowerKind) =>
+    formatPower(thermalKw === null ? null : thermalKw * fraction, kind);
+  const heatRejected = formatPower(thermalKw === null ? null : cooling.wasteKw, "thermal");
+  const gridExport = formatPower(exportKw, "electric");
   const cellTemp = cooling.cellTempC == null ? "—" : degrees(cooling.cellTempC);
   const cellArea = cooling.activeCellAreaM2 == null
     ? "—"
@@ -240,9 +239,10 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
   const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
   const lossPercent = (loss: number, input: number) =>
     thermalKw != null && thermalKw > 0 && input > 0 ? percent(loss / input) : "—";
-  const lossReading = (loss: number, input: number) => `${lossPercent(loss, input)} · ${power(loss)}`;
+  const lossReading = (loss: number, input: number, kind: PowerKind) =>
+    `${lossPercent(loss, input)} · ${power(loss, kind)}`;
   const conversionDetail = (stage: Plant["inverter"], efficiency: number) => (
-    <>{percent(efficiency)} efficient <span className="plant-loss">Loss {lossReading(stage.loss, stage.input)}</span></>
+    <>{percent(efficiency)} efficient <span className="plant-loss">Loss {lossReading(stage.loss, stage.input, "electric")}</span></>
   );
 
   return (
@@ -260,7 +260,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         <dl className="plant-totals">
           <div className="plant-total--thermal">
             <dt>Reactor thermal power</dt>
-            <dd>{power(1)}</dd>
+            <dd>{power(1, "thermal")}</dd>
           </div>
           <div className="plant-total--cooling">
             <dt>Heat to cooling tower</dt>
@@ -269,7 +269,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
           <div className="plant-total--electric">
             <dt>Net grid export</dt>
             <dd>
-              {powerOf(exportKw, 1)}
+              {gridExport}
               {thermalKw != null && thermalKw > 0 && <small>{percent(fuelShare(exportKw ?? 0))} of fuel heat</small>}
             </dd>
           </div>
@@ -282,15 +282,15 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 symbol="reactor"
                 name="Reactor"
                 voltage="Heat delivered to TPV"
-                power={power(heat.output)}
-                detail={<>Thermal loss <span className="plant-loss">{lossReading(heat.loss, heat.input)}</span></>}
+                power={power(heat.output, "thermal")}
+                detail={<>Thermal loss <span className="plant-loss">{lossReading(heat.loss, heat.input, "thermal")}</span></>}
                 link="thermal"
               />
               <PlantStage
                 symbol="cells"
                 name="TPV cells"
                 voltage="1,500 V DC"
-                power={power(cells.output)}
+                power={power(cells.output, "electric")}
                 detail={
                   <>
                     {cooling.cellTempC == null ? "Cell temperature unavailable" : (
@@ -299,7 +299,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                         <span className="plant-loss">Cells at {cellTemp}</span>
                       </>
                     )}
-                    <span className="plant-loss">To cooling {lossReading(cells.loss, cells.input)}</span>
+                    <span className="plant-loss">To cooling {lossReading(cells.loss, cells.input, "thermal")}</span>
                   </>
                 }
                 link="electric"
@@ -308,7 +308,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 symbol="inverter"
                 name="Inverter"
                 voltage="1,500 V AC"
-                power={power(inverter.output)}
+                power={power(inverter.output, "electric")}
                 detail={conversionDetail(inverter, INVERTER_EFFICIENCY)}
                 link="electric"
               />
@@ -316,7 +316,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 symbol="transformer"
                 name="MV transformer"
                 voltage="1,500 V → 32 kV"
-                power={power(mediumVoltage.output)}
+                power={power(mediumVoltage.output, "electric")}
                 detail={conversionDetail(mediumVoltage, MV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
               />
@@ -324,7 +324,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 symbol="transformer"
                 name="HV transformer"
                 voltage="32 kV → 150 kV"
-                power={power(highVoltage.output)}
+                power={power(highVoltage.output, "electric")}
                 detail={conversionDetail(highVoltage, HV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
                 stationTap
@@ -333,7 +333,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 symbol="grid"
                 name="Grid"
                 voltage="150 kV AC"
-                power={powerOf(exportKw, 1)}
+                power={gridExport}
                 detail="Net after plant loads"
               />
             </ol>
@@ -362,15 +362,15 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               <section className="plant-station">
                 <h3>Plant electrical loads</h3>
                 <dl>
-                  <Reading label="Cooling tower fans" value={lossReading(fuelShare(cooling.fanKw), highVoltage.output)} />
-                  <Reading label="Primary pump (TPV)" value={lossReading(fuelShare(primaryPumpKw), highVoltage.output)} />
-                  <Reading label="Secondary pump (tower)" value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output)} />
-                  <Reading label="Disk sustentation pump" value={`${lossPercent(fuelShare(heliumPumpKw), highVoltage.output)} · ${formatPower(heliumPumpKw)}`} />
-                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterFansAndPumpsShare)} · ${formatPower(OTHER_PLANT_LOAD_KW)}`} />
-                  {importKw > 0 && <Reading label="Grid import needed" value={formatPower(importKw)} />}
+                  <Reading label="Cooling tower fans" value={lossReading(fuelShare(cooling.fanKw), highVoltage.output, "electric")} />
+                  <Reading label="Primary pump (TPV)" value={lossReading(fuelShare(primaryPumpKw), highVoltage.output, "electric")} />
+                  <Reading label="Secondary pump (tower)" value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output, "electric")} />
+                  <Reading label="Disk sustentation pump" value={`${lossPercent(fuelShare(heliumPumpKw), highVoltage.output)} · ${formatPower(heliumPumpKw, "electric")}`} />
+                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterFansAndPumpsShare)} · ${formatPower(OTHER_PLANT_LOAD_KW, "electric")}`} />
+                  {importKw > 0 && <Reading label="Grid import needed" value={formatPower(importKw, "electric")} />}
                   <Reading label="Total draw" value={grossGridKw == null
                     ? "—"
-                    : `${lossPercent(fuelShare(totalLoadKw), highVoltage.output)} · ${formatPower(totalLoadKw)}`} />
+                    : `${lossPercent(fuelShare(totalLoadKw), highVoltage.output)} · ${formatPower(totalLoadKw, "electric")}`} />
                 </dl>
               </section>
             </div>
@@ -398,7 +398,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
           <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label="Tower pump pressure rise"
             value={secondaryPumpKpa} unit="kPa" onChange={onPlantChange} />
           <Knob id="powerplant-helium-pump" field="disk_helium_pump_kw" label="Helium pump electrical draw"
-            value={heliumPumpKw} unit="kW" onChange={onPlantChange} />
+            value={heliumPumpKw} unit="kWe" onChange={onPlantChange} />
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
@@ -419,8 +419,8 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
           <p>
             The water loops on both sides of the plate exchanger use the same flow, sized for a
             {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses
-            {" "}{FAN_KW_PER_WASTE_KW * 1000} kW of fan power per MW of rejected heat. Other plant loads
-            draw a fixed {formatPower(OTHER_PLANT_LOAD_KW)}. Inverter and
+            {" "}{FAN_KW_PER_WASTE_KW * 1000} kWe of fan power per MWth of rejected heat. Other plant loads
+            draw a fixed {formatPower(OTHER_PLANT_LOAD_KW, "electric")}. Inverter and
             transformer efficiencies are typical rated values.
           </p>
           <p>

@@ -379,9 +379,13 @@ export function normalizeSetup(data: unknown): Setup {
   return values;
 }
 
-export function formatPower(kw: number): string {
-  if (kw >= 1000) return `${Number((kw / 1000).toPrecision(4))} MW`;
-  return `${Number(kw.toPrecision(4))} kW`;
+export type PowerKind = "thermal" | "electric";
+
+export function formatPower(kw: number | null, kind: PowerKind): string {
+  if (kw === null) return "—";
+  const suffix = kind === "thermal" ? "th" : "e";
+  if (kw >= 1000) return `${Number((kw / 1000).toPrecision(4))} MW${suffix}`;
+  return `${Number(kw.toPrecision(4))} kW${suffix}`;
 }
 
 export function reloadShare(label: string): number {

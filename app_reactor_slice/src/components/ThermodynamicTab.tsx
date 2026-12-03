@@ -625,7 +625,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                       <br />
                       Fuel heating (one disk × one slice):{" "}
                       <code>
-                        P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kW
+                        P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kWth
                       </code>{" "}
                       (A_tpv={tpvAreaM2.toFixed(3)} m²).
                     </div>
@@ -857,7 +857,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
               Fuel <strong>{setup.fuel_temp_c.toFixed(0)} °C</strong>
               <span className="text-secondary">
                 {" "}
-                supplies {(operatingPoint.heatW / 1000).toFixed(1)} kW. The same heat crosses the disk and is what the
+                supplies {(operatingPoint.heatW / 1000).toFixed(1)} kWth. The same heat crosses the disk and is what the
                 cell absorbs.
               </span>
             </div>

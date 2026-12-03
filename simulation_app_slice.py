@@ -187,10 +187,10 @@ def main(argv: list[str] | None = None) -> None:
                 electric_w = tab_electric * (thermal_w / tab_thermal)
             else:
                 electric_w = thermal_w * (float(setup.tpv_eff_pct) / 100.0)
-            tab_mw = f"{tab_thermal / 1e6:.4g} MW" if tab_thermal is not None else "absent"
+            tab_mw = f"{tab_thermal / 1e6:.4g} MWth" if tab_thermal is not None else "absent"
             print(
-                f"Thermal power: {sim.thermal_power_mw:g} MW over {setup.stack_m:g} m, "
-                f"{thermal_w / 1e6:.4g} MW in the {geom.vertical_core_height_cm:.3f} cm period "
+                f"Thermal power: {sim.thermal_power_mw:g} MWth over {setup.stack_m:g} m, "
+                f"{thermal_w / 1e6:.4g} MWth in the {geom.vertical_core_height_cm:.3f} cm period "
                 f"({share:.4g} of the stack) used for source strength and DDD. "
                 f"Thermodynamics-tab period is {tab_mw}."
             )
@@ -225,8 +225,8 @@ def main(argv: list[str] | None = None) -> None:
             f"Thermodynamics tab: shell {shell_text}, "
             f"{setup.tpv_absorbed_w_per_cm2:.4g} W/cm² absorbed, "
             f"{setup.tpv_density:.4g} W/cm² electric ({setup.tpv_eff_pct:.2f}%). "
-            f"This period uses {core.core_power / 1e6:.4g} MW thermal / "
-            f"{core.core_power_electric / 1e6:.4g} MW electric "
+            f"This period uses {core.core_power / 1e6:.4g} MWth / "
+            f"{core.core_power_electric / 1e6:.4g} MWe "
             f"for source strength and DDD."
         )
         return core

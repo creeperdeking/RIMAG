@@ -2049,16 +2049,16 @@ def print_core_characteristics(
         ),
         "W/m2",
     )
-    print("core power", round(core_characteristics.core_power / 1e6, 2), "MW")
+    print("core power", round(core_characteristics.core_power / 1e6, 2), "MWth")
     print(
         "core power electric",
         round(core_characteristics.core_power_electric / 1e6, 2),
-        "MW",
+        "MWe",
     )
     print(
         "photovoltaic power",
         round(core_characteristics.photovoltaic_power / 1e6, 2),
-        "MW",
+        "MWe",
     )
 
     print(
@@ -2069,7 +2069,7 @@ def print_core_characteristics(
     print(
         "photovoltaic power per m",
         round(core_characteristics.photovoltaic_power_per_m / 1e6, 2),
-        "MW/m",
+        "MWe/m",
     )
 
     print(
