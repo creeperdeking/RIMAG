@@ -23,6 +23,7 @@ import {
   RimagRunnerError,
   setQueuePaused,
   startSimulation,
+  startSimulationRunner,
   stopSimulation,
   subscribe,
   subscribeQueue,
@@ -428,9 +429,11 @@ function simulationApi(): Plugin {
   return {
     name: "reactor-slice-simulation",
     configureServer(server) {
+      startSimulationRunner();
       server.middlewares.use(handle);
     },
     configurePreviewServer(server) {
+      startSimulationRunner();
       server.middlewares.use(handle);
     },
   };

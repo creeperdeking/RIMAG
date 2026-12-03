@@ -145,8 +145,6 @@ function runnerEpochIsCurrent(): boolean {
   }
 }
 
-claimRunnerEpoch();
-
 function writePassExit(code: number) {
   if (!job.currentId) return;
   const record: PassExitRecord = {
@@ -711,14 +709,18 @@ function reconcileContainers(): Promise<void> {
   return reconcileChain;
 }
 
-const containerSweep = setInterval(() => {
-  if (!runnerEpochIsCurrent()) {
-    clearInterval(containerSweep);
-    return;
-  }
-  void reconcileContainers();
-}, 15_000);
-containerSweep.unref?.();
+export function startSimulationRunner() {
+  claimRunnerEpoch();
+  const containerSweep = setInterval(() => {
+    if (!runnerEpochIsCurrent()) {
+      clearInterval(containerSweep);
+      return;
+    }
+    void reconcileContainers();
+  }, 15_000);
+  containerSweep.unref?.();
+  void adoptRunningSimulation();
+}
 
 /**
  * The running autorefine's container is gone after a server reload.
@@ -1857,8 +1859,3 @@ export function readQueueItem(id: string): QueueItem | null {
     ? backfillScoreScale(backfillPmax(backfillDdd(backfillGamma(backfillWwCoverage(item)))))
     : null;
 }
-
-// A reload has an empty memory. Attach to a container that is still
-// transporting, or continue an autorefine whose pass ended during the reload,
-// without waiting for the Neutronics tab to be opened.
-void adoptRunningSimulation();
