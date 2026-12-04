@@ -18,6 +18,7 @@ from common_lib.simlib import (
     run_depletion_until_keff_below_one,
     run_keff_sim,
     run_sim_with_tallies,
+    run_weight_window_pass,
     stochastic_volume_calculation,
     write_ww_meta,
 )
@@ -98,6 +99,14 @@ def start_program(
             or (saved_fingerprint and not compatible)
         ):
             print("Weight-window map has no matching transport fingerprint. Seeding a new map.")
+            weight_windows = "seed"
+        if (
+            weight_windows == "refine"
+            and meta.get("last_pass") == "refine"
+            and "ww_generated_id" not in meta
+            and (meta.get("verification") or {}).get("passed") is not True
+        ):
+            print("Legacy refine map has no verified dose or generated-map ID. Seeding a new map.")
             weight_windows = "seed"
         if weight_windows == "use":
             verification = meta.get("verification") or {}
@@ -187,10 +196,11 @@ def start_program(
             ww_energy_groups=ww_energy_groups,
             material_frame=material_frame,
         )
-        run_keff_sim(geometry, settings, materials_dict)
+        generated_map_id = run_weight_window_pass(geometry, settings, materials_dict)
         meta = write_ww_meta(
             pass_kind=getattr(settings, "_rimag_ww_kind", None)
             or ("seed" if weight_windows in ("generate", "seed") else "refine"),
+            generated_map_id=generated_map_id,
             mesh_cm=ww_mesh_cm,
             energy_groups=ww_energy_groups,
             batches=int(settings.batches),
