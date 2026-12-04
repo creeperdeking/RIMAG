@@ -1144,6 +1144,17 @@ def check_ww_mesh_is_inside_geometry(mesh, geometry, *, material_z_axis: bool = 
         print("    geometry ur:", ur_geom, "  mesh ur:", mesh_ur)
 
 
+def magic_realization_count(batches: int, inactive: int) -> int:
+    """Active batches the MAGIC tally actually records.
+
+    Eigenvalue tallies stay off during inactive batches, so the generator's
+    realization counter stops at the active-batch count. The commit has to
+    land on that count. A later batch number never arrives, the update is
+    skipped, and the exported map is empty.
+    """
+    return max(1, int(batches) - max(0, int(inactive)))
+
+
 def make_sim_settings(
     deterministic: bool = True,
     batches: int = 1500,
@@ -1241,11 +1252,9 @@ def make_sim_settings(
         )
         # on_the_fly=False: tally during analog/biased transport, write WW at
         # end. on_the_fly=True + periodic z-cones aborts with lost particles.
-        # Every batch, including inactive ones, increments the generator tally.
-        # The commit has to be allowed on that last batch or OpenMC skips it.
         # A bin visited once has relative error 1. Rounding puts some of those
         # just over the default threshold of 1, and OpenMC then stores them empty.
-        magic_batches = int(settings.batches)
+        magic_batches = magic_realization_count(settings.batches, settings.inactive)
         wwg = openmc.WeightWindowGenerator(
             method="magic",
             mesh=ww_mesh,
@@ -1292,7 +1301,7 @@ def make_sim_settings(
             f"rel_max_lost={settings.rel_max_lost_particles}, "
             f"max_splits={settings.max_history_splits}, "
             f"max_generation_tracks={settings.max_generation_tracks}, "
-            f"on_the_fly=False, magic commit on batch {magic_batches}"
+            f"on_the_fly=False, magic commit after {magic_batches} active batches"
         )
     elif weight_windows == "use":
         if not Path(WW_FILE).is_file():

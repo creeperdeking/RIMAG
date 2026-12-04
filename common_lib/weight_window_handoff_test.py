@@ -12,6 +12,7 @@ import openmc
 from common_lib.simlib import (
     _publish_generated_weight_windows,
     load_weight_windows_list,
+    magic_realization_count,
     run_weight_window_pass,
 )
 
@@ -51,6 +52,11 @@ class WeightWindowHandoffTest(unittest.TestCase):
             for map_id, bounds in maps
         )
         windows.export_to_hdf5(path, args=["-s", "1"], output=False)
+
+    def test_magic_commit_lands_on_the_last_active_batch(self):
+        self.assertEqual(magic_realization_count(26, 10), 16)
+        self.assertEqual(magic_realization_count(20, 0), 20)
+        self.assertEqual(magic_realization_count(10, 10), 1)
 
     def test_map_10_replaces_map_9_without_saving_its_temporary_frontier(self):
         self.export(self.saved, (9, [0.5, 0.05, -1.0]))
