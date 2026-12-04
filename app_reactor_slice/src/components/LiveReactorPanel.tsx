@@ -8,7 +8,7 @@ import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveSta
 import { MAX_DISK_RPS, buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
 import type { PlantKey, Setup } from "../configurations";
-import { airbridgeCurves, diskElectricKw, interpolateTpvValue } from "../data/tpvEmpiricalLimits";
+import { absorbedFluxWPerCm2, airbridgeCurves, diskElectricKw, interpolateTpvValue } from "../data/tpvEmpiricalLimits";
 import { calculatePowerplant } from "../powerplant";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
@@ -977,13 +977,17 @@ const LiveReactorPanel: React.FC<Props> = ({
       geometryBody.tpv_cell_coverage,
     ) *
     (reactorDisks > 0 ? reactorDisks : 1);
-  const netExportKw = (shellC: number) => {
+  const gridBalanceKw = (shellC: number) => {
     if (!Number.isFinite(shellC)) return null;
     const cellIndex = geometryBody.tpv_cell_index;
     const cellCoverage = geometryBody.tpv_cell_coverage;
     const tpvAreaM2 = 2 * geometryBody.tpv_area_m2 * (reactorDisks > 0 ? reactorDisks : 1);
-    const curves = airbridgeCurves(cellIndex, geometryBody.shell_emissivity);
-    const absorbedWPerCm2 = interpolateTpvValue(curves.absorbed, shellC) ?? 0;
+    const shellEmissivity = geometryBody.shell_emissivity;
+    const curves = airbridgeCurves(cellIndex, shellEmissivity);
+    // Sample by whole degrees below the curve to bound the optical flux cache during a cold start.
+    const absorbedWPerCm2 = shellC < curves.absorbed[0].tempC
+      ? absorbedFluxWPerCm2(cellIndex, shellEmissivity, Math.round(shellC))
+      : interpolateTpvValue(curves.absorbed, shellC) ?? 0;
     return calculatePowerplant({
       thermalKw: absorbedWPerCm2 * 10 * tpvAreaM2 * cellCoverage,
       tpvAreaM2,
@@ -991,7 +995,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       cellEfficiencyPct: interpolateTpvValue(curves.efficiency, shellC) ?? 0,
       cellIndex,
       plantSettings,
-    }).exportKw;
+    }).gridBalanceKw;
   };
   const powerKw = Number(powerText);
   targetKwRef.current = Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0;
@@ -1350,7 +1354,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         aria-live="polite"
         title={t("live.electricityHint")}
       >
-        {sample ? formatPower(netExportKw(sample.shellC), "electric") : "— MWe"}
+        {sample ? formatPower(gridBalanceKw(sample.shellC), "electric") : "— MWe"}
       </div>
       <DiskView
         innerFrac={innerFrac}

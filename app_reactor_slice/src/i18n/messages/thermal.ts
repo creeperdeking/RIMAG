@@ -19,8 +19,8 @@ export const thermal = {
   "live.electricAxis": ["electric (MWe)", "puissance électrique (MWe)"],
   "live.electricity": ["Electric", "Électricité"],
   "live.electricityHint": [
-    "Net grid export from the live shell temperature, after conversion losses and plant loads",
-    "Puissance nette injectée sur le réseau, calculée à partir de la température de l’enveloppe après déduction des pertes de conversion et des consommations de la centrale",
+    "Net grid power from the live shell temperature, after conversion losses and plant loads. A negative value means the plant draws power from the grid.",
+    "Puissance nette échangée avec le réseau, calculée à partir de la température de l’enveloppe après déduction des pertes de conversion et des consommations de la centrale. Une valeur négative indique que la centrale prélève de la puissance sur le réseau.",
   ],
   "live.fissionPower": ["Fission power", "Puissance de fission"],
   "live.fromZero": ["From zero", "Depuis zéro"],

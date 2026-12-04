@@ -8,6 +8,6 @@ export function formatPowerMw(mw: number, kind: PowerKind, locale?: string): str
 
 export function formatPower(kw: number | null, kind: PowerKind, locale?: string): string {
   if (kw === null) return "—";
-  if (kw >= 1000) return formatPowerMw(kw / 1000, kind, locale);
+  if (Math.abs(kw) >= 1000) return formatPowerMw(kw / 1000, kind, locale);
   return `${formatNumber(kw, { locale })} kW${kind === "thermal" ? "th" : "e"}`;
 }

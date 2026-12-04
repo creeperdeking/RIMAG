@@ -197,6 +197,7 @@ export function calculatePowerplant(plant: PowerplantInputs) {
     secondaryPumpKw,
     totalLoadKw,
     grossGridKw,
+    gridBalanceKw,
     exportKw,
     importKw,
     afterFansAndPumpsShare,
