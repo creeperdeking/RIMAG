@@ -2,13 +2,13 @@ import type { PlantKey, Setup } from "./configurations";
 import { INGAAS_CELL_TEMP_MAX_C, INGAAS_CELL_TEMP_MIN_C, ingaasEfficiencyAtCellTemp } from "./data/tpvEmpiricalLimits";
 import { calculateTpvResistance } from "./tpvColdPlate";
 
-/**
- * Rated efficiencies of the electrical plant after the cells.
- * They are typical nameplate figures for this voltage class, not outputs of
- * the cell model: a 1500 V central inverter near 98.8%, a 1500 V to 32 kV
- * step-up transformer near 99.2%, and a 32 kV to 150 kV transformer near 99.6%.
- */
-export const INVERTER_EFFICIENCY = 0.988;
+/** Published peak DC-to-AC efficiency, applied at every load. */
+export const INVERTER_REFERENCE = {
+  model: "Sungrow SG4950HV-MV",
+  peakEfficiency: 0.99,
+  datasheetUrl: "https://info-support.sungrowpower.com/datasheet-materials/739cc15c-29f9-4bb4-9c7e-1913c12ce889.pdf#page=2",
+} as const;
+/** Typical rated efficiencies for the medium- and high-voltage transformers. */
 export const MV_TRANSFORMER_EFFICIENCY = 0.992;
 export const HV_TRANSFORMER_EFFICIENCY = 0.996;
 /** Fixed electrical draw for plant systems other than the listed fans and pumps. */
@@ -156,7 +156,7 @@ export function calculatePowerplant(plant: PowerplantInputs) {
 
   const heat = conversion(1, 1 - THERMAL_LOSS);
   const cells = conversion(heat.output, cooling.efficiencyPct / 100);
-  const inverter = conversion(cells.output, INVERTER_EFFICIENCY);
+  const inverter = conversion(cells.output, INVERTER_REFERENCE.peakEfficiency);
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
   const fuelShare = (kw: number) => thermalKw != null && thermalKw > 0 ? kw / thermalKw : 0;

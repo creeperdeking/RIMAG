@@ -11,7 +11,7 @@ import {
   INGAAS_CELL_TEMP_MIN_C,
 } from "../data/tpvEmpiricalLimits";
 import {
-  INVERTER_EFFICIENCY,
+  INVERTER_REFERENCE,
   MV_TRANSFORMER_EFFICIENCY,
   HV_TRANSFORMER_EFFICIENCY,
   OTHER_PLANT_LOAD_KW,
@@ -249,8 +249,12 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
     thermalKw != null && thermalKw > 0 && input > 0 ? percent(loss / input) : "—";
   const lossReading = (loss: number, input: number, kind: PowerKind) =>
     `${lossPercent(loss, input)} · ${power(loss, kind)}`;
-  const conversionDetail = (stage: Plant["inverter"], efficiency: number) => (
-    <>{rich("plant.conversionEfficiency", {
+  const conversionDetail = (
+    stage: Plant["inverter"],
+    efficiency: number,
+    label: "plant.conversionEfficiency" | "plant.peakConversionEfficiency" = "plant.conversionEfficiency",
+  ) => (
+    <>{rich(label, {
       efficiency: percent(efficiency),
       loss: <span className="plant-loss">{t("plant.loss", { value: lossReading(stage.loss, stage.input, "electric") })}</span>,
     })}</>
@@ -313,7 +317,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 name={t("plant.inverter")}
                 voltage={t("plant.acVoltage")}
                 power={power(inverter.output, "electric")}
-                detail={conversionDetail(inverter, INVERTER_EFFICIENCY)}
+                detail={conversionDetail(inverter, INVERTER_REFERENCE.peakEfficiency, "plant.peakConversionEfficiency")}
                 link="electric"
               />
               <PlantStage
@@ -412,6 +416,12 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         )}
         <details className="plant-assumptions">
           <summary>{t("plant.assumptions")}</summary>
+          <p>
+            {t("plant.inverterAssumption", { efficiency: percent(INVERTER_REFERENCE.peakEfficiency) })}{" "}
+            <a href={INVERTER_REFERENCE.datasheetUrl} target="_blank" rel="noreferrer">
+              {t("plant.inverterDatasheet", { model: INVERTER_REFERENCE.model })}
+            </a>
+          </p>
           <p>
             {t("plant.coverageAssumption")}
           </p>

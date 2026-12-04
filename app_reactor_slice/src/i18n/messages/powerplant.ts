@@ -130,8 +130,8 @@ export const powerplant = {
   "plant.coldPlate": ["TPV cold plate", "Plaque froide TPV"],
   "plant.conversionEfficiency": ["{efficiency} efficient {loss}", "Rendement de {efficiency} {loss}"],
   "plant.coolingAssumptions": [
-    "The water loops on both sides of the plate exchanger use the same flow, sized for a {rise} K rise at the current heat load. The mechanical draft tower uses {fanPower} kWe of fan power per MWth of rejected heat. Other plant loads draw a fixed {otherPower}. Inverter and transformer efficiencies are typical rated values.",
-    "Les boucles d’eau de part et d’autre de l’échangeur à plaques ont le même débit, dimensionné pour un écart de {rise} K à la charge thermique actuelle. Les ventilateurs de la tour à tirage mécanique consomment {fanPower} kWe par MWth évacué. Les autres équipements consomment une puissance fixe de {otherPower}. Les rendements de l’onduleur et du transformateur sont des valeurs nominales typiques.",
+    "The water loops on both sides of the plate exchanger use the same flow, sized for a {rise} K rise at the current heat load. The mechanical draft tower uses {fanPower} kWe of fan power per MWth of rejected heat. Other plant loads draw a fixed {otherPower}.",
+    "Les boucles d’eau de part et d’autre de l’échangeur à plaques ont le même débit, dimensionné pour un écart de {rise} K à la charge thermique actuelle. Les ventilateurs de la tour à tirage mécanique consomment {fanPower} kWe par MWth évacué. Les autres équipements consomment une puissance fixe de {otherPower}.",
   ],
   "plant.coolingCircuit": ["Cooling circuit", "Circuit de refroidissement"],
   "plant.coverageAssumption": [
@@ -163,6 +163,11 @@ export const powerplant = {
   "plant.heliumPumpDraw": ["Helium pump electrical draw", "Puissance électrique de la pompe à hélium"],
   "plant.hvTransformer": ["HV transformer", "Transformateur haute tension"],
   "plant.inverter": ["Inverter", "Onduleur"],
+  "plant.inverterAssumption": [
+    "The model applies the inverter’s published peak DC-to-AC efficiency of {efficiency} at every load. The transformers use typical rated efficiencies.",
+    "Le modèle utilise le rendement maximal publié de {efficiency} pour la conversion CC-CA de l’onduleur, quelle que soit la charge. Les transformateurs utilisent des rendements nominaux typiques.",
+  ],
+  "plant.inverterDatasheet": ["{model} datasheet", "Fiche technique {model}"],
   "plant.loopDesignRise": ["Per loop · {rise} K design rise", "Par boucle · écart nominal de {rise} K"],
   "plant.loss": ["Loss {value}", "Perte {value}"],
   "plant.meanWater": ["Mean water", "Température moyenne de l’eau"],
@@ -172,6 +177,7 @@ export const powerplant = {
   "plant.netExport": ["Net grid export", "Puissance nette injectée sur le réseau"],
   "plant.noCellTemp": ["Cell temperature unavailable", "Température des cellules indisponible"],
   "plant.otherLoads": ["Other plant loads", "Autres consommations de la centrale"],
+  "plant.peakConversionEfficiency": ["Peak efficiency {efficiency} {loss}", "Rendement maximal de {efficiency} {loss}"],
   "plant.primaryPressure": ["TPV pump pressure rise", "Pression différentielle de la pompe TPV"],
   "plant.primaryPump": ["Primary pump (TPV)", "Pompe primaire (TPV)"],
   "plant.pumpAssumption": [
