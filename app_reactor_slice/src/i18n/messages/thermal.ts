@@ -19,8 +19,8 @@ export const thermal = {
   "live.electricAxis": ["electric (MWe)", "puissance électrique (MWe)"],
   "live.electricity": ["Electric", "Électricité"],
   "live.electricityHint": [
-    "Whole-reactor electricity from the shell temperature",
-    "Puissance électrique de l’ensemble du réacteur calculée à partir de la température de l’enveloppe",
+    "Net grid export from the live shell temperature, after conversion losses and plant loads",
+    "Puissance nette injectée sur le réseau, calculée à partir de la température de l’enveloppe après déduction des pertes de conversion et des consommations de la centrale",
   ],
   "live.fissionPower": ["Fission power", "Puissance de fission"],
   "live.fromZero": ["From zero", "Depuis zéro"],

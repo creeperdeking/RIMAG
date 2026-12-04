@@ -655,6 +655,7 @@ const ThermodynamicTab: React.FC<Props> = ({
             nominalPowerW={fuelHeatingPowerW}
             reactorPowerKw={reactorPowerKw}
             reactorElectricKw={reactorElectricKw}
+            plantSettings={setup}
             reactorDisks={reactorDisks}
             diskRps={diskRps}
             onDiskRps={(rps) => {

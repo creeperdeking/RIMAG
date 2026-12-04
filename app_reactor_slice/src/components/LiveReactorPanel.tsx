@@ -7,7 +7,9 @@ import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayH
 import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
 import { MAX_DISK_RPS, buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
-import { diskElectricKw } from "../data/tpvEmpiricalLimits";
+import type { PlantKey, Setup } from "../configurations";
+import { airbridgeCurves, diskElectricKw, interpolateTpvValue } from "../data/tpvEmpiricalLimits";
+import { calculatePowerplant } from "../powerplant";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
 import { InfoTip } from "./SimulationFieldLabel";
 
@@ -244,6 +246,7 @@ type Props = {
   reactorDisks: number;
   /** Whole-reactor electricity from the geometry results [kW]. Null when the stack has no matched layers. */
   reactorElectricKw: number | null;
+  plantSettings: Pick<Setup, PlantKey>;
   diskRps: string;
   innerRadiusM: number;
   outerRadiusM: number;
@@ -775,6 +778,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   reactorPowerKw,
   reactorDisks,
   reactorElectricKw,
+  plantSettings,
   diskRps,
   innerRadiusM,
   outerRadiusM,
@@ -787,7 +791,7 @@ const LiveReactorPanel: React.FC<Props> = ({
   onDiskRps,
 }) => {
   const translation = useTranslation();
-  const { t, formatPower, formatPowerMw } = translation;
+  const { t, formatPower } = translation;
   const translationRef = useRef(translation);
   translationRef.current = translation;
   const diskPowerW = nominalPowerW > 0 ? nominalPowerW : 0;
@@ -973,6 +977,22 @@ const LiveReactorPanel: React.FC<Props> = ({
       geometryBody.tpv_cell_coverage,
     ) *
     (reactorDisks > 0 ? reactorDisks : 1);
+  const netExportKw = (shellC: number) => {
+    if (!Number.isFinite(shellC)) return null;
+    const cellIndex = geometryBody.tpv_cell_index;
+    const cellCoverage = geometryBody.tpv_cell_coverage;
+    const tpvAreaM2 = 2 * geometryBody.tpv_area_m2 * (reactorDisks > 0 ? reactorDisks : 1);
+    const curves = airbridgeCurves(cellIndex, geometryBody.shell_emissivity);
+    const absorbedWPerCm2 = interpolateTpvValue(curves.absorbed, shellC) ?? 0;
+    return calculatePowerplant({
+      thermalKw: absorbedWPerCm2 * 10 * tpvAreaM2 * cellCoverage,
+      tpvAreaM2,
+      cellCoverage,
+      cellEfficiencyPct: interpolateTpvValue(curves.efficiency, shellC) ?? 0,
+      cellIndex,
+      plantSettings,
+    }).exportKw;
+  };
   const powerKw = Number(powerText);
   targetKwRef.current = Number.isFinite(powerKw) ? Math.max(0, powerKw) : 0;
   const decayFraction = equilibriumDecayFraction();
@@ -1330,7 +1350,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         aria-live="polite"
         title={t("live.electricityHint")}
       >
-        {sample ? formatPowerMw(electricKw(sample.shellC) / 1000, "electric") : "— MWe"}
+        {sample ? formatPower(netExportKw(sample.shellC), "electric") : "— MWe"}
       </div>
       <DiskView
         innerFrac={innerFrac}
