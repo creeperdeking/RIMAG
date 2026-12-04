@@ -84,36 +84,329 @@ h1, h2, .fw-semibold {
   flex-shrink: 0;
 }
 
-.config-toolbar-select {
+.config-saves {
+  position: relative;
   min-width: 0;
-  max-width: 12rem;
+  max-width: 100%;
 }
 
-.config-toolbar-icon {
-  width: 2rem;
-  padding-left: 0;
-  padding-right: 0;
+.config-save-name.btn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 22rem;
+  color: #31333f;
   font-weight: 600;
-  line-height: 1;
-}
-
-.config-toolbar-delete {
-  padding: 0 0.25rem;
-  color: #adb5bd;
   text-decoration: none;
-  font-size: 1.15rem;
-  line-height: 1;
+  border-radius: 0.375rem;
 }
 
-.config-toolbar-delete:hover,
-.config-toolbar-delete:focus-visible {
+.config-save-name.btn:hover,
+.config-save-name.btn:focus,
+.config-save-name.btn.is-open {
+  color: #31333f;
+  text-decoration: none;
+  background: #f0f2f6;
+}
+
+.config-save-name.btn:focus-visible {
+  box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+}
+
+.config-save-name-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 20rem;
+}
+
+.config-save-name-label.is-unsaved {
+  color: #6c757d;
+  font-weight: 500;
+  font-style: italic;
+}
+
+.config-save-name-caret {
+  flex: none;
+  margin-left: 0.4rem;
+  border-top: 0.32em solid;
+  border-right: 0.32em solid transparent;
+  border-left: 0.32em solid transparent;
+}
+
+.config-saves-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  width: max-content;
+  min-width: min(18rem, calc(100vw - 1.5rem));
+  max-width: min(36rem, calc(100vw - 1.5rem));
+  max-height: min(24rem, 70vh);
+  overflow: auto;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.12);
+}
+
+.config-saves-menu:focus {
+  outline: none;
+}
+
+.config-saves-empty {
+  padding: 0.45rem 0.5rem 0.2rem;
+  color: #6c757d;
+  font-size: 0.8125rem;
+}
+
+.config-saves-item {
+  border-radius: 0.4rem;
+}
+
+.config-saves-item + .config-saves-item {
+  margin-top: 0.1rem;
+}
+
+.config-saves-item.is-current {
+  background: #e8f1ff;
+}
+
+.config-saves-item.is-pending {
+  background: #fff5f5;
+}
+
+.config-saves-row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.config-saves-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 0 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  border-radius: 0.35rem;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.config-saves-pick:hover,
+.config-saves-pick:focus-visible {
+  background: rgba(13, 110, 253, 0.08);
+}
+
+.config-saves-item.is-current .config-saves-pick {
+  font-weight: 600;
+}
+
+.config-saves-mark {
+  flex: none;
+  width: 0.9rem;
+  color: #0d6efd;
+  font-weight: 700;
+}
+
+.config-saves-label {
+  white-space: nowrap;
+}
+
+.config-saves-actions {
+  display: flex;
+  flex: none;
+  gap: 0.1rem;
+  padding-right: 0.15rem;
+}
+
+.config-saves-action {
+  border: 0;
+  background: transparent;
+  color: #5c6570;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  padding: 0.2rem 0.35rem;
+  border-radius: 0.25rem;
+}
+
+.config-saves-action:hover,
+.config-saves-action:focus-visible {
+  background: rgba(0, 0, 0, 0.05);
+  color: #212529;
+}
+
+.config-saves-action-delete:hover,
+.config-saves-action-delete:focus-visible {
   color: #dc3545;
+  background: #fff5f5;
+}
+
+.config-saves-action:disabled {
+  opacity: 0.55;
+}
+
+.config-saves-confirm,
+.config-saves-rename {
+  padding: 0.15rem 0.4rem 0.45rem;
+}
+
+.config-saves-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.25rem;
+}
+
+.config-saves-confirm-text {
+  margin: 0.1rem 0 0.4rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.config-saves-confirm-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.config-saves-error {
+  margin: 0 0 0.35rem;
+  color: #dc3545;
+  font-size: 0.75rem;
+}
+
+.config-saves-new {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.5rem 0.35rem;
+  border: 0;
+  border-top: 1px solid #e6e8ee;
+  background: transparent;
+  text-align: left;
+  font-size: 0.875rem;
+  color: #31333f;
+  border-radius: 0;
+}
+
+.config-saves-new:hover,
+.config-saves-new:focus-visible {
+  background: #f0f2f6;
 }
 
 .config-toolbar-notice {
   margin: 0 0 0.5rem;
   max-width: 28rem;
   margin-left: auto;
+}
+
+.account-menu {
+  position: relative;
+  flex: none;
+}
+
+.account-menu-name.btn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 12rem;
+  color: #31333f;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.account-menu-name.btn:hover,
+.account-menu-name.btn:focus,
+.account-menu-name.btn.is-open {
+  color: #31333f;
+  text-decoration: none;
+  background: #f0f2f6;
+}
+
+.account-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  width: min(18rem, calc(100vw - 1.5rem));
+  padding: 0.75rem 0.75rem 0.35rem;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.12);
+}
+
+.account-menu-heading {
+  margin-bottom: 0.55rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.account-menu-error,
+.account-menu-ok {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+}
+
+.account-menu-error {
+  color: #dc3545;
+}
+
+.account-menu-ok {
+  color: #157347;
+}
+
+.account-menu-logout {
+  display: block;
+  width: 100%;
+  margin-top: 0.65rem;
+  padding: 0.45rem 0.15rem 0.35rem;
+  border: 0;
+  border-top: 1px solid #e6e8ee;
+  background: transparent;
+  text-align: left;
+  font-size: 0.875rem;
+  color: #31333f;
+}
+
+.account-menu-logout:hover,
+.account-menu-logout:focus-visible {
+  background: #f0f2f6;
+}
+
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.login-language {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.login-card {
+  width: min(22rem, 100%);
+  padding: 1.25rem 1.35rem 1.4rem;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 0.5rem;
+  background: #fff;
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.06);
 }
 
 .app-main-tabs > .nav {

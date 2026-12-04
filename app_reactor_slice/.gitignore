@@ -16,6 +16,10 @@
 # Daily component energy recorded by the Compute tab.
 /save/power-daily.json
 
+# Password hashes, sessions, and each account's saved configurations.
+/save/auth/
+/save/users/
+
 # misc
 .DS_Store
 .env.local

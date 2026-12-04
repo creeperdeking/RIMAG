@@ -31,24 +31,24 @@ import {
   weightWindowsStatus,
 } from "./server/rimagRunner";
 import { powerSnapshot, startPowerSampler } from "./server/powerSampler";
+import { createAuthMiddleware } from "./server/authMiddleware";
+import type { AuthedRequest } from "./server/authMiddleware";
+import { openAuthStore } from "./server/auth";
+import { readUserSetups, writeUserSetups } from "./server/userSetups";
 
-const SETUPS_FILE = path.resolve("save/setups.json");
+const SAVE_DIR = path.resolve("save");
 
-function readSetups(): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(SETUPS_FILE, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function writeSetups(setups: Record<string, unknown>) {
-  fs.mkdirSync(path.dirname(SETUPS_FILE), { recursive: true });
-  const temporary = `${SETUPS_FILE}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(setups, null, 2)}\n`);
-  fs.renameSync(temporary, SETUPS_FILE);
+function authGate(): Plugin {
+  const handle = createAuthMiddleware(openAuthStore(path.join(SAVE_DIR, "auth")));
+  return {
+    name: "reactor-slice-auth",
+    configureServer(server) {
+      server.middlewares.use(handle);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handle);
+    },
+  };
 }
 
 function readJsonBody(req: Connect.IncomingMessage): Promise<unknown> {
@@ -118,9 +118,16 @@ function setupStore(): Plugin {
       next();
       return;
     }
+    const username = (req as AuthedRequest).rimagUser;
+    if (!username) {
+      res.statusCode = 401;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
     if (req.method === "GET") {
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(readSetups()));
+      res.end(JSON.stringify(readUserSetups(SAVE_DIR, username)));
       return;
     }
     if (req.method === "PUT") {
@@ -134,9 +141,9 @@ function setupStore(): Plugin {
             res.end("Expected a JSON object of setups");
             return;
           }
-          writeSetups(parsed as Record<string, unknown>);
+          writeUserSetups(SAVE_DIR, username, parsed as Record<string, unknown>);
           res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify(readSetups()));
+          res.end(JSON.stringify(readUserSetups(SAVE_DIR, username)));
         } catch {
           res.statusCode = 400;
           res.end("Invalid JSON");
@@ -522,7 +529,7 @@ function computeApi(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), setupStore(), blenderClipboard(), simulationApi(), geometryApi(), computeApi()],
+  plugins: [react(), authGate(), setupStore(), blenderClipboard(), simulationApi(), geometryApi(), computeApi()],
   server: {
     // Bound locally; Caddy terminates HTTPS on theca.fr and proxies here.
     host: "127.0.0.1",

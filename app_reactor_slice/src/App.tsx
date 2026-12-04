@@ -4,8 +4,11 @@ import { layerLabel, materialLabel } from "./i18n/materialLabels";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
+import AccountMenu from "./components/AccountMenu";
 import CompactSection from "./components/CompactSection";
 import ComputeTab from "./components/ComputeTab";
+import ConfigSavesMenu from "./components/ConfigSavesMenu";
+import LoginScreen from "./components/LoginScreen";
 import LayerChart from "./components/LayerChart";
 import LayerEditor from "./components/LayerEditor";
 import SimulationTab from "./components/SimulationTab";
@@ -71,6 +74,16 @@ const FUEL_ONLY: string[] = ["fuel"];
 const NUMERIC_KEYS = Object.keys(NUMERIC_FIELDS) as NumericKey[];
 
 type Notice = { kind: "success" | "danger"; text: string };
+
+class SignedOutError extends Error {
+  constructor() {
+    super("signed-out");
+  }
+}
+
+function rejectIfSignedOut(response: Response): void {
+  if (response.status === 401) throw new SignedOutError();
+}
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -160,6 +173,7 @@ function normalizeAll(data: unknown): Record<string, Setup> {
 
 async function fetchSetups(t: Translate): Promise<Record<string, Setup>> {
   const response = await fetch(SETUPS_URL);
+  rejectIfSignedOut(response);
   if (!response.ok) throw new Error(t("config.readError", { status: response.status }));
   return normalizeAll((await response.json()) as unknown);
 }
@@ -170,6 +184,7 @@ async function putSetups(all: Record<string, Setup>, t: Translate): Promise<Reco
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(all),
   });
+  rejectIfSignedOut(response);
   if (!response.ok) {
     const text = await response.text();
     throw new Error(text || t("config.saveError", { status: response.status }));
@@ -259,7 +274,12 @@ const Metric: React.FC<{ label: string; value: string }> = ({ label, value }) =>
 // Main page
 // ---------------------------------------------------------------------------
 
-const Explorer: React.FC = () => {
+type ExplorerProps = {
+  username: string;
+  onLogout: () => void;
+};
+
+const Explorer: React.FC<ExplorerProps> = ({ username, onLogout }) => {
   const translation = useTranslation();
   const { t, formatNumber, formatPower, language, locale, setLanguage } = translation;
   const displayValue = (suffix = "") => (value: number): string =>
@@ -282,7 +302,6 @@ const Explorer: React.FC = () => {
   const [tab, setTab] = useState<TabKey>(boot.tab);
   const [saved, setSaved] = useState<Record<string, Setup>>({});
   const [loadedCfg, setLoadedCfg] = useState<string | null>(boot.cfg);
-  const [choice, setChoice] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [copying, setCopying] = useState(false);
   const [copyNote, setCopyNote] = useState<Notice | null>(null);
@@ -297,7 +316,7 @@ const Explorer: React.FC = () => {
         if (cancelled) return;
         setSaved(all);
         const names = Object.keys(all);
-        const remembered = readStoredSetup();
+        const remembered = readStoredSetup(username);
         const name = chooseSetupToOpen(names, boot.cfg, remembered);
         if (name && all[name]) {
           const target = all[name];
@@ -308,26 +327,23 @@ const Explorer: React.FC = () => {
             setSetup((prev) => ({ ...prev, layers: hydratePlaceholders(prev.layers, target) }));
           }
           setLoadedCfg(name);
-          setChoice(name);
-          writeStoredSetup(name);
+          writeStoredSetup(username, name);
         } else if (boot.cfg) {
           setLoadedCfg(null);
-          if (readStoredSetup() === boot.cfg) writeStoredSetup(null);
+          if (readStoredSetup(username) === boot.cfg) writeStoredSetup(username, null);
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
+        if (cancelled || error instanceof SignedOutError) {
+          if (error instanceof SignedOutError) onLogout();
+          return;
+        }
+        setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
       });
     return () => {
       cancelled = true;
     };
   }, [boot]);
-
-  // Keep the load choice pointing at a saved name.
-  useEffect(() => {
-    if (savedNames.length && !savedNames.includes(choice)) setChoice(savedNames[0]);
-    if (!savedNames.length && choice) setChoice("");
-  }, [savedNames, choice]);
 
   // -- Fuel layers follow the TRISO parameters ------------------------------
   const triso = useMemo(
@@ -562,11 +578,14 @@ const Explorer: React.FC = () => {
     try {
       const persisted = await putSetups({ ...saved, [trimmed]: currentSetup() }, t);
       setSaved(persisted);
-      setChoice(trimmed);
       setLoadedCfg(trimmed);
-      writeStoredSetup(trimmed);
+      writeStoredSetup(username, trimmed);
       setNotice({ kind: "success", text: message ?? t("config.saved", { name: trimmed }) });
     } catch (error) {
+      if (error instanceof SignedOutError) {
+        onLogout();
+        return;
+      }
       setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
     }
   };
@@ -588,12 +607,11 @@ const Explorer: React.FC = () => {
   };
 
   const onSelectConfig = (name: string) => {
-    setChoice(name);
     const target = saved[name];
     if (!target) return;
     setSetup(target);
     setLoadedCfg(name);
-    writeStoredSetup(name);
+    writeStoredSetup(username, name);
     setNotice({ kind: "success", text: t("config.loaded", { name: name }) });
   };
 
@@ -608,6 +626,7 @@ const Explorer: React.FC = () => {
         body: JSON.stringify({ radius: layout.rOuter, height: setup.stack_m, centers }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (response.status === 401) throw new SignedOutError();
       if (!response.ok) throw new Error(payload.error || t("config.copyFailed"));
       const file = await fetch(`/copybuffer.blend?t=${Date.now()}`, { cache: "no-store" });
       if (!file.ok) throw new Error(t("config.modelNotPublished"));
@@ -621,26 +640,63 @@ const Explorer: React.FC = () => {
         text: t("config.downloaded", { count: columns, object: noun }),
       });
     } catch (error) {
+      if (error instanceof SignedOutError) {
+        onLogout();
+        return;
+      }
       setCopyNote({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
     } finally {
       setCopying(false);
     }
   };
 
-  const onDelete = async () => {
-    const name = loadedCfg || choice;
-    if (!name || !saved[name]) return;
-    if (!window.confirm(t("config.confirmDelete", { name: name }))) return;
+  const onRename = async (from: string, to: string): Promise<string | null> => {
+    const trimmed = to.trim();
+    if (!trimmed) return t("config.enterName");
+    if (trimmed === from) return null;
+    if (!saved[from]) return null;
+    if (saved[trimmed]) return t("config.nameTaken", { name: trimmed });
+    const next: Record<string, Setup> = {};
+    for (const [key, value] of Object.entries(saved)) {
+      next[key === from ? trimmed : key] = value;
+    }
+    try {
+      const persisted = await putSetups(next, t);
+      setSaved(persisted);
+      if (loadedCfg === from) setLoadedCfg(trimmed);
+      if (loadedCfg === from || readStoredSetup(username) === from) writeStoredSetup(username, trimmed);
+      setNotice({ kind: "success", text: t("config.renamed", { from, name: trimmed }) });
+      return null;
+    } catch (error) {
+      if (error instanceof SignedOutError) {
+        onLogout();
+        return null;
+      }
+      const text = error instanceof Error ? error.message : String(error);
+      setNotice({ kind: "danger", text });
+      return text;
+    }
+  };
+
+  const onDelete = async (name: string): Promise<string | null> => {
+    if (!name || !saved[name]) return null;
     const next = { ...saved };
     delete next[name];
     try {
       const persisted = await putSetups(next, t);
       setSaved(persisted);
       if (loadedCfg === name) setLoadedCfg(null);
-      if (readStoredSetup() === name) writeStoredSetup(null);
-      setNotice({ kind: "success", text: t("config.deleted", { name: name }) });
+      if (readStoredSetup(username) === name) writeStoredSetup(username, null);
+      setNotice({ kind: "success", text: t("config.deleted", { name }) });
+      return null;
     } catch (error) {
-      setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
+      if (error instanceof SignedOutError) {
+        onLogout();
+        return null;
+      }
+      const text = error instanceof Error ? error.message : String(error);
+      setNotice({ kind: "danger", text });
+      return text;
     }
   };
 
@@ -1026,30 +1082,14 @@ const Explorer: React.FC = () => {
         <div className="app-main-header">
           <h1 className="h5 mb-0">{t("common.siteTitle")}</h1>
           <div className="config-toolbar">
-            <Form.Select
-              size="sm"
-              className="config-toolbar-select"
-              value={loadedCfg ?? choice}
-              disabled={!savedNames.length}
-              aria-label={t("config.savedConfiguration")}
-              onChange={(event) => onSelectConfig(event.target.value)}
-            >
-              {!savedNames.length && <option value="">{t("config.unsaved")}</option>}
-              {savedNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Form.Select>
-            <Button
-              size="sm"
-              variant="outline-secondary"
-              className="config-toolbar-icon"
-              title={t("config.createHint")}
-              onClick={() => void onCreate()}
-            >
-              +
-            </Button>
+            <ConfigSavesMenu
+              names={savedNames}
+              current={loadedCfg}
+              onSelect={onSelectConfig}
+              onRename={onRename}
+              onDelete={onDelete}
+              onCreate={() => void onCreate()}
+            />
             <Button
               size="sm"
               variant="primary"
@@ -1058,17 +1098,6 @@ const Explorer: React.FC = () => {
             >
               {t("common.save")}
             </Button>
-            {loadedCfg && (
-              <Button
-                size="sm"
-                variant="link"
-                className="config-toolbar-delete"
-                title={t("config.deleteNamed", { name: loadedCfg })}
-                onClick={() => void onDelete()}
-              >
-                ×
-              </Button>
-            )}
             <Button
               size="sm"
               variant="outline-secondary"
@@ -1078,6 +1107,7 @@ const Explorer: React.FC = () => {
             >
               <span lang={language === "en" ? "fr" : "en"}>{language === "en" ? "Français" : "English"}</span>
             </Button>
+            <AccountMenu username={username} onLogout={onLogout} />
           </div>
         </div>
         {notice && (
@@ -1112,11 +1142,34 @@ const Explorer: React.FC = () => {
   );
 };
 
-const App: React.FC = () => (
-  <Routes>
-    <Route path="/" element={<Explorer />} />
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes>
-);
+const App: React.FC = () => {
+  const [username, setUsername] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/session")
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const body = (await response.json()) as { username?: unknown };
+        return typeof body.username === "string" ? body.username : null;
+      })
+      .catch(() => null)
+      .then((name) => {
+        if (!cancelled) setUsername(name);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (username === undefined) return <div className="login-screen" />;
+  if (!username) return <LoginScreen onLoggedIn={setUsername} />;
+  return (
+    <Routes>
+      <Route path="/" element={<Explorer username={username} onLogout={() => setUsername(null)} />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+};
 
 export default App;

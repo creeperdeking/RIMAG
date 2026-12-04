@@ -1,20 +1,24 @@
 const LAST_SETUP_KEY = "reactor-slice-last-setup";
 
-/** Name of the setup opened on the previous visit, or null when none was stored. */
-export function readStoredSetup(): string | null {
+function storageKey(user: string): string {
+  return `${LAST_SETUP_KEY}:${user}`;
+}
+
+/** Name of the setup this user opened on the previous visit, or null when none was stored. */
+export function readStoredSetup(user: string): string | null {
   try {
-    const stored = window.localStorage.getItem(LAST_SETUP_KEY);
+    const stored = window.localStorage.getItem(storageKey(user));
     return stored && stored.trim() ? stored : null;
   } catch {
     return null;
   }
 }
 
-/** Remember which save was opened, or forget it when that save is deleted. */
-export function writeStoredSetup(name: string | null): void {
+/** Remember which save this user opened, or forget it when that save is deleted. */
+export function writeStoredSetup(user: string, name: string | null): void {
   try {
-    if (name && name.trim()) window.localStorage.setItem(LAST_SETUP_KEY, name);
-    else window.localStorage.removeItem(LAST_SETUP_KEY);
+    if (name && name.trim()) window.localStorage.setItem(storageKey(user), name);
+    else window.localStorage.removeItem(storageKey(user));
   } catch {
     // Storage may be unavailable; the address still names the open setup.
   }
