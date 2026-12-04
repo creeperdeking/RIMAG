@@ -412,11 +412,13 @@ const Explorer: React.FC = () => {
   // Both TPV faces count. 1 W/cm² over 1 m² is 10 kW.
   const cellCoverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
   const sliceTpvAreaM2 = 2 * oppositeArea * columns;
-  const slicePower = operatingPoint.powerWPerCm2 * cellCoverage * 10 * sliceTpvAreaM2;
+  const activeSliceTpvAreaM2 = sliceTpvAreaM2 * cellCoverage;
+  const slicePower = operatingPoint.powerWPerCm2 * 10 * activeSliceTpvAreaM2;
   const nSlices = layerCm === null ? null : setup.stack_m / (layerCm / 100);
   const stackPower = nSlices === null ? null : slicePower * nSlices;
   const stackTpvAreaM2 = nSlices === null ? null : sliceTpvAreaM2 * nSlices;
-  const sliceThermalKw = operatingPoint.absorbedWPerCm2 * 10 * sliceTpvAreaM2;
+  // Both absorbed heat and electrical output use the same active footprint.
+  const sliceThermalKw = operatingPoint.absorbedWPerCm2 * 10 * activeSliceTpvAreaM2;
   const thermalPower = nSlices === null ? null : sliceThermalKw * nSlices;
   const powerplant = calculatePowerplant({
     thermalKw: thermalPower,
@@ -538,7 +540,7 @@ const Explorer: React.FC = () => {
     ...base,
     tpv_density: operatingPoint.powerWPerCm2 * cellCoverageFraction(base.tpv_cell_coverage_pct),
     tpv_eff_pct: operatingPoint.efficiencyPct,
-    tpv_absorbed_w_per_cm2: operatingPoint.absorbedWPerCm2,
+    tpv_absorbed_w_per_cm2: operatingPoint.absorbedWPerCm2 * cellCoverageFraction(base.tpv_cell_coverage_pct),
     shell_temp_c: operatingPoint.shellTempC,
     period_thermal_w: sliceThermalKw * 1000,
     period_electric_w: slicePower * 1000,

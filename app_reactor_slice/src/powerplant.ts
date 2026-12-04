@@ -25,7 +25,7 @@ export const FAN_KW_PER_WASTE_KW = 0.012;
 const THERMAL_LOSS = 0.015;
 
 type PowerplantInputs = {
-  /** Stack thermal power in kW. Null when the layer pitch is undefined. */
+  /** Stack thermal power in kW with cell coverage already applied. */
   thermalKw: number | null;
   /** Total TPV surface in m² across both faces of all slices and columns. */
   tpvAreaM2: number | null;
@@ -86,7 +86,7 @@ type CoolingResult = {
  * the tower water plus the exchanger approach, and the water in front of the
  * cell is the average of that supply and the 5 K warmer return. The rise
  * from water to cell depends on the heat flux through the active cell area.
- * Heat from uncovered surface goes straight to the cold plate water.
+ * The upstream power calculation already limits heat throughput to the active area.
  */
 function solveCooling(
   { thermalKw, tpvAreaM2, cellCoverage, cellEfficiencyPct: modelEfficiencyPct }: PowerplantInputs,
@@ -95,9 +95,7 @@ function solveCooling(
   const towerOutC = inputs.wetBulbC + inputs.towerApproachC;
   const supplyC = towerOutC + inputs.hxApproachC;
   const activeCellAreaM2 = tpvAreaM2 == null ? null : tpvAreaM2 * cellCoverage;
-  const heatToTpvKw = (thermalKw ?? 0) * (1 - THERMAL_LOSS);
-  const heatToCellsKw = heatToTpvKw * cellCoverage;
-  const heatToUncoveredKw = heatToTpvKw - heatToCellsKw;
+  const heatToCellsKw = (thermalKw ?? 0) * (1 - THERMAL_LOSS);
   let efficiencyPct = modelEfficiencyPct;
   let wasteKw = 0;
   let flowLps = 0;
@@ -108,14 +106,13 @@ function solveCooling(
   let cellTempC: number | null = null;
   let efficiencyTempC: number | null = null;
   for (let pass = 0; pass < 16; pass += 1) {
-    const cellWasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
-    wasteKw = cellWasteKw + heatToUncoveredKw;
+    wasteKw = heatToCellsKw * (1 - efficiencyPct / 100);
     flowLps = wasteKw > 0 ? wasteKw / (WATER_KJ_PER_KG_K * HX_RISE_K) : 0;
     returnC = supplyC + (wasteKw > 0 ? HX_RISE_K : 0);
     waterAvgC = supplyC + (wasteKw > 0 ? HX_RISE_K / 2 : 0);
     if (activeCellAreaM2 == null || activeCellAreaM2 <= 0) break;
     // Convert kW/m² to W/cm² before applying the area-specific resistance.
-    cellHeatFluxWPerCm2 = cellWasteKw / (10 * activeCellAreaM2);
+    cellHeatFluxWPerCm2 = wasteKw / (10 * activeCellAreaM2);
     tpvRiseC = cellHeatFluxWPerCm2 * inputs.cellResistanceKCm2PerW;
     cellTempC = waterAvgC + tpvRiseC;
     efficiencyTempC = Math.min(INGAAS_CELL_TEMP_MAX_C, Math.max(INGAAS_CELL_TEMP_MIN_C, cellTempC));
@@ -140,7 +137,7 @@ function solveCooling(
 }
 
 export function calculatePowerplant(plant: PowerplantInputs) {
-  const { thermalKw, cellCoverage, plantSettings } = plant;
+  const { thermalKw, plantSettings } = plant;
   const {
     cooling_wet_bulb_c: wetBulbC,
     cooling_tower_approach_c: towerApproachC,
@@ -158,7 +155,7 @@ export function calculatePowerplant(plant: PowerplantInputs) {
   });
 
   const heat = conversion(1, 1 - THERMAL_LOSS);
-  const cells = conversion(heat.output, cellCoverage * cooling.efficiencyPct / 100);
+  const cells = conversion(heat.output, cooling.efficiencyPct / 100);
   const inverter = conversion(cells.output, INVERTER_EFFICIENCY);
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);

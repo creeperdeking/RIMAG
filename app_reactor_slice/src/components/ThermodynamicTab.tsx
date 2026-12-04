@@ -815,8 +815,8 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
         <div className="border rounded p-3 bg-white h-100">
           <h2 className="h6 mb-3">TPV and fuel temperature</h2>
           <p className="small text-secondary mb-3">
-            Fuel temperature is fixed. Power density is the selected cell scaled by how much of the TPV area the
-            cells cover. Efficiency is the cell efficiency when the shell sits at the temperature that carries that heat.
+            Fuel temperature is fixed. Cell coverage scales the absorbed heat and electrical power density
+            averaged over the TPV area. Efficiency is the fraction of absorbed cell heat converted to electricity.
           </p>
           {renderSlider("fuel_temp_c", "Fuel temperature (°C)", fixed(0))}
           {renderSlider("fuel_emissivity", "Fuel emissivity", fixed(2))}
@@ -858,7 +858,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
               Fuel <strong>{formatNumber(setup.fuel_temp_c)} °C</strong>
               <span className="text-secondary">
                 {" "}
-                supplies {(operatingPoint.heatW / 1000).toFixed(1)} kWth. The same heat crosses the disk and is what the
+                supplies {formatNumber(operatingPoint.heatW * coverage / 1000)} kWth at this cell coverage. The same heat crosses the disk and is what the
                 cell absorbs.
               </span>
             </div>

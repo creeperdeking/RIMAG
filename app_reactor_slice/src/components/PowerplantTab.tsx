@@ -406,9 +406,9 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         <details className="plant-assumptions">
           <summary>Model assumptions</summary>
           <p>
-            The model spreads incoming heat uniformly over both TPV faces. Only the area covered by
-            cells produces electricity. Heat from the uncovered area goes directly to the cold plate
-            water. The cell temperature rise is the waste heat flux through the active cell area
+            Cell coverage scales both absorbed heat and electrical power per unit of total TPV area.
+            The heat reaching the covered area is converted at the cell efficiency. The cell
+            temperature rise is the waste heat flux through the active cell area
             multiplied by the resistance shown in the TPV cold plate cross section. Across the
             vacuum gap, the conduction path goes through the rear contact grid.
           </p>
