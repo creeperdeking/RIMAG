@@ -14,6 +14,8 @@ type PowerComponent = {
 type PowerSample = {
   t: number;
   watts: Record<string, number | null>;
+  /** Mean busy share of the logical processors. Null until a second sample exists. */
+  cpuPercent?: number | null;
 };
 
 type DailyComponent = {
@@ -54,6 +56,7 @@ const WINDOWS = [
 ] as const;
 
 const COLORS = ["#c2410c", "#1d4ed8", "#0f766e", "#7c3aed"];
+const CPU_COLOR = "#111827";
 const OTHER_ID = "rest";
 
 /** Other sits on the baseline, the graphics card above it, and the processor on top. */
@@ -213,9 +216,11 @@ const ComputeTab: React.FC = () => {
       buildChart(components, samples, {
         toDisplay: powerScale,
         formatY: (value) => (showCost ? formatMoney(value, t("compute.eurosPerDay")) : `${formatNumber(value)} W`),
+        formatPercent: (value) =>
+          `${formatNumber(value, { fractionDigits: 0 })}${language === "fr" ? " %" : "%"}`,
         left: showCost ? 100 : 56,
       }),
-    [components, samples, showCost, eurPerKwh, formatNumber, t],
+    [components, samples, showCost, eurPerKwh, formatNumber, language, t],
   );
   const days = snapshot?.days ?? [];
   const bars = useMemo(
@@ -252,11 +257,17 @@ const ComputeTab: React.FC = () => {
     const total = known.reduce((sum, row) => sum + (row.watts ?? 0), 0);
     const totalText =
       known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), t("compute.eurosPerDay")) : `${formatNumber(total)} W`;
+    const cpu = interpolateSeries(
+      times,
+      samples.map((sample) => sample.cpuPercent),
+      time,
+    );
     return {
       title: formatClock(time),
       rows: [
         ...rows.map(({ color, label, value }) => ({ color, label, value })),
         { label: t("compute.total"), value: totalText },
+        { color: CPU_COLOR, label: t("compute.processorUse"), value: formatPercent(cpu) },
       ],
       guideX: x,
       guideTop: chart.top,
@@ -359,7 +370,14 @@ const ComputeTab: React.FC = () => {
             {t("compute.powerDescription")}
           </p>
         </div>
-        <div className="btn-group btn-group-sm" role="group" aria-label={t("compute.chartWindow")}>
+        <div className="d-flex flex-wrap align-items-center gap-3">
+          <span className="small text-secondary d-flex align-items-center gap-2">
+            <svg width="22" height="10" aria-hidden="true">
+              <line x1="1" y1="5" x2="21" y2="5" stroke={CPU_COLOR} strokeWidth="2" />
+            </svg>
+            {t("compute.processorUse")}
+          </span>
+          <div className="btn-group btn-group-sm" role="group" aria-label={t("compute.chartWindow")}>
           {WINDOWS.map((item) => (
             <button
               key={item.id}
@@ -370,6 +388,7 @@ const ComputeTab: React.FC = () => {
               {item.label}
             </button>
           ))}
+          </div>
         </div>
       </div>
       {error && <p className="small text-danger">{error}</p>}
@@ -416,14 +435,25 @@ const ComputeTab: React.FC = () => {
                 {label.text}
               </text>
             ))}
+            {chart.rightLabels.map((label) => (
+              <text key={`cpu-${label.y}`} x={chart.width - chart.right + 8} y={label.y + 4} textAnchor="start" fontSize="12" fill={CPU_COLOR}>
+                {label.text}
+              </text>
+            ))}
             {chart.xLabels.map((label) => (
-              <text key={label.x} x={label.x} y={chart.height - 8} textAnchor="middle" fontSize="12" fill="#78716c">
+              <text key={label.x} x={label.x} y={chart.height - 8} textAnchor={label.anchor} fontSize="12" fill="#78716c">
                 {label.text}
               </text>
             ))}
             {chart.areas.map((area) => (
               <path key={area.id} d={area.d} fill={area.color} />
             ))}
+            {chart.cpu && (
+              <>
+                <path d={chart.cpu} fill="none" stroke="#ffffff" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
+                <path d={chart.cpu} fill="none" stroke={CPU_COLOR} strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
+              </>
+            )}
           </ChartHover>
         )}
       </div>
@@ -481,8 +511,10 @@ type ChartModel = {
   bottom: number;
   grid: number[];
   yLabels: Array<{ y: number; text: string }>;
-  xLabels: Array<{ x: number; text: string }>;
+  rightLabels: Array<{ y: number; text: string }>;
+  xLabels: Array<{ x: number; text: string; anchor: "start" | "middle" | "end" }>;
   areas: Array<{ id: string; d: string; color: string }>;
+  cpu: string;
   t0: number;
   t1: number;
   yMax: number;
@@ -491,12 +523,17 @@ type ChartModel = {
 function buildChart(
   components: PowerComponent[],
   samples: PowerSample[],
-  scale: { toDisplay: (watts: number) => number; formatY: (value: number) => string; left: number },
+  scale: {
+    toDisplay: (watts: number) => number;
+    formatY: (value: number) => string;
+    formatPercent: (value: number) => string;
+    left: number;
+  },
 ): ChartModel {
   const width = 860;
   const height = 320;
   const left = scale.left;
-  const right = 16;
+  const right = 64;
   const top = 16;
   const bottom = 32;
   const empty: ChartModel = {
@@ -509,8 +546,10 @@ function buildChart(
     bottom,
     grid: [],
     yLabels: [],
+    rightLabels: [],
     xLabels: [],
     areas: [],
+    cpu: "",
     t0: 0,
     t1: 1,
     yMax: 1,
@@ -532,6 +571,7 @@ function buildChart(
   const span = Math.max(1, t1 - t0);
   const xOf = (t: number) => left + ((t - t0) / span) * (width - left - right);
   const yOf = (watts: number) => top + (1 - watts / yMax) * (height - top - bottom);
+  const yOfPercent = (percent: number) => top + (1 - percent / 100) * (height - top - bottom);
   const ticks = 4;
   const grid: number[] = [];
   const yLabels: Array<{ y: number; text: string }> = [];
@@ -541,7 +581,15 @@ function buildChart(
     grid.push(y);
     yLabels.push({ y, text: scale.formatY(watts) });
   }
-  const xLabels = [t0, t0 + span / 2, t1].map((t) => ({ x: xOf(t), text: formatClock(t) }));
+  const rightLabels = [0, 25, 50, 75, 100].map((percent) => ({
+    y: yOfPercent(percent),
+    text: scale.formatPercent(percent),
+  }));
+  const xLabels = [
+    { x: xOf(t0), text: formatClock(t0), anchor: "start" as const },
+    { x: xOf(t0 + span / 2), text: formatClock(t0 + span / 2), anchor: "middle" as const },
+    { x: xOf(t1), text: formatClock(t1), anchor: "end" as const },
+  ];
   const areas = ordered.map((component, index) => {
     const colorIndex = components.findIndex((item) => item.id === component.id);
     return {
@@ -550,7 +598,44 @@ function buildChart(
       color: COLORS[(colorIndex >= 0 ? colorIndex : index) % COLORS.length],
     };
   });
-  return { empty: false, width, height, left, right, top, bottom, grid, yLabels, xLabels, areas, t0, t1, yMax };
+  return {
+    empty: false,
+    width,
+    height,
+    left,
+    right,
+    top,
+    bottom,
+    grid,
+    yLabels,
+    rightLabels,
+    xLabels,
+    areas,
+    cpu: cpuLine(samples, xOf, yOfPercent),
+    t0,
+    t1,
+    yMax,
+  };
+}
+
+function cpuLine(
+  samples: PowerSample[],
+  xOf: (t: number) => number,
+  yOfPercent: (percent: number) => number,
+): string {
+  let d = "";
+  let open = false;
+  for (const sample of samples) {
+    const value = sample.cpuPercent;
+    if (value == null || !Number.isFinite(value)) {
+      open = false;
+      continue;
+    }
+    const command = open ? "L" : "M";
+    d += `${command}${xOf(sample.t).toFixed(1)},${yOfPercent(Math.min(100, Math.max(0, value))).toFixed(1)}`;
+    open = true;
+  }
+  return d;
 }
 
 function reading(value: number | null | undefined): number {

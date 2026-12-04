@@ -21,7 +21,11 @@ export const compute = {
   "compute.memory": ["Memory", "Mémoire"],
   "compute.other": ["Other", "Autres"],
   "compute.power": ["Power draw", "Consommation électrique"],
-  "compute.powerChart": ["Stacked power draw over time", "Puissance cumulée au fil du temps"],
+  "compute.powerChart": [
+    "Stacked power draw over time, with average processor use on the right axis",
+    "Puissance cumulée au fil du temps, avec l’utilisation moyenne du processeur sur l’axe de droite",
+  ],
+  "compute.processorUse": ["Average processor use", "Utilisation moyenne du processeur"],
   "compute.powerDescription": [
     "The server samples each readable part every few seconds, including while this tab is closed. The bands are stacked, so the top of the graph is their sum. Each band is multiplied by 1.20 for power-supply loss. The top band starts from a flat 32 W for the memory, disk, board, and the processor fan.",
     "Le serveur mesure les composants accessibles toutes les quelques secondes, même quand cet onglet est fermé. Le sommet du graphique donne la somme des bandes. Chaque bande est multipliée par 1,20 pour tenir compte des pertes d’alimentation. La bande supérieure part de 32 W pour la mémoire, le disque, la carte mère et le ventilateur du processeur.",

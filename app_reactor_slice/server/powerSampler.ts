@@ -38,6 +38,8 @@ export type PowerComponent = {
 export type PowerSample = {
   t: number;
   watts: Record<string, number | null>;
+  /** Mean busy share of the logical processors since the previous sample. */
+  cpuPercent: number | null;
 };
 
 export type DailyComponent = {
@@ -100,6 +102,8 @@ type SamplerState = {
   gpuDetail: string | null;
   cpuTicks: CpuTicks[] | null;
   processors: ProcessorUsage[];
+  /** Mean busy share across logical processors for the latest interval. */
+  cpuPercent: number | null;
   memory: MemoryUsage | null;
   history: PowerSample[];
   sampling: boolean;
@@ -136,6 +140,7 @@ function state(): SamplerState {
       gpuDetail: null,
       cpuTicks: null,
       processors: [],
+      cpuPercent: null,
       memory: null,
       history: [],
       sampling: false,
@@ -404,18 +409,27 @@ function readHostUsage(): void {
   current.memory = readMemory();
   if (!ticks) {
     current.processors = [];
+    current.cpuPercent = null;
     return;
   }
+  let busySpan = 0;
+  let busyIdle = 0;
   current.processors = ticks.map((tick, index) => {
     const prior = previous?.[index];
     let percent: number | null = null;
     if (prior) {
       const span = tick.total - prior.total;
       const idle = tick.idle - prior.idle;
-      if (span > 0) percent = roundPercent(Math.min(100, Math.max(0, (100 * (span - idle)) / span)));
+      if (span > 0) {
+        percent = roundPercent(Math.min(100, Math.max(0, (100 * (span - idle)) / span)));
+        busySpan += span;
+        busyIdle += idle;
+      }
     }
     return { id: `cpu-${index}`, label: `CPU ${index}`, percent };
   });
+  current.cpuPercent =
+    busySpan > 0 ? roundPercent(Math.min(100, Math.max(0, (100 * (busySpan - busyIdle)) / busySpan))) : null;
 }
 
 function readProcessor(now: number): void {
@@ -513,7 +527,7 @@ function remember(now: number): void {
   });
   for (const sample of current.history) sample.watts[OTHER_ID] = OTHER_WATTS;
   backfillOther(current);
-  current.history.push({ t: now, watts });
+  current.history.push({ t: now, watts, cpuPercent: current.cpuPercent ?? null });
   if (current.history.length > HISTORY_CAP) {
     current.history.splice(0, current.history.length - HISTORY_CAP);
   }
@@ -588,6 +602,7 @@ export function powerSnapshot(): PowerSnapshot {
     samples: current.history.map((sample) => ({
       t: sample.t,
       watts: Object.fromEntries(Object.entries(sample.watts).map(([id, watts]) => [id, atWall(watts)])),
+      cpuPercent: sample.cpuPercent ?? null,
     })),
     days: current.days.map((day) => ({
       date: day.date,
