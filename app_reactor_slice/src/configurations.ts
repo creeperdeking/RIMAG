@@ -1,3 +1,4 @@
+import { formatNumber } from "../shared/numberDisplay";
 import {
   NSM_MATERIALS,
   PARTICLE_TYPES,
@@ -402,7 +403,5 @@ export function coreEnrichmentPct(freshPct: number, reloadFraction: string): [nu
 }
 
 export function formatEnrichmentPct(pct: number): string {
-  const rounded = Math.round(pct * 1000) / 1000;
-  const text = rounded.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-  return `${text}%`;
+  return `${formatNumber(pct)}%`;
 }

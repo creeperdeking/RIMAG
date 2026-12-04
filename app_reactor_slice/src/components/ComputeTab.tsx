@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useMemo, useState } from "react";
 import { Form } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -106,28 +107,25 @@ function eurosFromWh(wh: number, eurPerKwh: number): number {
 
 function formatPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value.toFixed(value < 10 && value > 0 ? 1 : 0)}%`;
+  return `${formatNumber(value)}%`;
 }
 
 function formatGigabytes(bytes: number): string {
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return `${formatNumber(bytes / 1024 ** 3)} GB`;
 }
 
 function formatWatts(watts: number | null): string {
   if (watts == null || !Number.isFinite(watts)) return "—";
-  return `${watts.toFixed(1)} W`;
+  return `${formatNumber(watts)} W`;
 }
 
 function formatMoney(value: number, suffix: string): string {
-  const digits = Math.abs(value) > 0 && Math.abs(value) < 0.1 ? 3 : 2;
-  return `${value.toFixed(digits)} ${suffix}`;
+  return `${formatNumber(value)} ${suffix}`;
 }
 
 function formatWh(wh: number): string {
   if (!Number.isFinite(wh)) return "—";
-  if (Math.abs(wh) >= 100) return `${Math.round(wh)} Wh`;
-  if (Math.abs(wh) >= 10) return `${wh.toFixed(1)} Wh`;
-  return `${wh.toFixed(2)} Wh`;
+  return `${formatNumber(wh)} Wh`;
 }
 
 function formatClock(ms: number): string {
@@ -205,7 +203,7 @@ const ComputeTab: React.FC = () => {
     () =>
       buildChart(components, samples, {
         toDisplay: powerScale,
-        formatY: (value) => (showCost ? formatMoney(value, "€/day") : `${Math.round(value)} W`),
+        formatY: (value) => (showCost ? formatMoney(value, "€/day") : `${formatNumber(value)} W`),
         left: showCost ? 100 : 56,
       }),
     [components, samples, showCost, eurPerKwh],
@@ -237,14 +235,14 @@ const ComputeTab: React.FC = () => {
       return {
         color: COLORS[(colorIndex >= 0 ? colorIndex : 0) % COLORS.length],
         label: component.label,
-        value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), "€/day") : `${watts.toFixed(2)} W`,
+        value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), "€/day") : `${formatNumber(watts)} W`,
         watts,
       };
     });
     const known = rows.filter((row) => row.watts != null);
     const total = known.reduce((sum, row) => sum + (row.watts ?? 0), 0);
     const totalText =
-      known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), "€/day") : `${total.toFixed(2)} W`;
+      known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), "€/day") : `${formatNumber(total)} W`;
     return {
       title: formatClock(time),
       rows: [

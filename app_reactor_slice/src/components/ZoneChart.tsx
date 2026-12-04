@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChartTipCard, svgLocalPoint, type ChartTip } from "./ChartHover";
 import { ZONE_COLORS } from "../constants";
@@ -494,7 +495,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
                 .map((element) => element.getAttribute("data-zone"))
                 .find((name): name is string => Boolean(name));
               const tip: ChartTip = {
-                title: `${local.x.toFixed(3)} m, ${(-local.y).toFixed(3)} m`,
+                title: `${formatNumber(local.x)} m, ${formatNumber((-local.y))} m`,
                 rows: zone ? [{ label: "Zone", value: zone }] : [],
               };
               const widthGuess = 220;

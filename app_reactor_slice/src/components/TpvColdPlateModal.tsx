@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import { useId } from "react";
 import { Modal } from "react-bootstrap";
 import { TpvScaledCrossSection } from "./TpvScaledCrossSection";
@@ -43,18 +44,18 @@ export function TpvColdPlateModal({
           <tbody>
             {contributions.map(({ layer, resistance }) => (
               <tr key={layer}>
-                <td>{layer}</td><td className="text-end">{resistance.toPrecision(3)}</td>
+                <td>{layer}</td><td className="text-end">{resistance < 0.01 ? resistance.toExponential(2) : formatNumber(resistance)}</td>
               </tr>
             ))}
             <tr className="fw-semibold">
-              <td>Total cell to water</td><td className="text-end">{totalKCm2PerW.toPrecision(3)}</td>
+              <td>Total cell to water</td><td className="text-end">{formatNumber(totalKCm2PerW)}</td>
             </tr>
           </tbody>
         </table>
         <p className="small text-secondary mb-0">
           Rear contacts are {CONTACT_WIDTH_UM} µm wide on a {CONTACT_PITCH_UM} µm pitch.
           The model assumes perfectly bonded interfaces and a water film coefficient of
-          {" "}{WATER_FILM_W_M2_K.toLocaleString()} W/m²·K over the full wetted footprint.
+          {" "}{formatNumber(WATER_FILM_W_M2_K, { group: true })} W/m²·K over the full wetted footprint.
         </p>
       </Modal.Body>
     </Modal>

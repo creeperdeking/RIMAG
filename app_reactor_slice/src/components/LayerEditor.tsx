@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useRef, useState } from "react";
 import type { LayerRow } from "../geometry";
 
@@ -152,7 +153,7 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
   return (
     <div className={`layer-editor${single ? " single" : ""}`}>
       <div className="layer-editor-title">
-        {single ? title : `${title} · ${total.toFixed(2)} cm`}
+        {single ? title : `${title} · ${formatNumber(total)} cm`}
       </div>
       {note && <div className="layer-editor-notes">{note}</div>}
       {!single && (

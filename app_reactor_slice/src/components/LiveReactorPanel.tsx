@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
@@ -148,7 +149,7 @@ function polar(radius: number, deg: number): [number, number] {
 
 function diskTempText(tempC: number | null | undefined): string {
   if (tempC == null || !Number.isFinite(tempC)) return "";
-  return `${Math.round(tempC)}°`;
+  return `${formatNumber(tempC)}°`;
 }
 
 function sectionsAverageC(sections: (number | null)[]): number | null {
@@ -214,7 +215,7 @@ function placeSectionTip(svg: SVGSVGElement, sections: (number | null)[]): void 
   }
   const index = Number(section.getAttribute("data-section"));
   const tempC = sections[index];
-  const temp = tempC == null || !Number.isFinite(tempC) ? "—" : `${tempC.toFixed(1)} °C`;
+  const temp = tempC == null || !Number.isFinite(tempC) ? "—" : `${formatNumber(tempC)} °C`;
   tip.textContent = `Section ${index} · ${temp}`;
   tip.hidden = false;
   const pad = 14;
@@ -456,6 +457,8 @@ const DiskView = React.memo(function DiskView({
 
 /** Tick text that stays unique when the span is only a few degrees or seconds. */
 function formatAxisTicks(values: number[], maxDigits = 2): string[] {
+  const standard = values.map(value => formatNumber(value));
+  if (new Set(standard).size === standard.length) return standard;
   for (let digits = 0; digits <= maxDigits; digits += 1) {
     const labels = values.map((value) => value.toFixed(digits));
     if (new Set(labels).size === labels.length) return labels;
@@ -618,17 +621,17 @@ function LiveChart({
     (_, index) => index * ELECTRIC_STEP_KW,
   );
   const yLabels = formatAxisTicks(yTicks);
-  const electricLabels = electricTicks.map((kw) => String(kw / 1000));
+  const electricLabels = electricTicks.map((kw) => formatNumber(kw / 1000));
   const axisInSeconds = model.t1 < AXIS_MINUTES_FROM_S;
   const xLabels = formatAxisTicks(axisInSeconds ? xTicks : xTicks.map((seconds) => seconds / 60));
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
     return {
-      title: axisInSeconds ? `${time.toFixed(time < 10 ? 1 : 0)} s` : `${(time / 60).toFixed(2)} min`,
+      title: axisInSeconds ? `${formatNumber(time)} s` : `${formatNumber(time / 60)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
-        const text = value == null ? "—" : item.name === "Electric" ? formatElectricMw(value) : `${value.toFixed(2)} °C`;
+        const text = value == null ? "—" : item.name === "Electric" ? formatElectricMw(value) : `${formatNumber(value)} °C`;
         return { color: item.color, label: item.name, value: text };
       }),
       guideX: x,

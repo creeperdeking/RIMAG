@@ -1,3 +1,4 @@
+import { formatNumber } from "../shared/numberDisplay";
 import { EDITOR_GROUPS, INNER_SHIELD_GROUP, LAYER_GROUPS, type LayerGroupId } from "./constants";
 import { LAYER_TITLES, type Setup } from "./configurations";
 import type { LayerRow } from "./geometry";
@@ -108,7 +109,7 @@ export function sharedThickness(totals: Array<[string, number]>): number | null 
 }
 
 export function thicknessWarning(totals: Array<[string, number]>): string {
-  const parts = totals.map(([title, cm]) => `${title} is ${cm.toFixed(2)} cm`);
+  const parts = totals.map(([title, cm]) => `${title} is ${formatNumber(cm, { fractionDigits: 2 })} cm`);
   if (parts.length <= 1) return parts[0] ?? "";
   return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}.`;
 }

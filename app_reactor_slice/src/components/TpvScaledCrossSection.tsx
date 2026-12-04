@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import {
   cloneElement, useId, useMemo, useRef, useState,
   type FocusEventHandler, type PointerEvent, type PointerEventHandler, type ReactElement, type SVGProps,
@@ -82,7 +83,7 @@ const LAYER_TIPS = {
   rearWindow: { title: `Rear InP window · ${REAR_INP_WINDOW_UM * 1000} nm`, detail: "This thin indium phosphide layer sits between the absorber and the membrane support." },
   support: { title: `InP membrane support · ${INP_SUPPORT_UM} µm`, detail: "The support stiffens the cell membrane where it spans the rear vacuum gap." },
   mirror: { title: "Gold rear mirror", detail: "The mirror reflects unused infrared light back toward the emitter. The line marks its position on the steel." },
-  steel: { title: `316L steel plate · ${STEEL_PLATE_MM} mm`, detail: "The plate conducts heat from the rear contacts to the cooling water. The assembly view uses a break to shorten its drawing." },
+  steel: { title: `316L steel plate · ${formatNumber(STEEL_PLATE_MM)} mm`, detail: "The plate conducts heat from the rear contacts to the cooling water. The assembly view uses a break to shorten its drawing." },
   water: { title: "Cooling water", detail: "Water removes heat from the steel. The thermal model represents it at the mean coolant temperature." },
 } satisfies Record<string, LayerTip>;
 
@@ -246,7 +247,7 @@ function CrossSectionDrawing({ view, absorberThicknessUm, absorberTip }: {
 export function TpvScaledCrossSection({ resistance }: { resistance: Resistance }) {
   const [view, setView] = useState<View>("assembly");
   const { cell, absorber, absorberThicknessUm } = resistance;
-  const absorberLabel = `${absorber} · ${cell.label} · ${absorberThicknessUm} µm`;
+  const absorberLabel = `${absorber} · ${cell.label} · ${formatNumber(absorberThicknessUm)} µm`;
   const absorberTip = {
     title: absorberLabel,
     detail: "This semiconductor absorbs light from the emitter. Part of that energy becomes electricity and the rest becomes waste heat.",
@@ -257,7 +258,7 @@ export function TpvScaledCrossSection({ resistance }: { resistance: Resistance }
     { fill: COLORS.window, label: "InP windows", tip: LAYER_TIPS.windows },
     { fill: COLORS.absorber, label: absorberLabel, tip: absorberTip },
     { fill: COLORS.support, label: `InP support · ${INP_SUPPORT_UM} µm`, tip: LAYER_TIPS.support },
-    { fill: COLORS.steel, label: `316L steel · ${STEEL_PLATE_MM} mm`, tip: LAYER_TIPS.steel },
+    { fill: COLORS.steel, label: `316L steel · ${formatNumber(STEEL_PLATE_MM)} mm`, tip: LAYER_TIPS.steel },
     { fill: COLORS.water, label: "Cooling water", tip: LAYER_TIPS.water },
   ];
 

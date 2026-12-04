@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, {
   forwardRef,
   memo,
@@ -1092,7 +1093,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                 animated={running && (progressPercent == null || progressPercent < 100)}
                 striped={running}
                 label={
-                  progressPercent != null ? `${progressPercent.toFixed(1)}%` : running ? "…" : undefined
+                  progressPercent != null ? `${formatNumber(progressPercent)}%` : running ? "…" : undefined
                 }
                 className="simulation-keff-bar"
               />

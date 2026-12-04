@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useMemo } from "react";
 import ChartHover, { type ChartTip } from "./ChartHover";
 import { trisoParticleLayout, type MaterialSpec, type MixedSpec } from "../geometry";
@@ -76,7 +77,7 @@ const CompactSection: React.FC<Props> = ({
     const xMm = x;
     const yMm = diameter - y;
     if (xMm < 0 || xMm > width || yMm < 0 || yMm > diameter) return null;
-    return { title: `${xMm.toFixed(2)} mm, ${yMm.toFixed(2)} mm`, rows: [] };
+    return { title: `${formatNumber(xMm)} mm, ${formatNumber(yMm)} mm`, rows: [] };
   };
 
   return (

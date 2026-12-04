@@ -1,3 +1,4 @@
+import { formatNumber } from "../shared/numberDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
@@ -75,15 +76,8 @@ type Notice = { kind: "success" | "danger"; text: string };
 // Small helpers
 // ---------------------------------------------------------------------------
 
-const fixed =
-  (digits: number, suffix = "") =>
-  (value: number): string =>
-    `${value.toFixed(digits)}${suffix}`;
-
-/** Like Python's `.3g`. */
-function fmtG(value: number, digits = 3): string {
-  return Number(value.toPrecision(digits)).toString();
-}
+const displayValue = (suffix = "") => (value: number): string =>
+  `${formatNumber(value)}${suffix}`;
 
 function isTabKey(value: string | null): value is TabKey {
   return value !== null && (TAB_KEYS as readonly string[]).includes(value);
@@ -665,20 +659,20 @@ const Explorer: React.FC = () => {
     ["Thermal", formatPower(thermalPower, "thermal")],
     ["Per layer", formatPower(layerCm === null ? null : sliceThermalKw, "thermal")],
     ["Net grid export", formatPower(powerplant.exportKw, "electric")],
-    ["Fuel", `${fmtG(layout.fuelArea * columns)} m²`],
-    ["Reflector", `${fmtG(layout.reflectorArea * columns)} m²`],
+    ["Fuel", `${formatNumber(layout.fuelArea * columns)} m²`],
+    ["Reflector", `${formatNumber(layout.reflectorArea * columns)} m²`],
   ];
   resultRows.push(
-    ["TPV", `${fmtG(oppositeArea * columns)} m²`],
-    ["Shield moderator", `${fmtG(layout.gapArea * columns)} m²`],
-    ["Shield absorber", `${fmtG(layout.absorberArea * columns)} m²`],
-    ["Disk", `${fmtG(layout.totalArea * columns)} m²`],
-    ["Diameter", `${fmtG(2 * layout.rOuter)} m`],
+    ["TPV", `${formatNumber(oppositeArea * columns)} m²`],
+    ["Shield moderator", `${formatNumber(layout.gapArea * columns)} m²`],
+    ["Shield absorber", `${formatNumber(layout.absorberArea * columns)} m²`],
+    ["Disk", `${formatNumber(layout.totalArea * columns)} m²`],
+    ["Diameter", `${formatNumber(2 * layout.rOuter)} m`],
   );
   const resultNote =
     nSlices === null || layerCm === null
       ? LAYER_MATCH_NOTE
-      : `${columns} column${columns === 1 ? "" : "s"}, ${fmtG(nSlices, 4)} slices of ${layerCm.toFixed(2)} cm in ${setup.stack_m.toFixed(1)} m, both TPV faces`;
+      : `${columns} column${columns === 1 ? "" : "s"}, ${formatNumber(nSlices)} slices of ${formatNumber(layerCm)} cm in ${formatNumber(setup.stack_m)} m, both TPV faces`;
 
   const graphiteFraction = 1 - triso.hmFraction;
   const uo2ToGraphite = graphiteFraction > 0 ? triso.hmFraction / graphiteFraction : Infinity;
@@ -686,20 +680,20 @@ const Explorer: React.FC = () => {
   // -- Tabs -----------------------------------------------------------------
   const geometryControls = (
     <div className="controls geometry-controls border rounded p-3 h-100">
-      {renderSlider("a", "shield moderator thickness (m)", fixed(1))}
-      {renderSlider("abs", "shield absorber thickness (m)", fixed(2))}
-      {renderSlider("refl", "reflector thickness (m)", fixed(1))}
-      {renderSlider("b_pct", "b (%)", fixed(0, "%"))}
-      {renderSlider("w", "w (rim width)", fixed(1))}
-      {renderSlider("ratio_pct", "fuel / TPV", fixed(0, "%"))}
+      {renderSlider("a", "shield moderator thickness (m)", displayValue())}
+      {renderSlider("abs", "shield absorber thickness (m)", displayValue())}
+      {renderSlider("refl", "reflector thickness (m)", displayValue())}
+      {renderSlider("b_pct", "b (%)", displayValue("%"))}
+      {renderSlider("w", "w (rim width)", displayValue())}
+      {renderSlider("ratio_pct", "fuel / TPV", displayValue("%"))}
       {layerCm === null && (
         <Alert variant="warning" className="py-2 px-3 small my-2">
           <div className="fw-semibold">Layers must have the same thickness</div>
           {thicknessWarning(layerTotals)}
         </Alert>
       )}
-      {renderSlider("stack_m", "stack height (m)", fixed(1))}
-      {renderSlider("columns", "columns", fixed(0))}
+      {renderSlider("stack_m", "stack height (m)", displayValue())}
+      {renderSlider("columns", "columns", String)}
       <Form.Check
         type="checkbox"
         id="show-dims"
@@ -725,8 +719,8 @@ const Explorer: React.FC = () => {
         {sharedChord && (
           <div className="small text-secondary mt-2">
             Reflector and shield moderator are both graphite. The fuel-to-TPV chord is{" "}
-            {(setup.a + setup.refl).toFixed(2)} m: the reflector is {setup.refl.toFixed(2)} m and the shield
-            moderator fills the remaining {setup.a.toFixed(2)} m. They stay separate cells.
+            {formatNumber((setup.a + setup.refl))} m: the reflector is {formatNumber(setup.refl)} m and the shield
+            moderator fills the remaining {formatNumber(setup.a)} m. They stay separate cells.
           </div>
         )}
       </Col>
@@ -770,11 +764,11 @@ const Explorer: React.FC = () => {
     <Row className="g-4">
       <Col lg={7}>
         <div>
-          {renderSlider("enrichment_pct", "Fresh fuel enrichment", fixed(1, "%"))}
+          {renderSlider("enrichment_pct", "Fresh fuel enrichment", displayValue("%"))}
           <div className="my-2">
             <Row className="g-2">
               <Col md={4}>
-                <Metric label="Burnup" value={`${Math.round(burnup).toLocaleString("en-US")} MWd/kgHM`} />
+                <Metric label="Burnup" value={`${formatNumber(burnup, { group: true })} MWd/kgHM`} />
               </Col>
               <Col xs={6} md={4}>
                 <Metric label="Total time to burn the fuel" value={burnupSummary.residence} />
@@ -800,11 +794,11 @@ const Explorer: React.FC = () => {
                 "Burnup is the fresh-enrichment fraction multiplied by 1200. The time between reloads is that burn time multiplied by the reload fraction. With n equal batches, n being one divided by the reload fraction, the average just after a reload is the fresh enrichment times (n + 1) / (2n), and just before the next reload it is the fresh enrichment times (n - 1) / (2n). The fuel composition and the simulations use the enrichment just after a reload."}
             </div>
           </div>
-          {renderSlider("packing_pct", "Packing fraction", fixed(0, "%"))}
-          {renderSlider("hm_particle_pct", "HM fraction per particle", fixed(0, "%"))}
-          {renderSlider("cylinder_diameter_mm", "Cylinder diameter", fixed(1, " mm"))}
-          {renderSlider("wall_margin_mm", "Fuel compact wall margin", fixed(1, " mm"))}
-          {renderSlider("compact_spacing_mm", "Compact spacing", fixed(1, " mm"))}
+          {renderSlider("packing_pct", "Packing fraction", displayValue("%"))}
+          {renderSlider("hm_particle_pct", "HM fraction per particle", displayValue("%"))}
+          {renderSlider("cylinder_diameter_mm", "Cylinder diameter", displayValue(" mm"))}
+          {renderSlider("wall_margin_mm", "Fuel compact wall margin", displayValue(" mm"))}
+          {renderSlider("compact_spacing_mm", "Compact spacing", displayValue(" mm"))}
           <div className="control-heading fw-semibold">Reload fraction</div>
           <div className="btn-group btn-group-sm" role="group" aria-label="Reload fraction">
             {RELOAD_FRACTIONS.map((fraction: ReloadFraction) => (
@@ -845,9 +839,9 @@ const Explorer: React.FC = () => {
           shieldModerator={setup.simulation.nsm_material}
         />
         <div className="small text-secondary mt-1">
-          TRISO particles fill {(triso.particleInCylinder * 100).toFixed(1)}% of each cylinder. Heavy metal is{" "}
-          {(triso.hmFraction * 100).toFixed(2)}% of the {(setup.cylinder_diameter_mm / 10).toFixed(2)} cm fuel layer.
-          UO2 / graphite = {Number.isFinite(uo2ToGraphite) ? uo2ToGraphite.toFixed(3) : "∞"}.
+          TRISO particles fill {formatNumber((triso.particleInCylinder * 100))}% of each cylinder. Heavy metal is{" "}
+          {formatNumber((triso.hmFraction * 100))}% of the {formatNumber((setup.cylinder_diameter_mm / 10))} cm fuel layer.
+          UO2 / graphite = {Number.isFinite(uo2ToGraphite) ? formatNumber(uo2ToGraphite) : "∞"}.
         </div>
       </Col>
     </Row>

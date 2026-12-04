@@ -1,3 +1,4 @@
+import { formatNumber } from "../shared/numberDisplay";
 import catalog from "./data/materials.json";
 import type { MaterialSpec, MixedSpec } from "./geometry";
 
@@ -155,7 +156,7 @@ export function materialLines(
     seen.add(name);
     const fact = materialFact(name, specs, mixed, shieldModerator);
     if (!fact || !fact.composition) continue;
-    const densityText = fact.density != null ? ` · ${Number(fact.density.toPrecision(4))} g/cm³` : "";
+    const densityText = fact.density != null ? ` · ${formatNumber(fact.density)} g/cm³` : "";
     lines.push(`${name}: ${fact.composition}${densityText}`);
   }
   return lines;

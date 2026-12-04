@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import ChartHover, { type ChartTip } from "./ChartHover";
@@ -31,10 +32,9 @@ const ROLE_LABEL: Record<SlabRole, string> = {
 function formatLength(cm: number): string {
   if (cm >= 100) {
     const metres = cm / 100;
-    return `${metres.toFixed(metres >= 10 ? 1 : 2)} m`;
+    return `${formatNumber(metres)} m`;
   }
-  if (cm >= 10) return `${cm.toFixed(1)} cm`;
-  return `${cm.toFixed(2)} cm`;
+  return `${formatNumber(cm)} cm`;
 }
 
 function clampInt(value: number, low: number, high: number, fallback: number): number {

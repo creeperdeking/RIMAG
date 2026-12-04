@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useState } from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
@@ -27,14 +28,9 @@ type Props = {
   onPlantChange: (key: PlantKey, value: number) => void;
 };
 
-const percent = (fraction: number): string => {
-  if (fraction === 0) return "0%";
-  const value = fraction * 100;
-  const digits = value >= 10 ? 1 : value >= 1 ? 2 : 3;
-  return `${value.toFixed(digits)}%`;
-};
+const percent = (fraction: number): string => `${formatNumber(fraction * 100)}%`;
 
-const degrees = (value: number): string => `${value.toFixed(1)} °C`;
+const degrees = (value: number): string => `${formatNumber(value)} °C`;
 
 const Knob: React.FC<{
   id: string;
@@ -49,7 +45,7 @@ const Knob: React.FC<{
     <div className="powerplant-knob">
       <div className="d-flex justify-content-between gap-2">
         <label className="mb-0" htmlFor={id}>{label}</label>
-        <span className="fw-semibold">{value.toFixed(1)} {unit}</span>
+        <span className="fw-semibold">{formatNumber(value)} {unit}</span>
       </div>
       <Form.Range
         id={id}
@@ -243,11 +239,11 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
   const cellTemp = cooling.cellTempC == null ? "—" : degrees(cooling.cellTempC);
   const cellArea = cooling.activeCellAreaM2 == null
     ? "—"
-    : `${cooling.activeCellAreaM2.toLocaleString(undefined, { maximumSignificantDigits: 4 })} m²`;
+    : `${formatNumber(cooling.activeCellAreaM2, { group: true })} m²`;
   const cellHeatFlux = cooling.cellHeatFluxWPerCm2 == null
     ? "—"
-    : `${cooling.cellHeatFluxWPerCm2.toPrecision(3)} W/cm²`;
-  const modelTempC = Number(AIRBRIDGE_CELL_TEMPERATURE_C.toFixed(2));
+    : `${formatNumber(cooling.cellHeatFluxWPerCm2)} W/cm²`;
+  const modelTempC = formatNumber(AIRBRIDGE_CELL_TEMPERATURE_C);
   const lossPercent = (loss: number, input: number) =>
     thermalKw != null && thermalKw > 0 && input > 0 ? percent(loss / input) : "—";
   const lossReading = (loss: number, input: number, kind: PowerKind) =>
@@ -343,7 +339,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               <div className="plant-cooling-label">
                 <h3>Cooling circuit</h3>
                 <strong className="plant-reading">
-                  {thermalKw == null ? "—" : `${(cooling.flowLps / 1000).toFixed(1)} m³/s`}
+                  {thermalKw == null ? "—" : `${formatNumber((cooling.flowLps / 1000))} m³/s`}
                 </strong>
                 <span>Per loop · {HX_RISE_K} K design rise</span>
               </div>
@@ -400,9 +396,9 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
-            Calculated cell-to-water resistance is {cellResistance.totalKCm2PerW.toPrecision(3)} K·cm²/W.
+            Calculated cell-to-water resistance is {formatNumber(cellResistance.totalKCm2PerW)} K·cm²/W.
             The cell temperature rise above the mean water temperature is
-            {" "}{Number(cooling.tpvRiseC.toPrecision(2))} K.
+            {" "}{formatNumber(cooling.tpvRiseC)} K.
             {cooling.efficiencyTempC != null && cooling.efficiencyTempC !== cooling.cellTempC &&
               ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
           </div>

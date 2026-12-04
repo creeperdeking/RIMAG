@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Spinner } from "react-bootstrap";
 
@@ -104,9 +105,9 @@ function distanceCm(a: [number, number, number], b: [number, number, number]): n
 function formatLength(cm: number): string {
   if (!Number.isFinite(cm)) return "—";
   const abs = Math.abs(cm);
-  if (abs !== 0 && abs < 0.1) return `${(cm * 10).toPrecision(4)} mm`;
-  if (abs < 100) return `${cm.toPrecision(4)} cm`;
-  return `${(cm / 100).toPrecision(4)} m`;
+  if (abs !== 0 && abs < 0.1) return `${formatNumber(cm * 10)} mm`;
+  if (abs < 100) return `${formatNumber(cm)} cm`;
+  return `${formatNumber(cm / 100)} m`;
 }
 
 /** Pixel line on the displayed image → world length in the plot plane. */

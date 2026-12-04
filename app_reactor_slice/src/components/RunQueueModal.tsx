@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { formatPowerMw } from "../../shared/powerDisplay";
@@ -160,7 +161,7 @@ function formatSci(value: number): string {
 function formatDoseYears(years: number): string {
   const rounded = Math.round(years);
   if (Math.abs(years - rounded) < 1e-6) return String(rounded);
-  return String(Number(years.toPrecision(4)));
+  return String(formatNumber(years));
 }
 
 const RUN_MODE_LABEL: Record<string, string> = {
@@ -169,13 +170,6 @@ const RUN_MODE_LABEL: Record<string, string> = {
   keff_gamma_dose: "InGaAs gamma dose",
   keff_emitter_gamma_source: "emitter gamma (fixed source)",
 };
-
-function formatBurnup(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  if (Math.abs(value) >= 100) return value.toFixed(1);
-  if (Math.abs(value) >= 10) return value.toFixed(2);
-  return value.toPrecision(3);
-}
 
 function formatDepletionTime(years: number, days: number | null | undefined): string {
   if (years < 0.05 && days != null && Number.isFinite(days)) {
@@ -427,8 +421,8 @@ function LiveWwCoverage({
         marker={0.8}
         detail={
           status.ingaasReached != null && status.ingaasVoxels != null
-            ? `${status.ingaasReached}/${status.ingaasVoxels} · ${(100 * ingaas).toFixed(0)}%`
-            : `${(100 * ingaas).toFixed(0)}%`
+            ? `${status.ingaasReached}/${status.ingaasVoxels} · ${formatNumber(100 * ingaas)}%`
+            : `${formatNumber(100 * ingaas)}%`
         }
       />
       <div className="small text-secondary mb-2">At 80% mesh coverage, autorefine starts checking the InGaAs dose.</div>
@@ -436,28 +430,28 @@ function LiveWwCoverage({
         <CoverageBar
           label="Energy groups in reached cells"
           fraction={status.ingaasEnergyFraction}
-          detail={`${(100 * status.ingaasEnergyFraction).toFixed(0)}%`}
+          detail={`${formatNumber(100 * status.ingaasEnergyFraction)}%`}
         />
       )}
       {status.spatialCoverage != null && (
         <CoverageBar
           label="Mesh cells with a window"
           fraction={status.spatialCoverage}
-          detail={`${(100 * status.spatialCoverage).toFixed(0)}%`}
+          detail={`${formatNumber(100 * status.spatialCoverage)}%`}
         />
       )}
       {status.outerCoverage != null && (
         <CoverageBar
           label="Outer mesh"
           fraction={status.outerCoverage}
-          detail={`${(100 * status.outerCoverage).toFixed(0)}%`}
+          detail={`${formatNumber(100 * status.outerCoverage)}%`}
         />
       )}
       {reach != null && status.reachYCm != null && status.meshRMaxCm != null && (
         <CoverageBar
           label="Reach toward the rim"
           fraction={reach}
-          detail={`${status.reachYCm.toFixed(0)} / ${status.meshRMaxCm.toFixed(0)} cm`}
+          detail={`${formatNumber(status.reachYCm)} / ${formatNumber(status.meshRMaxCm)} cm`}
         />
       )}
     </div>
@@ -588,7 +582,7 @@ const RunQueueModal: React.FC<Props> = ({
               <div className="font-monospace mt-1">
                 InGaAs dose {formatSci(result.gammaKGy * 1000)} Gy
                 {result.gammaYears != null ? ` over ${formatDoseYears(result.gammaYears)} years` : ""}
-                {result.gammaCi95Pct != null ? ` (± ${result.gammaCi95Pct.toFixed(2)}%, 95% CI)` : ""}
+                {result.gammaCi95Pct != null ? ` (± ${formatNumber(result.gammaCi95Pct)}%, 95% CI)` : ""}
               </div>
             )}
             {result?.dddUnresolved || (result?.dddMeVPerG === 0 && result.dddCi95Pct == null) ? (
@@ -597,25 +591,25 @@ const RunQueueModal: React.FC<Props> = ({
               <div className="font-monospace mt-1">
                 InGaAs DDD {formatSci(result.dddMeVPerG)} MeV/g
                 {result.dddYears != null ? ` over ${formatDoseYears(result.dddYears)} years` : ""}
-                {result.dddCi95Pct != null ? ` (± ${result.dddCi95Pct.toFixed(2)}%, 95% CI)` : ""}
+                {result.dddCi95Pct != null ? ` (± ${formatNumber(result.dddCi95Pct)}%, 95% CI)` : ""}
               </div>
             )}
             {result?.pmaxRemaining != null && !result.dddUnresolved && (
               <div className="font-monospace mt-1">
-                InGaAs Pmax {(100 * result.pmaxRemaining).toFixed(1)}% of initial
+                InGaAs Pmax {formatNumber(100 * result.pmaxRemaining)}% of initial
                 {result.pmaxYears != null ? ` over ${formatDoseYears(result.pmaxYears)} years` : ""}
-                {result.pmaxCi95Pct != null ? ` (± ${result.pmaxCi95Pct.toFixed(2)}%, 95% CI)` : ""}
+                {result.pmaxCi95Pct != null ? ` (± ${formatNumber(result.pmaxCi95Pct)}%, 95% CI)` : ""}
                 {result.pmaxFluenceM2 != null
                   ? ` · XPNR-equivalent ${formatSci(result.pmaxFluenceM2)} m^-2`
                   : ""}
                 {result.pmaxFastRemaining != null || result.pmaxTruncatedRemaining != null ? (
                   <div className="small text-secondary">
                     {result.pmaxFastRemaining != null
-                      ? `fast-fluence definition ${(100 * result.pmaxFastRemaining).toFixed(1)}%`
+                      ? `fast-fluence definition ${formatNumber(100 * result.pmaxFastRemaining)}%`
                       : ""}
                     {result.pmaxFastRemaining != null && result.pmaxTruncatedRemaining != null ? " · " : ""}
                     {result.pmaxTruncatedRemaining != null
-                      ? `truncated spectrum ${(100 * result.pmaxTruncatedRemaining).toFixed(1)}%`
+                      ? `truncated spectrum ${formatNumber(100 * result.pmaxTruncatedRemaining)}%`
                       : ""}
                     {result.pmaxOutsideRange ? " · outside the measured Wang range" : ""}
                   </div>
@@ -631,7 +625,7 @@ const RunQueueModal: React.FC<Props> = ({
               result?.ingaasScoreScale != null &&
               result.ingaasScoreScale > 1 && (
                 <Alert variant="secondary" className="py-2 px-3 small mt-2 mb-0">
-                  InGaAs dose raised ×{result.ingaasScoreScale.toFixed(3)}. Empty mesh cells
+                  InGaAs dose raised ×{formatNumber(result.ingaasScoreScale)}. Empty mesh cells
                   scored nothing, so the scored cells stand in for the whole sheet
                   {result.ingaasReached != null && result.ingaasVoxels != null
                     ? ` (${result.ingaasReached}/${result.ingaasVoxels}).`
@@ -645,7 +639,7 @@ const RunQueueModal: React.FC<Props> = ({
                   Empty InGaAs weight-window cells score no neutrons. This dose divides by
                   the full InGaAs volume, so those cells bias it down.
                   {result?.ingaasReachFraction != null
-                    ? ` Coverage is ${(100 * result.ingaasReachFraction).toFixed(0)}%.`
+                    ? ` Coverage is ${formatNumber(100 * result.ingaasReachFraction)}%.`
                     : ""}
                 </Alert>
               )}
@@ -654,12 +648,12 @@ const RunQueueModal: React.FC<Props> = ({
                 {result.depletionBelowOne
                   ? `keff below 1 after ${formatDepletionTime(result.depletionYears, result.depletionDays)}`
                   : `keff stayed at or above 1 through ${formatDepletionTime(result.depletionYears, result.depletionDays)}`}
-                {` · ${formatBurnup(result.depletionBurnup)} MWd/kgHM`}
+                {` · ${formatNumber(result.depletionBurnup)} MWd/kgHM`}
               </div>
             )}
             {result?.ingaasReachFraction != null && (
               <div className="font-monospace mt-2">
-                InGaAs window coverage {(100 * result.ingaasReachFraction).toFixed(0)}%
+                InGaAs window coverage {formatNumber(100 * result.ingaasReachFraction)}%
                 {result.ingaasReached != null && result.ingaasVoxels != null
                   ? ` (${result.ingaasReached}/${result.ingaasVoxels} mesh cells)`
                   : ""}
@@ -667,7 +661,7 @@ const RunQueueModal: React.FC<Props> = ({
             )}
             {result?.ingaasEnergyFraction != null && (
               <div className="small text-secondary font-monospace">
-                InGaAs energy groups {(100 * result.ingaasEnergyFraction).toFixed(0)}%
+                InGaAs energy groups {formatNumber(100 * result.ingaasEnergyFraction)}%
               </div>
             )}
             {result?.summary && (
@@ -1064,7 +1058,7 @@ const RunQueueModal: React.FC<Props> = ({
             {defaultThermalPowerMw != null && defaultThermalPowerMw > 0
               ? ` (${formatPowerMw(defaultThermalPowerMw * columnPowerFactor, "thermal")} over the stack).`
               : "."}{" "}
-            Shell {setup.shell_temp_c.toFixed(0)} °C.
+            Shell {formatNumber(setup.shell_temp_c)} °C.
           </div>
         </Form.Group>
 

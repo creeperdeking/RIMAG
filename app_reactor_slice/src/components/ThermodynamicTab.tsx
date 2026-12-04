@@ -1,3 +1,4 @@
+import { formatNumber } from "../../shared/numberDisplay";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -149,7 +150,7 @@ function TpvModelChart({
     const temp = tMin + ((x - pad.left) / plotW) * (tMax - tMin);
     const value = interpolateTpvValue(points, temp);
     return {
-      title: `${temp.toFixed(1)} °C`,
+      title: `${formatNumber(temp)} °C`,
       rows: [{ color, label: yLabel, value: value == null ? "—" : logY ? value.toPrecision(4) : value.toFixed(2) }],
       guideX: x,
       guideTop: pad.top,
@@ -227,9 +228,9 @@ function TpvModelChart({
 }
 
 const fixed =
-  (digits: number, suffix = "") =>
+  (_digits: number, suffix = "") =>
   (value: number): string =>
-    `${value.toFixed(digits)}${suffix}`;
+    `${formatNumber(value)}${suffix}`;
 
 function seriesPath(
   xs: number[],
@@ -257,7 +258,7 @@ function formatKineticEnergy(joules: number): string {
   if (!(joules >= 0) || !Number.isFinite(joules)) return "—";
   if (joules >= 1e6) return `${(joules / 1e6).toFixed(2)} MJ`;
   if (joules >= 1000) return `${(joules / 1000).toFixed(2)} kJ`;
-  return `${joules.toFixed(0)} J`;
+  return `${formatNumber(joules)} J`;
 }
 
 function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
@@ -333,10 +334,10 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = ((x - pad.left) / plotW) * xMax;
     return {
-      title: axisInSeconds ? `${time.toFixed(time < 10 ? 1 : 0)} s` : `${(time / 60).toFixed(2)} min`,
+      title: axisInSeconds ? `${formatNumber(time)} s` : `${formatNumber(time / 60)} min`,
       rows: paths.map((item) => {
         const value = interpolateSeries(trace.timeS, item.values, time);
-        return { color: item.color, label: item.name, value: value == null ? "—" : `${value.toFixed(2)} °C` };
+        return { color: item.color, label: item.name, value: value == null ? "—" : `${formatNumber(value)} °C` };
       }),
       guideX: x,
       guideTop: pad.top,
@@ -368,7 +369,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
           <g key={`y-${value}`}>
             <line x1={pad.left} x2={pad.left + plotW} y1={y} y2={y} stroke="#e9ecef" />
             <text x={pad.left - 8} y={y + 4} textAnchor="end" className="rimael-chart-label">
-              {value.toFixed(0)}
+              {formatNumber(value)}
             </text>
           </g>
         );
@@ -379,7 +380,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
           <g key={`x-${value}`}>
             <line x1={x} x2={x} y1={pad.top} y2={pad.top + plotH} stroke="#e9ecef" />
             <text x={x} y={height - 12} textAnchor="middle" className="rimael-chart-label">
-              {axisInSeconds ? value.toFixed(xMax >= 10 ? 0 : 1) : (value / 60).toFixed(xMax >= 600 ? 1 : 2)}
+              {axisInSeconds ? formatNumber(value) : formatNumber(value / 60)}
             </text>
           </g>
         );
@@ -561,7 +562,7 @@ const ThermodynamicTab: React.FC<Props> = ({
         />
       </Form.Group>
       <div className="small text-secondary pb-1">
-        One disk, <strong>{diskSpin ? diskSpin.massKg.toFixed(0) : "—"} kg</strong>
+        One disk, <strong>{diskSpin ? formatNumber(diskSpin.massKg) : "—"} kg</strong>
         {" · kinetic energy "}
         <strong>{diskSpin ? formatKineticEnergy(diskSpin.energyJ) : "—"}</strong>
       </div>
@@ -592,27 +593,27 @@ const ThermodynamicTab: React.FC<Props> = ({
                       Graphite ρ={(GRAPHITE_DENSITY_KG_M3 / 1000).toFixed(2)} g/cm³, cₚ={GRAPHITE_CP_J_KG_K} J/(kg·K),
                       k={GRAPHITE_K_W_M_K} W/(m·K). Void gaps excluded from thicknesses.
                       <br />
-                      Fuel plate: area <strong>{fuelAreaM2.toFixed(3)} m²</strong>, stack{" "}
-                      <strong>{fuelThicknessCm.toFixed(2)} cm</strong> →{" "}
-                      <code>FuelPlate.C = ρ·A·t·cₚ = {fuelThermal.heatCapacity.toFixed(0)} J/K</code> (m=
-                      {fuelThermal.massKg.toFixed(1)} kg).
+                      Fuel plate: area <strong>{formatNumber(fuelAreaM2)} m²</strong>, stack{" "}
+                      <strong>{formatNumber(fuelThicknessCm)} cm</strong> →{" "}
+                      <code>FuelPlate.C = ρ·A·t·cₚ = {formatNumber(fuelThermal.heatCapacity)} J/K</code> (m=
+                      {formatNumber(fuelThermal.massKg)} kg).
                       <br />
-                      Disk: area <strong>{diskAreaM2.toFixed(3)} m²</strong>, solid{" "}
-                      <strong>{diskThicknessCm.toFixed(2)} cm</strong>, {RIMAEL_N_SECTIONS} sectors →{" "}
+                      Disk: area <strong>{formatNumber(diskAreaM2)} m²</strong>, solid{" "}
+                      <strong>{formatNumber(diskThicknessCm)} cm</strong>, {RIMAEL_N_SECTIONS} sectors →{" "}
                       <code>
-                        C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {diskThermal.heatCapacitySection.toFixed(0)} J/K
+                        C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {formatNumber(diskThermal.heatCapacitySection)} J/K
                       </code>
                       {" · "}
-                      <code>G = {diskThermal.throughThicknessG.toFixed(0)} W/K</code>.
+                      <code>G = {formatNumber(diskThermal.throughThicknessG)} W/K</code>.
                       <br />
-                      Shield: disk-facing reflector <strong>{reflectorAreaM2.toFixed(3)} m²</strong> ×{" "}
-                      <strong>{reflectorThicknessCm.toFixed(2)} cm</strong>, moderator{" "}
-                      <strong>{moderatorAreaM2.toFixed(3)} m²</strong> ×{" "}
-                      <strong>{moderatorThicknessCm.toFixed(2)} cm</strong>, absorber{" "}
-                      <strong>{absorberAreaM2.toFixed(3)} m²</strong> ×{" "}
-                      <strong>{absorberThicknessCm.toFixed(2)} cm</strong>, all at graphite ρ·cₚ →{" "}
-                      <code>Shield.C = ρ·Σ(A·t)·cₚ = {shieldThermal.heatCapacity.toFixed(0)} J/K</code> (m=
-                      {shieldThermal.massKg.toFixed(1)} kg). The disk radiates to that area with the disk emissivity,
+                      Shield: disk-facing reflector <strong>{formatNumber(reflectorAreaM2)} m²</strong> ×{" "}
+                      <strong>{formatNumber(reflectorThicknessCm)} cm</strong>, moderator{" "}
+                      <strong>{formatNumber(moderatorAreaM2)} m²</strong> ×{" "}
+                      <strong>{formatNumber(moderatorThicknessCm)} cm</strong>, absorber{" "}
+                      <strong>{formatNumber(absorberAreaM2)} m²</strong> ×{" "}
+                      <strong>{formatNumber(absorberThicknessCm)} cm</strong>, all at graphite ρ·cₚ →{" "}
+                      <code>Shield.C = ρ·Σ(A·t)·cₚ = {formatNumber(shieldThermal.heatCapacity)} J/K</code> (m=
+                      {formatNumber(shieldThermal.massKg)} kg). The disk radiates to that area with the disk emissivity,
                       and conducts across the same helium gaps as the fuel and the shell. Exchange is on only while
                       a whole section lies on a shield arc, in both directions, and the flux is raised during that
                       full view so a revolution moves the same heat as partial overlap would have.
@@ -627,7 +628,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                       <code>
                         P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kWth
                       </code>{" "}
-                      (A_tpv={tpvAreaM2.toFixed(3)} m²).
+                      (A_tpv={formatNumber(tpvAreaM2)} m²).
                     </div>
                   </>
                 }
@@ -761,7 +762,7 @@ const ThermodynamicTab: React.FC<Props> = ({
                     {trace.message}
                     {" · "}
                     {trace.timeS.length} samples · final{" "}
-                    {trace.fuelTempC[trace.fuelTempC.length - 1]?.toFixed(1)} °C at {trace.stopTimeS.toFixed(0)} s
+                    {formatNumber(trace.fuelTempC[trace.fuelTempC.length - 1])} °C at {formatNumber(trace.stopTimeS)} s
                   </div>
                   <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
                   {sectionSeries(trace, sectionIndex).length === 0 && (
@@ -823,9 +824,9 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
           {renderSlider("shell_emissivity", "Vacuum shell emissivity", fixed(2))}
           {renderSlider("tpv_cell_coverage_pct", "Cell coverage of TPV area", fixed(0, "%"))}
           <div className="small mb-2">
-            Power density <strong>{powerDensity.toFixed(2)} W/cm²</strong>
+            Power density <strong>{formatNumber(powerDensity)} W/cm²</strong>
             <span className="text-secondary"> · efficiency </span>
-            <strong>{operatingPoint.efficiencyPct.toFixed(1)}%</strong>
+            <strong>{formatNumber(operatingPoint.efficiencyPct)}%</strong>
             <span className="text-secondary"> · conduction </span>
             <strong
               title="Share of the fuel-to-cell path carried by helium conduction. The same heat crosses the fuel gap, the disk gap, and the vacuum gap, and the vacuum gap adds none."
@@ -854,7 +855,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
               0.88 and 1.08 eV. The mark is the vacuum-shell temperature the cells see.
             </p>
             <div className="small mb-2">
-              Fuel <strong>{setup.fuel_temp_c.toFixed(0)} °C</strong>
+              Fuel <strong>{formatNumber(setup.fuel_temp_c)} °C</strong>
               <span className="text-secondary">
                 {" "}
                 supplies {(operatingPoint.heatW / 1000).toFixed(1)} kWth. The same heat crosses the disk and is what the
@@ -862,20 +863,20 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
               </span>
             </div>
             <div className="small mb-2">
-              Disk <strong>{operatingPoint.diskTempC.toFixed(0)} °C</strong>
+              Disk <strong>{formatNumber(operatingPoint.diskTempC)} °C</strong>
               <span className="text-secondary">
                 {" "}
                 ({(operatingPoint.diskTempC - emitterTempC).toFixed(0)} °C above the shell,{" "}
                 {Math.round(100 * operatingPoint.conductionShareDisk)}% of the heat by conduction across{" "}
-                {tpvGapCm.toFixed(2)} cm of helium).
+                {formatNumber(tpvGapCm)} cm of helium).
               </span>
             </div>
             <div className="small mb-0">
-              Shell <strong>{emitterTempC.toFixed(0)} °C</strong>
+              Shell <strong>{formatNumber(emitterTempC)} °C</strong>
               <span className="text-secondary">
                 {" "}
                 radiates in vacuum onto the cells at {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C. Across the{" "}
-                {fuelGapCm.toFixed(2)} cm fuel gap, conduction carries{" "}
+                {formatNumber(fuelGapCm)} cm fuel gap, conduction carries{" "}
                 {Math.round(100 * operatingPoint.conductionShareFuel)}% of the heat.
               </span>
             </div>
@@ -885,17 +886,17 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
       <Col lg={7}>
         <div className="border rounded p-3 bg-white h-100">
           <TpvModelChart
-            title={`Efficiency — ${curves.label} · ε ${setup.shell_emissivity.toFixed(2)}`}
+            title={`Efficiency — ${curves.label} · ε ${formatNumber(setup.shell_emissivity)}`}
             yLabel="η (%)"
             points={curves.efficiency}
             color={curves.color}
             emitterTempC={emitterTempC}
             yMin={0}
             yMax={50}
-            valueFormat={(v) => v.toFixed(0)}
+            valueFormat={(v) => formatNumber(v)}
           />
           <TpvModelChart
-            title={`Power density — ${curves.label} · ε ${setup.shell_emissivity.toFixed(2)}`}
+            title={`Power density — ${curves.label} · ε ${formatNumber(setup.shell_emissivity)}`}
             yLabel="P (W/cm²)"
             points={coveredPower}
             color={curves.color}
@@ -903,7 +904,7 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
             yMin={0.001}
             yMax={10}
             logY
-            valueFormat={(v) => v.toFixed(2)}
+            valueFormat={(v) => formatNumber(v)}
           />
         </div>
       </Col>
