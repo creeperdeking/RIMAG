@@ -1,7 +1,9 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { MessageKey } from "../i18n/catalog";
+import { materialLabel } from "../i18n/materialLabels";
+import { simulationMode, simulationStatus, simulationSummary, weightWindowMode } from "../i18n/simulationLabels";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
-import { formatPowerMw } from "../../shared/powerDisplay";
 import {
   NSM_MATERIALS,
   PARTICLE_TYPES,
@@ -27,13 +29,14 @@ export type QueuedSimulation = Omit<SimulationParams, "weight_windows"> & { weig
 export type QueuedSimulationInput = Omit<SimulationParams, "weight_windows"> & { weight_windows?: string };
 
 /** Local clock time a past run finished, from the stored ISO timestamp. */
-export function formatEndedAt(iso: string | null | undefined): string | null {
+export function formatEndedAt(iso: string | null | undefined, locale: string): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${date.getDate()} ${months[date.getMonth()]} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
 }
 
 type QueueResult = {
@@ -101,13 +104,13 @@ type Props = {
   ) => void;
 };
 
-const WW_OPTION_LABELS: Record<WeightWindowsRun, string> = {
-  no: "no (analog)",
-  use: "use (apply existing windows)",
-  generate: "generate (legacy)",
-  seed: "seed (MAGIC after analog keff)",
-  refine: "refine (one MAGIC pass)",
-  autorefine: "autorefine and verify InGaAs dose",
+const WW_OPTION_LABELS: Record<WeightWindowsRun, MessageKey> = {
+  no: "simulation.wwAnalog",
+  use: "simulation.wwUse",
+  generate: "simulation.wwGenerate",
+  seed: "simulation.wwSeed",
+  refine: "simulation.wwRefine",
+  autorefine: "simulation.wwAutorefine",
 };
 
 function applyWwPreset(
@@ -151,32 +154,26 @@ function queueSimulationFromRaw(
   return { ...base, weight_windows };
 }
 
-function formatSci(value: number): string {
+function formatSci(value: number, language: string): string {
   const [coef, exp] = value.toExponential(4).split("e");
   const sign = exp.startsWith("-") ? "-" : "+";
   const mag = exp.replace(/^[+-]/, "");
-  return `${coef}e${sign}${mag.padStart(2, "0")}`;
+  return `${language === "fr" ? coef.replace(".", ",") : coef}e${sign}${mag.padStart(2, "0")}`;
 }
 
-function formatDoseYears(years: number): string {
-  const rounded = Math.round(years);
-  if (Math.abs(years - rounded) < 1e-6) return String(rounded);
-  return String(formatNumber(years));
+function formatDoseDuration(years: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "unit", unit: "year", unitDisplay: "long", maximumFractionDigits: years < 1 ? 2 : 1,
+  }).format(years);
 }
 
-const RUN_MODE_LABEL: Record<string, string> = {
-  slab: "fast slab",
-  depletion: "fuel depletion",
-  keff_gamma_dose: "InGaAs gamma dose",
-  keff_emitter_gamma_source: "emitter gamma (fixed source)",
-};
-
-function formatDepletionTime(years: number, days: number | null | undefined): string {
+function formatDepletionTime(years: number, days: number | null | undefined, locale: string): string {
   if (years < 0.05 && days != null && Number.isFinite(days)) {
-    const rounded = Math.round(days * 10) / 10;
-    return `${rounded} days`;
+    return new Intl.NumberFormat(locale, {
+      style: "unit", unit: "day", unitDisplay: "long", maximumFractionDigits: 1,
+    }).format(days);
   }
-  return `${formatDoseYears(years)} years`;
+  return formatDoseDuration(years, locale);
 }
 
 type WwLive = {
@@ -256,6 +253,7 @@ type RunLogFile = {
 };
 
 function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
+  const { t } = useTranslation();
   const [log, setLog] = useState<RunLogFile | null>(null);
 
   useEffect(() => {
@@ -283,24 +281,23 @@ function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
 
   return (
     <div className="border rounded p-2 mb-3 bg-light-subtle">
-      <div className="small text-uppercase text-secondary fw-semibold mb-1">Output</div>
+      <div className="small text-uppercase text-secondary fw-semibold mb-1">{t("simulation.savedOutput")}</div>
       {log == null ? (
-        <p className="small text-secondary mb-0">Reading the saved output…</p>
+        <p className="small text-secondary mb-0">{t("simulation.readingOutput")}</p>
       ) : (
         <>
           <div className="small font-monospace text-secondary mb-2">{log.path}</div>
           {log.missing ? (
             <p className="small text-secondary mb-0">
-              No output file was saved for this run. New runs keep one at this path, including the
-              traceback if the container is removed.
+              {t("simulation.noSavedOutput")}
             </p>
           ) : (
             <>
               {log.truncated && (
-                <div className="small text-secondary mb-1">Showing the end of the file.</div>
+                <div className="small text-secondary mb-1">{t("simulation.fileTail")}</div>
               )}
               <pre className="simulation-output small mb-0" style={{ maxHeight: 280, overflow: "auto" }}>
-                {log.text || "(empty)"}
+                {log.text ? <span lang="en">{log.text}</span> : t("simulation.emptyLog")}
               </pre>
             </>
           )}
@@ -310,13 +307,13 @@ function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
   );
 }
 
-function formatElapsed(milliseconds: number): string {
+function formatElapsed(milliseconds: number, language: string): string {
   const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
   const days = Math.floor(totalSeconds / 86_400);
   const hours = Math.floor((totalSeconds % 86_400) / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   const seconds = totalSeconds % 60;
-  if (days) return `${days}d ${hours}h ${minutes}m`;
+  if (days) return `${days}${language === "fr" ? "j" : "d"} ${hours}h ${minutes}m`;
   if (hours) return `${hours}h ${minutes}m ${seconds}s`;
   return `${minutes}m ${seconds}s`;
 }
@@ -330,6 +327,7 @@ function LiveWwCoverage({
   finishedAt: string | null;
   snapshot: WwLive | null;
 }) {
+  const { t, locale, language, formatNumber } = useTranslation();
   const [status, setStatus] = useState<WwLive | null>(snapshot);
   const [loaded, setLoaded] = useState(snapshot != null || finishedAt != null);
   const [now, setNow] = useState(() => Date.now());
@@ -368,7 +366,7 @@ function LiveWwCoverage({
   const finishedMs = finishedAt ? Date.parse(finishedAt) : NaN;
   const elapsedEnd = Number.isFinite(finishedMs) ? finishedMs : now;
   const startLabel = Number.isFinite(startedMs)
-    ? new Intl.DateTimeFormat(undefined, {
+    ? new Intl.DateTimeFormat(locale, {
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -378,16 +376,16 @@ function LiveWwCoverage({
       }).format(startedMs)
     : null;
   const elapsedLabel = Number.isFinite(startedMs)
-    ? formatElapsed(elapsedEnd - startedMs)
+    ? formatElapsed(elapsedEnd - startedMs, language)
     : null;
   const timing = startLabel && elapsedLabel
-    ? `Started ${startLabel} · Total time ${elapsedLabel}`
+    ? t("simulation.elapsed", { start: startLabel, duration: elapsedLabel })
     : null;
   if (!loaded) {
     return (
       <>
         {timing && <p className="small text-secondary mb-2">{timing}</p>}
-        <p className="small text-secondary mb-0">Reading the latest weight-window coverage…</p>
+        <p className="small text-secondary mb-0">{t("simulation.readingCoverage")}</p>
       </>
     );
   }
@@ -396,7 +394,7 @@ function LiveWwCoverage({
       <>
         {timing && <p className="small text-secondary mb-2">{timing}</p>}
         <p className="small text-secondary mb-0">
-          The first pass is still running. Coverage shows here when that pass finishes.
+          {t("simulation.firstPassPending")}
         </p>
       </>
     );
@@ -410,13 +408,13 @@ function LiveWwCoverage({
     <div>
       {timing && <div className="small text-secondary mb-2">{timing}</div>}
       <div className="small text-secondary mb-2">
-        {finishedAt ? "Final coverage" : `After pass ${status.passes ?? "—"}`}
-        {status.passes != null ? ` · pass ${status.passes}` : ""}
-        {status.lastPass ? ` (${status.lastPass})` : ""}
+        {finishedAt ? t("simulation.finalCoverage") : t("simulation.afterPass", { pass: status.passes ?? "—" })}
+        {status.passes != null ? t("simulation.passLabel", { pass: status.passes }) : ""}
+        {status.lastPass ? ` (${weightWindowMode(status.lastPass, t)})` : ""}
         {status.updatedAt ? ` · ${status.updatedAt.replace("T", " ").replace("Z", " UTC")}` : ""}
       </div>
       <CoverageBar
-        label="InGaAs mesh"
+        label={t("simulation.ingaasMesh")}
         fraction={ingaas}
         marker={0.8}
         detail={
@@ -425,31 +423,31 @@ function LiveWwCoverage({
             : `${formatNumber(100 * ingaas)}%`
         }
       />
-      <div className="small text-secondary mb-2">At 80% mesh coverage, autorefine starts checking the InGaAs dose.</div>
+      <div className="small text-secondary mb-2">{t("simulation.coverageThreshold")}</div>
       {status.ingaasEnergyFraction != null && (
         <CoverageBar
-          label="Energy groups in reached cells"
+          label={t("simulation.reachedEnergyGroups")}
           fraction={status.ingaasEnergyFraction}
           detail={`${formatNumber(100 * status.ingaasEnergyFraction)}%`}
         />
       )}
       {status.spatialCoverage != null && (
         <CoverageBar
-          label="Mesh cells with a window"
+          label={t("simulation.cellsWithWindow")}
           fraction={status.spatialCoverage}
           detail={`${formatNumber(100 * status.spatialCoverage)}%`}
         />
       )}
       {status.outerCoverage != null && (
         <CoverageBar
-          label="Outer mesh"
+          label={t("simulation.outerMesh")}
           fraction={status.outerCoverage}
           detail={`${formatNumber(100 * status.outerCoverage)}%`}
         />
       )}
       {reach != null && status.reachYCm != null && status.meshRMaxCm != null && (
         <CoverageBar
-          label="Reach toward the rim"
+          label={t("simulation.rimReach")}
           fraction={reach}
           detail={`${formatNumber(status.reachYCm)} / ${formatNumber(status.meshRMaxCm)} cm`}
         />
@@ -478,6 +476,7 @@ const RunQueueModal: React.FC<Props> = ({
   onHide,
   onSubmit,
 }) => {
+  const { rich, t, locale, language, formatNumber, formatPowerMw } = useTranslation();
   const readOnly = mode === "view";
   const [draft, setDraft] = useState(() => queueSimulationFromRaw(initialSimulation));
   const [simColumns, setSimColumns] = useState<SimulationColumnCount>(initialColumns);
@@ -507,9 +506,9 @@ const RunQueueModal: React.FC<Props> = ({
   const geometryBits = (() => {
     try {
       const normalized = normalizeSetup({ ...setup, simulation: draft });
-      return `stack ${normalized.stack_m} m · a=${normalized.a}`;
+      return t("simulation.stackInfo", { height: normalized.stack_m, moderator: normalized.a });
     } catch {
-      return "current calculator geometry";
+      return t("simulation.currentGeometry");
     }
   })();
   const geometryColumnCount = simulationColumns(setup.columns);
@@ -526,29 +525,31 @@ const RunQueueModal: React.FC<Props> = ({
 
   return (
     <Modal show={show} onHide={onHide} size="lg" centered scrollable>
-      <Modal.Header closeButton>
+      <Modal.Header closeButton closeLabel={t("common.close")}>
         <Modal.Title className="h5 mb-0">{title}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <p className="small text-secondary mb-3">
           {draft.run_mode === "slab"
-            ? "This item is the 1D slab from Fast simulation. The chord below is the one that will be run."
+            ? t("simulation.slabInfo")
             : mode === "append"
-              ? `Geometry follows the calculator (${geometryBits}). Columns start from the last run you appended.`
-              : `Geometry follows the calculator (${geometryBits}). Columns below are the disks this run builds.`}
+              ? t("simulation.appendGeometry", { geometry: geometryBits })
+              : t("simulation.runGeometry", { geometry: geometryBits })}
         </p>
         {draft.run_mode === "slab" && (draft.slab_layers?.length ?? 0) > 0 && (
           <p className="small mb-3 font-monospace">
-            {draft.slab_layers!.map((layer) => `${layer.cm} cm ${layer.name}`).join(" · ")}
+            {draft.slab_layers!.map((layer) => `${formatNumber(layer.cm)} cm ${materialLabel(layer.name, t)}`).join(" · ")}
           </p>
         )}
         {statusLabel && (
           <p className="small mb-3">
-            Status: <strong>{statusLabel}</strong>
-            {exitCode != null ? ` · exit ${exitCode}` : ""}
-            {mode === "view" && formatEndedAt(finishedAt)
-              ? ` · ended ${formatEndedAt(finishedAt)}`
-              : ""}
+            {rich("simulation.statusLine", {
+              status: <strong>{simulationStatus(statusLabel, t)}</strong>,
+              exit: exitCode != null ? t("simulation.exitCode", { code: exitCode }) : "",
+              ended: mode === "view" && formatEndedAt(finishedAt, locale)
+              ? t("simulation.exitEnded", { date: formatEndedAt(finishedAt, locale) })
+              : "",
+            })}
           </p>
         )}
         {mode === "view" && itemId && <SavedRunLog itemId={itemId} live={statusLabel === "running"} />}
@@ -556,7 +557,7 @@ const RunQueueModal: React.FC<Props> = ({
           (draft.weight_windows === "autorefine" || draft.weight_windows === "refine") &&
           (statusLabel === "running" || savedWwCoverage(result) != null) && (
             <div className="border rounded p-2 mb-3 bg-light-subtle">
-              <div className="small text-uppercase text-secondary fw-semibold mb-2">Coverage</div>
+              <div className="small text-uppercase text-secondary fw-semibold mb-2">{t("simulation.coverage")}</div>
               <LiveWwCoverage
                 key={`${itemId ?? "active-ww"}:${savedWwCoverage(result) ? "saved" : "live"}`}
                 startedAt={startedAt}
@@ -569,55 +570,59 @@ const RunQueueModal: React.FC<Props> = ({
           (hasSavedResult ||
             (draft.weight_windows !== "autorefine" && draft.weight_windows !== "refine")) && (
           <div className="border rounded p-2 mb-3 bg-light-subtle">
-            <div className="small text-uppercase text-secondary fw-semibold mb-1">Result</div>
+            <div className="small text-uppercase text-secondary fw-semibold mb-1">{t("simulation.result")}</div>
             {result?.keff != null ? (
               <div className="font-monospace">
-                keff {result.keff.toFixed(5)}
-                {result.keffUncertainty != null ? ` ± ${result.keffUncertainty.toFixed(5)}` : ""}
+                {t("simulation.keffResult", {
+                  keff: formatNumber(result.keff, { fractionDigits: 5 }),
+                  uncertainty: result.keffUncertainty != null ? ` ± ${formatNumber(result.keffUncertainty, { fractionDigits: 5 })}` : "",
+                })}
               </div>
             ) : draft.weight_windows === "autorefine" || draft.weight_windows === "refine" ? null : (
-              <div className="small text-secondary">No keff captured for this run.</div>
+              <div className="small text-secondary">{t("simulation.noKeff")}</div>
             )}
             {result?.gammaKGy != null && (
               <div className="font-monospace mt-1">
-                InGaAs dose {formatSci(result.gammaKGy * 1000)} Gy
-                {result.gammaYears != null ? ` over ${formatDoseYears(result.gammaYears)} years` : ""}
-                {result.gammaCi95Pct != null ? ` (± ${formatNumber(result.gammaCi95Pct)}%, 95% CI)` : ""}
+                {t("simulation.gammaResult", {
+                  dose: formatSci(result.gammaKGy * 1000, language),
+                  duration: result.gammaYears != null ? t("simulation.overYears", { duration: formatDoseDuration(result.gammaYears, locale) }) : "",
+                  interval: result.gammaCi95Pct != null ? t("simulation.confidence95", { percentage: formatNumber(result.gammaCi95Pct) }) : "",
+                })}
               </div>
             )}
             {result?.dddUnresolved || (result?.dddMeVPerG === 0 && result.dddCi95Pct == null) ? (
-              <div className="font-monospace mt-1">InGaAs DDD unresolved</div>
+              <div className="font-monospace mt-1">{t("simulation.dddUnresolved")}</div>
             ) : result?.dddMeVPerG != null && (
               <div className="font-monospace mt-1">
-                InGaAs DDD {formatSci(result.dddMeVPerG)} MeV/g
-                {result.dddYears != null ? ` over ${formatDoseYears(result.dddYears)} years` : ""}
-                {result.dddCi95Pct != null ? ` (± ${formatNumber(result.dddCi95Pct)}%, 95% CI)` : ""}
+                {t("simulation.dddResult", {
+                  dose: formatSci(result.dddMeVPerG, language),
+                  duration: result.dddYears != null ? t("simulation.overYears", { duration: formatDoseDuration(result.dddYears, locale) }) : "",
+                  interval: result.dddCi95Pct != null ? t("simulation.confidence95", { percentage: formatNumber(result.dddCi95Pct) }) : "",
+                })}
               </div>
             )}
             {result?.pmaxRemaining != null && !result.dddUnresolved && (
-              <div className="font-monospace mt-1">
-                InGaAs Pmax {formatNumber(100 * result.pmaxRemaining)}% of initial
-                {result.pmaxYears != null ? ` over ${formatDoseYears(result.pmaxYears)} years` : ""}
-                {result.pmaxCi95Pct != null ? ` (± ${formatNumber(result.pmaxCi95Pct)}%, 95% CI)` : ""}
+              <div className="font-monospace mt-1">{t("simulation.pmax", { percentage: formatNumber(100 * result.pmaxRemaining) })}{result.pmaxYears != null ? t("simulation.overYears", { duration: formatDoseDuration(result.pmaxYears, locale) }) : ""}
+                {result.pmaxCi95Pct != null ? t("simulation.confidence95", { percentage: formatNumber(result.pmaxCi95Pct) }) : ""}
                 {result.pmaxFluenceM2 != null
-                  ? ` · XPNR-equivalent ${formatSci(result.pmaxFluenceM2)} m^-2`
+                  ? t("simulation.xpnr", { fluence: formatSci(result.pmaxFluenceM2, language) })
                   : ""}
                 {result.pmaxFastRemaining != null || result.pmaxTruncatedRemaining != null ? (
                   <div className="small text-secondary">
                     {result.pmaxFastRemaining != null
-                      ? `fast-fluence definition ${formatNumber(100 * result.pmaxFastRemaining)}%`
+                      ? t("simulation.fastFluence", { percentage: formatNumber(100 * result.pmaxFastRemaining) })
                       : ""}
                     {result.pmaxFastRemaining != null && result.pmaxTruncatedRemaining != null ? " · " : ""}
                     {result.pmaxTruncatedRemaining != null
-                      ? `truncated spectrum ${formatNumber(100 * result.pmaxTruncatedRemaining)}%`
+                      ? t("simulation.truncatedSpectrum", { percentage: formatNumber(100 * result.pmaxTruncatedRemaining) })
                       : ""}
-                    {result.pmaxOutsideRange ? " · outside the measured Wang range" : ""}
+                    {result.pmaxOutsideRange ? " · " + t("simulation.outsideWang") : ""}
                   </div>
                 ) : result.pmaxOutsideRange ? (
-                  <div className="small text-secondary">outside the measured Wang range</div>
+                  <div className="small text-secondary">{t("simulation.outsideWang")}</div>
                 ) : null}
                 <div className="small text-secondary">
-                  Baseline KX is provisional, folded for In0.68Ga0.32As. This cell is In0.53Ga0.47As.
+                  {t("simulation.baselineKx")}
                 </div>
               </div>
             )}
@@ -625,47 +630,48 @@ const RunQueueModal: React.FC<Props> = ({
               result?.ingaasScoreScale != null &&
               result.ingaasScoreScale > 1 && (
                 <Alert variant="secondary" className="py-2 px-3 small mt-2 mb-0">
-                  InGaAs dose raised ×{formatNumber(result.ingaasScoreScale)}. Empty mesh cells
-                  scored nothing, so the scored cells stand in for the whole sheet
-                  {result.ingaasReached != null && result.ingaasVoxels != null
+                  {t("simulation.extrapolatedDose", {
+                    multiplier: formatNumber(result.ingaasScoreScale),
+                    count: result.ingaasReached != null && result.ingaasVoxels != null
                     ? ` (${result.ingaasReached}/${result.ingaasVoxels}).`
-                    : "."}
+                    : ".",
+                  })}
                 </Alert>
               )}
             {result?.gammaKGy != null &&
               !(result?.ingaasScoreScale != null && result.ingaasScoreScale > 1) &&
               !(result?.ingaasReachFraction != null && result.ingaasReachFraction >= 1) && (
                 <Alert variant="warning" className="py-2 px-3 small mt-2 mb-0">
-                  Empty InGaAs weight-window cells score no neutrons. This dose divides by
-                  the full InGaAs volume, so those cells bias it down.
-                  {result?.ingaasReachFraction != null
-                    ? ` Coverage is ${formatNumber(100 * result.ingaasReachFraction)}%.`
-                    : ""}
+                  {t("simulation.unscoredDose", { coverage: result?.ingaasReachFraction != null
+                    ? t("simulation.coverageSentence", { percentage: formatNumber(100 * result.ingaasReachFraction) })
+                    : "" })}
                 </Alert>
               )}
             {result?.depletionBurnup != null && result.depletionYears != null && (
               <div className="font-monospace mt-1">
                 {result.depletionBelowOne
-                  ? `keff below 1 after ${formatDepletionTime(result.depletionYears, result.depletionDays)}`
-                  : `keff stayed at or above 1 through ${formatDepletionTime(result.depletionYears, result.depletionDays)}`}
+                  ? t("simulation.depletionBelow", { duration: formatDepletionTime(result.depletionYears, result.depletionDays, locale) })
+                  : t("simulation.depletionAbove", { duration: formatDepletionTime(result.depletionYears, result.depletionDays, locale) })}
                 {` · ${formatNumber(result.depletionBurnup)} MWd/kgHM`}
               </div>
             )}
             {result?.ingaasReachFraction != null && (
               <div className="font-monospace mt-2">
-                InGaAs window coverage {formatNumber(100 * result.ingaasReachFraction)}%
-                {result.ingaasReached != null && result.ingaasVoxels != null
-                  ? ` (${result.ingaasReached}/${result.ingaasVoxels} mesh cells)`
-                  : ""}
+                {t("simulation.windowCoverage", {
+                  percentage: formatNumber(100 * result.ingaasReachFraction),
+                  cells: result.ingaasReached != null && result.ingaasVoxels != null
+                  ? t("simulation.coveredCellCount", { reached: result.ingaasReached, total: result.ingaasVoxels })
+                  : "",
+                })}
               </div>
             )}
             {result?.ingaasEnergyFraction != null && (
               <div className="small text-secondary font-monospace">
-                InGaAs energy groups {formatNumber(100 * result.ingaasEnergyFraction)}%
+                {t("simulation.windowEnergyGroups", { percentage: formatNumber(100 * result.ingaasEnergyFraction) })}
               </div>
             )}
             {result?.summary && (
-              <div className="small text-secondary mt-1 text-break">{result.summary}</div>
+              <div className="small text-secondary mt-1 text-break">{simulationSummary(result.summary, t)}</div>
             )}
           </div>
         )}
@@ -678,9 +684,9 @@ const RunQueueModal: React.FC<Props> = ({
         {draft.run_mode !== "slab" && (
           <Form.Group className="simulation-field">
             <FieldLabel
-              info="Disks built for this run. 1 is a single disk. 3 is the triangular cluster. Append copies the last run you added. With no earlier run, it starts at 1. Changing it scales the stack power so each disk keeps the same heat."
+              info={t("simulation.columnsHelp")}
             >
-              Columns
+              {t("geometry.columns")}
             </FieldLabel>
             <Form.Select
               size="sm"
@@ -695,7 +701,7 @@ const RunQueueModal: React.FC<Props> = ({
         )}
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">Run mode</Form.Label>
+          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.runMode")}</Form.Label>
           <Form.Select
             size="sm"
             value={draft.run_mode}
@@ -708,29 +714,24 @@ const RunQueueModal: React.FC<Props> = ({
                 draft.run_mode === modeOption,
             ).map((modeOption) => (
               <option key={modeOption} value={modeOption}>
-                {RUN_MODE_LABEL[modeOption] ?? modeOption}
+                {simulationMode(modeOption, t)}
               </option>
             ))}
           </Form.Select>
         </Form.Group>
         {draft.run_mode === "keff_gamma_dose" && (
           <p className="small text-secondary mb-3">
-            Coupled neutron–photon keff. Photon heating in every InGaAs sheet is summed into one dose
-            in Gy over the dose time, scaled by this item’s slice of the stack thermal power. Neutron weight
-            windows apply. The photons stay analog.
+            {t("simulation.coupledGammaHelp")}
           </p>
         )}
         {draft.run_mode === "depletion" && (
           <p className="small text-secondary mb-3">
-            Burns the fuel at this item’s slice thermal power. Each step is an eigenvalue calculation.
-            The run stops when the mean keff stays below 1, and reports how long that took and the
-            heavy-metal burnup at the crossing. The first steps are a day or less so xenon can build
-            in. Later steps are longer while keff is still well above 1, then shorter as it approaches 1.
+            {t("simulation.depletionHelp")}
           </p>
         )}
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">Batches</Form.Label>
+          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.batches")}</Form.Label>
           <Form.Control
             size="sm"
             type="number"
@@ -743,8 +744,11 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <FieldLabel info={<>Passed to OpenMC as <code>RIMAG_THREADS</code> / <code>simsettings.json</code>.</>}>
-            OpenMP threads
+          <FieldLabel info={<>{rich("simulation.threadsHelp", {
+            environment: <code>RIMAG_THREADS</code>,
+            file: <code>simsettings.json</code>,
+          })}</>}>
+            {t("simulation.openMpThreads")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -761,7 +765,7 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">Neutron shield moderator</Form.Label>
+          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.shieldModerator")}</Form.Label>
           <Form.Select
             size="sm"
             value={draft.nsm_material}
@@ -770,15 +774,15 @@ const RunQueueModal: React.FC<Props> = ({
           >
             {NSM_MATERIALS.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {materialLabel(name, t)}
               </option>
             ))}
           </Form.Select>
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <FieldLabel info="Stored for the run config; app-slice CSG uses the zone layout.">
-            NSM thickness (cm)
+          <FieldLabel info={t("simulation.shieldConfigHelp")}>
+            {t("simulation.shieldThickness")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -792,8 +796,8 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <FieldLabel info="Elemental boron by mass in the graphite of the fuel layer. The reflector bump, the disk, and the shield graphite are unchanged.">
-            Boron concentration (ppm)
+          <FieldLabel info={t("simulation.fuelBoronHelp")}>
+            {t("simulation.boron")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -809,8 +813,8 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <FieldLabel info="Elemental boron by mass mixed into every neutron shield, graphite or not. A graphite shield becomes carbon plus this boron and keeps that graphite's density. Any other shield keeps its composition, scaled to make room for the boron, and keeps its density. The boron-carbide wedge stays as it is. Zero leaves the shields unchanged.">
-            Shield boron (ppm)
+          <FieldLabel info={t("simulation.shieldBoronHelp")}>
+            {t("simulation.shieldBoron")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -827,8 +831,8 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <FieldLabel info="Layer bounds become cones about the disk axis (0° = flat disks). Increasing the conical pitch increases simulation time significantly.">
-            Conical pitch (°)
+          <FieldLabel info={t("simulation.pitchHelp")}>
+            {t("simulation.pitch")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -843,7 +847,7 @@ const RunQueueModal: React.FC<Props> = ({
         </Form.Group>
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">Particle type</Form.Label>
+          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.particle")}</Form.Label>
           <Form.Select
             size="sm"
             value={draft.particle_type}
@@ -852,7 +856,7 @@ const RunQueueModal: React.FC<Props> = ({
           >
             {PARTICLE_TYPES.map((type) => (
               <option key={type} value={type}>
-                {type}
+                {t(type === "neutron" ? "particles.neutron" : "particles.photon")}
               </option>
             ))}
           </Form.Select>
@@ -863,13 +867,14 @@ const RunQueueModal: React.FC<Props> = ({
             className="small mb-1 fw-semibold"
             info={
               <>
-                For deep shields (~15 orders of magnitude to the InGaAs), seed once, then refine (or use{" "}
-                <em>autorefine</em> to refine and verify the dose on every InGaAs sheet) before the next queue
-                step. Then set tally mode to <em>use</em> for a tally run.
+                {rich("simulation.weightWindowsHelp", {
+                  autorefine: <em>{t("simulation.autorefine")}</em>,
+                  use: <em>{t("simulation.wwUseShort")}</em>,
+                })}
               </>
             }
           >
-            Weight windows
+            {t("simulation.weightWindows")}
           </FieldLabel>
           {!readOnly && (
             <div className="d-flex flex-wrap gap-2 mb-2">
@@ -879,7 +884,7 @@ const RunQueueModal: React.FC<Props> = ({
                 disabled={saving}
                 onClick={() => setWeightWindows("seed")}
               >
-                Seed
+                {t("simulation.seed")}
               </Button>
               <Button
                 size="sm"
@@ -887,21 +892,21 @@ const RunQueueModal: React.FC<Props> = ({
                 disabled={saving}
                 title={
                   !wwPresent
-                    ? "No weight_windows.h5 yet — queue a seed first, or refine after one finishes"
+                    ? t("simulation.seedFirst")
                     : undefined
                 }
                 onClick={() => setWeightWindows("refine")}
               >
-                Refine
+                {t("simulation.refine")}
               </Button>
               <Button
                 size="sm"
                 variant={draft.weight_windows === "autorefine" ? "primary" : "outline-primary"}
                 disabled={saving}
-                title="Refine the windows and check dose scores on every InGaAs sheet"
+                title={t("simulation.autorefineHint")}
                 onClick={() => setWeightWindows("autorefine")}
               >
-                Autorefine
+                {t("simulation.autorefine")}
               </Button>
               {(draft.weight_windows === "seed" ||
                 draft.weight_windows === "refine" ||
@@ -912,13 +917,13 @@ const RunQueueModal: React.FC<Props> = ({
                   disabled={saving}
                   onClick={() => setWeightWindows("no")}
                 >
-                  Clear to analog
+                  {t("simulation.clearWeightWindows")}
                 </Button>
               )}
             </div>
           )}
           <Form.Group className="simulation-field mb-2">
-            <Form.Label className="small mb-0 simulation-field-label">Tally / build mode</Form.Label>
+            <Form.Label className="small mb-0 simulation-field-label">{t("simulation.weightWindowMode")}</Form.Label>
             <Form.Select
               size="sm"
               value={draft.weight_windows}
@@ -927,41 +932,32 @@ const RunQueueModal: React.FC<Props> = ({
             >
               {WEIGHT_WINDOWS_RUN.filter((value) => value !== "generate").map((value) => (
                 <option key={value} value={value}>
-                  {WW_OPTION_LABELS[value]}
+                  {t(WW_OPTION_LABELS[value])}
                 </option>
               ))}
               {draft.weight_windows === "generate" && (
-                <option value="generate">{WW_OPTION_LABELS.generate}</option>
+                <option value="generate">{t(WW_OPTION_LABELS.generate)}</option>
               )}
             </Form.Select>
             {(draft.weight_windows === "seed" ||
               draft.weight_windows === "refine" ||
               draft.weight_windows === "autorefine") && (
               <div className="small text-secondary mt-2 mb-0">
-                Sets run mode to <code>keff_notallies</code>
-                {draft.weight_windows === "seed"
-                  ? " with survival biasing on."
-                  : " with survival biasing off."}
-                {draft.weight_windows === "autorefine" && (
-                  <>
-                    {" "}
-                    The queue continues when two independent runs verify the saved map.
-                    It pauses if verification still fails after 70 passes.
-                  </>
-                )}
-                {draft.weight_windows === "refine" &&
-                  !wwPresent && (
-                    <>
-                      {" "}
-                      Needs an existing <code>weight_windows.h5</code> when this item starts.
-                    </>
-                  )}
+                {rich("simulation.wwModeDetails", {
+                  mode: <code>keff_notallies</code>,
+                  survival: draft.weight_windows === "seed"
+                  ? t("simulation.survivalOn")
+                  : t("simulation.survivalOff"),
+                  autorefine: draft.weight_windows === "autorefine" && t("simulation.verifyAfterRefine"),
+                  refine: draft.weight_windows === "refine" &&
+                  !wwPresent && rich("simulation.needsExistingWindow", { file: <code>weight_windows.h5</code> }),
+                })}
               </div>
             )}
           </Form.Group>
           <Form.Group className="simulation-field">
-            <FieldLabel info="15 cm cells. One cell of this shield is then about one split. A coarser mesh is faster and the neutron dies inside the cell.">
-              Mesh cell (cm)
+            <FieldLabel info={t("simulation.meshHelp")}>
+              {t("simulation.meshCell")}
             </FieldLabel>
             <Form.Control
               size="sm"
@@ -974,7 +970,7 @@ const RunQueueModal: React.FC<Props> = ({
             />
           </Form.Group>
           <Form.Group className="simulation-field mb-0">
-            <Form.Label className="small mb-0 simulation-field-label">Energy groups</Form.Label>
+            <Form.Label className="small mb-0 simulation-field-label">{t("simulation.energyGroups")}</Form.Label>
             <Form.Control
               size="sm"
               type="number"
@@ -997,14 +993,14 @@ const RunQueueModal: React.FC<Props> = ({
           type="checkbox"
           id="queue-survival-biasing"
           className="small mb-3"
-          label="Survival biasing"
+          label={t("simulation.survival")}
           checked={draft.survival_biasing}
           disabled={fieldDisabled}
           onChange={(event) => setField("survival_biasing", event.target.checked)}
         />
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">Dose time (years)</Form.Label>
+          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.doseTime")}</Form.Label>
           <Form.Control
             size="sm"
             type="number"
@@ -1020,14 +1016,11 @@ const RunQueueModal: React.FC<Props> = ({
           <FieldLabel
             info={
               <>
-                Whole-stack thermal power for the columns selected above. The run gives
-                the periodic slice its share, period height / stack height, before the
-                source strength and DDD. Append copies the last run you added. Clear the field to
-                use the thermodynamics-tab period power for those columns.
+                {t("simulation.thermalPowerHelp")}
               </>
             }
           >
-            Thermal power (MWth)
+            {t("simulation.thermalPower")}
           </FieldLabel>
           <Form.Control
             size="sm"
@@ -1052,13 +1045,15 @@ const RunQueueModal: React.FC<Props> = ({
             }}
           />
           <div className="small text-secondary mt-1">
-            {setup.period_thermal_w > 0
-              ? `${formatPowerMw((setup.period_thermal_w * columnPowerFactor) / 1e6, "thermal")} in the modeled period, from the thermodynamics tab`
-              : "The thermodynamics tab has no TPV heat for this geometry."}
-            {defaultThermalPowerMw != null && defaultThermalPowerMw > 0
-              ? ` (${formatPowerMw(defaultThermalPowerMw * columnPowerFactor, "thermal")} over the stack).`
-              : "."}{" "}
-            Shell {formatNumber(setup.shell_temp_c)} °C.
+            {t("simulation.slicePowerSummary", {
+              slicePower: setup.period_thermal_w > 0
+              ? t("simulation.slicePower", { power: formatPowerMw((setup.period_thermal_w * columnPowerFactor) / 1e6, "thermal") })
+              : t("simulation.noTpvHeat"),
+              stackPower: defaultThermalPowerMw != null && defaultThermalPowerMw > 0
+              ? t("simulation.stackPower", { power: formatPowerMw(defaultThermalPowerMw * columnPowerFactor, "thermal") })
+              : ".",
+              shellTemp: formatNumber(setup.shell_temp_c),
+            })}
           </div>
         </Form.Group>
 
@@ -1066,7 +1061,7 @@ const RunQueueModal: React.FC<Props> = ({
           type="checkbox"
           id="queue-print-core-characteristics"
           className="small mb-2"
-          label="Print core characteristics"
+          label={t("simulation.printCharacteristics")}
           checked={draft.print_core_characteristics}
           disabled={fieldDisabled}
           onChange={(event) => setField("print_core_characteristics", event.target.checked)}
@@ -1077,9 +1072,7 @@ const RunQueueModal: React.FC<Props> = ({
           id="queue-ddd-tallies-only"
           className="small mb-0"
           label={
-            <span className="d-inline-flex align-items-center gap-1">
-              Photovoltaic DDD tallies only
-              <InfoTip text="When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. DDD is reported as unresolved if the InGaAs scores are missing or transport is incomplete. Turn off for heating, tritium, C-14, IFP, and the rest." />
+            <span className="d-inline-flex align-items-center gap-1">{t("simulation.dddOnly")}<InfoTip text={t("simulation.dddOnlyHelp")} />
             </span>
           }
           checked={draft.ddd_tallies_only}
@@ -1089,7 +1082,7 @@ const RunQueueModal: React.FC<Props> = ({
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline-secondary" onClick={onHide} disabled={saving}>
-          {readOnly ? "Close" : "Cancel"}
+          {t(readOnly ? "common.close" : "common.cancel")}
         </Button>
         {!readOnly && onSubmit && (
           <Button
@@ -1099,7 +1092,7 @@ const RunQueueModal: React.FC<Props> = ({
               onSubmit({ ...draft, weight_windows: draft.weight_windows }, simColumns)
             }
           >
-            {saving ? "Saving…" : mode === "append" ? "Append to queue" : "Save changes"}
+            {saving ? t("common.saving") : mode === "append" ? t("simulation.appendToQueue") : t("common.saveChanges")}
           </Button>
         )}
       </Modal.Footer>

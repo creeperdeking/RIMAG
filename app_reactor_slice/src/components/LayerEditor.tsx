@@ -1,4 +1,5 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import { materialId, materialLabel } from "../i18n/materialLabels";
 import React, { useEffect, useRef, useState } from "react";
 import type { LayerRow } from "../geometry";
 
@@ -35,6 +36,8 @@ const toItems = (rows: LayerRow[]): Item[] =>
   rows.map((row) => ({ id: newId(), name: row.name, cm: row.cm, cmText: String(row.cm) }));
 
 const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, single = false, note }) => {
+  const { t, formatNumber } = useTranslation();
+  const [nameDraft, setNameDraft] = useState<{ id: string; text: string } | null>(null);
   const [items, setItems] = useState<Item[]>(() => toItems(rows));
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -159,7 +162,7 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
       {!single && (
         <div className="layer-editor-labels">
           <span />
-          <span>Material</span>
+          <span>{t("layers.material")}</span>
           <span>cm</span>
           <span />
         </div>
@@ -176,8 +179,8 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
                 type="button"
                 className="layer-handle"
                 draggable
-                title="Drag to reorder"
-                aria-label="Drag to reorder"
+                title={t("layers.drag")}
+                aria-label={t("layers.drag")}
                 onDragStart={(event) => onDragStart(event, item.id)}
                 onDragEnd={finishDrag}
                 onKeyDown={(event) => nudge(event, item.id)}
@@ -188,13 +191,16 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
             <input
               className="layer-name"
               type="text"
-              aria-label="Material"
-              value={item.name}
+              aria-label={t("layers.material")}
+              value={nameDraft?.id === item.id ? nameDraft.text : materialLabel(item.name, t)}
               onChange={(event) => {
-                const name = event.target.value;
+                const text = event.target.value;
+                setNameDraft({ id: item.id, text });
+                const name = materialId(text, t);
                 patch(item.id, { name }, Boolean(name.trim()));
               }}
               onBlur={() => {
+                setNameDraft(null);
                 const current = itemsRef.current.find((entry) => entry.id === item.id);
                 if (!current || current.name.trim()) return;
                 patch(item.id, { name: fallback }, true);
@@ -224,13 +230,13 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
             {!single && (
               <div className="layer-action">
                 {index === 0 ? (
-                  <span className="layer-base">base</span>
+                  <span className="layer-base">{t("layers.base")}</span>
                 ) : (
                   <button
                     type="button"
                     className="layer-remove"
-                    title="Remove this material"
-                    aria-label="Remove this material"
+                    title={t("layers.remove")}
+                    aria-label={t("layers.remove")}
                     onClick={() => remove(item.id)}
                   >
                     ×
@@ -250,7 +256,7 @@ const LayerEditor: React.FC<Props> = ({ title, fallback, rows, lines, onChange, 
       )}
       {!single && (
         <button type="button" className="layer-add" onClick={add}>
-          Add material
+          {t("layers.add")}
         </button>
       )}
     </div>

@@ -59,6 +59,7 @@ h1, h2, .fw-semibold {
 
 .app-main-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -71,15 +72,20 @@ h1, h2, .fw-semibold {
   align-items: center;
   gap: 0.35rem;
   flex: 0 1 auto;
-  max-width: min(22rem, 100%);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .geometry-controls {
   background: #f0f2f6;
 }
 
+.language-switch {
+  flex-shrink: 0;
+}
+
 .config-toolbar-select {
-  min-width: 8.5rem;
+  min-width: 0;
   max-width: 12rem;
 }
 

@@ -116,6 +116,16 @@ export function airbridgeTable(cellIndex: number, shellEmissivity: number): { te
   return { tempC, flux };
 }
 
+type ThermalSummary = {
+  speed: number;
+  shellTempC: number;
+  fuelConductance: number;
+  shellConductance: number;
+  shieldConductance: number;
+  shieldRadiation: number;
+  shieldCapacity: number;
+};
+
 export type BuiltReactor = {
   params: RimaelParams;
   fuelTempStartC: number;
@@ -123,8 +133,7 @@ export type BuiltReactor = {
   fuelArcFrac: number;
   tpvArcFrac: number;
   rps: number;
-  /** One-line description shared with the static-sim caption. */
-  summary: (stopS: number) => string;
+  thermalSummary: ThermalSummary;
 };
 
 export function buildRimael(input: RimaelGeometry, rps?: number): BuiltReactor {
@@ -219,8 +228,15 @@ export function buildRimael(input: RimaelGeometry, rps?: number): BuiltReactor {
     fuelArcFrac: arcs.fuelArcFrac,
     tpvArcFrac: arcs.tpvArcFrac,
     rps: speed,
-    summary: (stopS: number) =>
-      `In the browser · ${(stopS / 60).toFixed(2)} min · ${speed} rev/s · P0=${(fuelHeatingPowerW / 1000).toFixed(1)} kW · shell ${(shellK - 273.15).toFixed(0)} °C · fuel arc ${(100 * arcs.fuelArcFrac).toFixed(1)}% · G_fuel=${gFuel.toFixed(2)} W/K · G_shell=${gDiskShell.toFixed(2)} W/K · G_shield=${gShield.toFixed(2)} W/K · Gr_shield=${grShield.toExponential(3)} · Shield.C=${shield.heatCapacity.toFixed(0)} J/K split over the two arcs`,
+    thermalSummary: {
+      speed,
+      shellTempC: shellK - 273.15,
+      fuelConductance: gFuel,
+      shellConductance: gDiskShell,
+      shieldConductance: gShield,
+      shieldRadiation: grShield,
+      shieldCapacity: shield.heatCapacity,
+    },
   };
 }
 
@@ -256,7 +272,7 @@ export type RimaelTrace = {
   fuelArcFrac: number;
   tpvArcFrac: number;
   reusedBinary: boolean;
-  message: string;
+  thermalSummary: ThermalSummary;
 };
 
 function traceOf(built: BuiltReactor, points: RimaelPoint[], stopS: number): RimaelTrace {
@@ -290,7 +306,7 @@ function traceOf(built: BuiltReactor, points: RimaelPoint[], stopS: number): Rim
     fuelArcFrac: built.fuelArcFrac,
     tpvArcFrac: built.tpvArcFrac,
     reusedBinary: false,
-    message: built.summary(stopS),
+    thermalSummary: built.thermalSummary,
   };
 }
 

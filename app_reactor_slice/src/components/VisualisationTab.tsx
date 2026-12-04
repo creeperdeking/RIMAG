@@ -1,4 +1,5 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { Translation } from "../i18n/LanguageProvider";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Spinner } from "react-bootstrap";
 
@@ -89,20 +90,20 @@ function worldFromImageFraction(
   return point;
 }
 
-function formatWorldPoint(point: [number, number, number]): string {
+function formatWorldPoint(point: [number, number, number], language: string): string {
   const fmt = (value: number) => {
     const abs = Math.abs(value);
-    if (abs !== 0 && (abs < 1e-3 || abs >= 1e5)) return value.toExponential(4);
-    return value.toPrecision(6);
+    const text = abs !== 0 && (abs < 1e-3 || abs >= 1e5) ? value.toExponential(4) : value.toPrecision(6);
+    return language === "fr" ? text.replace(".", ",") : text;
   };
-  return `(${fmt(point[0])}, ${fmt(point[1])}, ${fmt(point[2])}) cm`;
+  return `(${point.map(fmt).join(language === "fr" ? " ; " : ", ")}) cm`;
 }
 
 function distanceCm(a: [number, number, number], b: [number, number, number]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
-function formatLength(cm: number): string {
+function formatLength(cm: number, formatNumber: Translation["formatNumber"]): string {
   if (!Number.isFinite(cm)) return "—";
   const abs = Math.abs(cm);
   if (abs !== 0 && abs < 0.1) return `${formatNumber(cm * 10)} mm`;
@@ -155,6 +156,7 @@ function viewFromImageSelection(
 }
 
 const VisualisationTab: React.FC = () => {
+  const { t, rich, formatNumber, language } = useTranslation();
   const [status, setStatus] = useState<GeometryStatus | null>(null);
   const [basis, setBasis] = useState<Basis>("xy");
   const [origin, setOrigin] = useState<[number, number, number]>([0, 0, 0]);
@@ -171,7 +173,7 @@ const VisualisationTab: React.FC = () => {
   const [measure, setMeasure] = useState<DragRect | null>(null);
   const [tool, setTool] = useState<ImageTool>("zoom");
   const [displaySize, setDisplaySize] = useState({ w: 0, h: 0 });
-  const [cacheHint, setCacheHint] = useState<string | null>(null);
+  const [cacheHint, setCacheHint] = useState(false);
   const [hoverPoint, setHoverPoint] = useState<[number, number, number] | null>(null);
 
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -199,7 +201,7 @@ const VisualisationTab: React.FC = () => {
       setHistory([]);
       setRenderedView(null);
       setImageUrl(null);
-      setCacheHint(null);
+      setCacheHint(false);
     }
     fingerprintRef.current = fingerprint;
   };
@@ -241,7 +243,7 @@ const VisualisationTab: React.FC = () => {
     setImageUrl(url);
     setMeasure(null);
     setDrag(null);
-    setCacheHint(fromCache ? "Cached image (same view + geometry)." : null);
+    setCacheHint(fromCache);
   };
 
   const setImageTool = (next: ImageTool) => {
@@ -312,7 +314,7 @@ const VisualisationTab: React.FC = () => {
     }
 
     setPlotting(true);
-    setCacheHint(null);
+    setCacheHint(false);
     try {
       const response = await fetch("/api/geometry/plot", {
         method: "POST",
@@ -327,7 +329,7 @@ const VisualisationTab: React.FC = () => {
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || `Plot failed (${response.status})`);
+        throw new Error(payload.error || t("view.plotFailed", { status: response.status }));
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -496,16 +498,13 @@ const VisualisationTab: React.FC = () => {
     <Row className="g-3">
       <Col lg={4}>
         <div className="border rounded p-3 bg-white">
-          <h2 className="h6 mb-3">OpenMC slice</h2>
+          <h2 className="h6 mb-3">{t("view.slice")}</h2>
           <p className="small text-secondary mb-3">
-            Plots the latest <code>runs/default</code> geometry with OpenMC (same engine as openmc-plotter). Width and
-            height default to the reactor bounding box for the chosen plane (fixes blank xz/yz views when Z is only one
-            pitch tall). Zoom mode: drag a rectangle. Ruler mode: drag between two points for a length in cm. Matching
-            views reuse a cached PNG until geometry changes.
+            {rich("view.description", { directory: <code>runs/default</code> })}
           </p>
 
           <Form.Group className="mb-3">
-            <Form.Label className="small mb-1">Image tool</Form.Label>
+            <Form.Label className="small mb-1">{t("view.imageTool")}</Form.Label>
             <div className="btn-group w-100">
               <Button
                 size="sm"
@@ -513,7 +512,7 @@ const VisualisationTab: React.FC = () => {
                 disabled={plotting}
                 onClick={() => setImageTool("zoom")}
               >
-                Zoom
+                {t("view.zoom")}
               </Button>
               <Button
                 size="sm"
@@ -521,15 +520,15 @@ const VisualisationTab: React.FC = () => {
                 disabled={plotting}
                 onClick={() => setImageTool("ruler")}
               >
-                Ruler
+                {t("view.ruler")}
               </Button>
             </div>
             {tool === "ruler" && (
               <div className="d-flex justify-content-between align-items-baseline gap-2 mt-1">
                 <div className="small text-secondary">
                   {rulerLengthCm != null
-                    ? `Length ${formatLength(rulerLengthCm)}`
-                    : "Drag on the image to measure."}
+                    ? t("view.length", { length: formatLength(rulerLengthCm, formatNumber) })
+                    : t("view.measureHint")}
                 </div>
                 <Button
                   size="sm"
@@ -542,22 +541,24 @@ const VisualisationTab: React.FC = () => {
                     dragStartRef.current = null;
                   }}
                 >
-                  Clear
+                  {t("common.clear")}
                 </Button>
               </div>
             )}
           </Form.Group>
 
-          {!status && <div className="small text-secondary mb-2">Checking geometry…</div>}
+          {!status && <div className="small text-secondary mb-2">{t("view.checkingGeometry")}</div>}
           {status && !ready && (
             <Alert variant="warning" className="py-2 px-3 small">
-              No <code>geometry.xml</code> / <code>materials.xml</code> yet. Run a simulation (render mode is
-              enough) first.
+              {rich("view.missingGeometry", {
+                geometry: <code>geometry.xml</code>,
+                materials: <code>materials.xml</code>,
+              })}
             </Alert>
           )}
 
           <Form.Group className="mb-2">
-            <Form.Label className="small mb-1">Basis</Form.Label>
+            <Form.Label className="small mb-1">{t("view.basis")}</Form.Label>
             <Form.Select
               size="sm"
               value={basis}
@@ -573,7 +574,7 @@ const VisualisationTab: React.FC = () => {
             </Form.Select>
           </Form.Group>
 
-          <Form.Label className="small mb-1">Origin (cm)</Form.Label>
+          <Form.Label className="small mb-1">{t("view.origin")}</Form.Label>
           <Row className="g-2 mb-2">
             {(["X", "Y", "Z"] as const).map((label, index) => (
               <Col key={label} xs={4}>
@@ -584,7 +585,7 @@ const VisualisationTab: React.FC = () => {
                   value={origin[index]}
                   disabled={plotting}
                   onChange={(event) => setOriginAxis(index as 0 | 1 | 2, event.target.value)}
-                  aria-label={`Origin ${label}`}
+                  aria-label={t("view.originAxis", { axis: label })}
                 />
               </Col>
             ))}
@@ -592,7 +593,7 @@ const VisualisationTab: React.FC = () => {
 
           <Row className="g-2 mb-2">
             <Col xs={6}>
-              <Form.Label className="small mb-1">Width (cm)</Form.Label>
+              <Form.Label className="small mb-1">{t("view.width")}</Form.Label>
               <Form.Control
                 size="sm"
                 type="number"
@@ -610,7 +611,7 @@ const VisualisationTab: React.FC = () => {
               />
             </Col>
             <Col xs={6}>
-              <Form.Label className="small mb-1">Height (cm)</Form.Label>
+              <Form.Label className="small mb-1">{t("view.height")}</Form.Label>
               <Form.Control
                 size="sm"
                 type="number"
@@ -631,13 +632,13 @@ const VisualisationTab: React.FC = () => {
           <div className="small text-secondary mb-2">
             {status?.hasDefaults
               ? autoSized
-                ? "Sized to envelope the reactor for this plane."
-                : "Custom size (not the full-reactor default)."
-              : "No plot_defaults.json yet — run a simulation to enable auto sizing."}
+                ? t("view.fittedSize")
+                : t("view.customSize")
+              : t("view.missingDefaults")}
           </div>
 
           <Form.Group className="mb-3">
-            <Form.Label className="small mb-1">Pixels (max side)</Form.Label>
+            <Form.Label className="small mb-1">{t("view.pixels")}</Form.Label>
             <Form.Control
               size="sm"
               type="number"
@@ -656,11 +657,9 @@ const VisualisationTab: React.FC = () => {
             <Button size="sm" disabled={!ready || plotting} onClick={onPlot}>
               {plotting ? (
                 <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Plotting…
-                </>
+                  <Spinner animation="border" size="sm" className="me-2" />{t("view.plotting")}</>
               ) : (
-                "Plot"
+                t("view.plot")
               )}
             </Button>
             <Button
@@ -669,7 +668,7 @@ const VisualisationTab: React.FC = () => {
               disabled={plotting || !status?.hasDefaults}
               onClick={() => applySuggested(basis)}
             >
-              Fit reactor
+              {t("view.fit")}
             </Button>
             <Button
               size="sm"
@@ -677,11 +676,11 @@ const VisualisationTab: React.FC = () => {
               disabled={plotting || history.length === 0}
               onClick={onBack}
             >
-              Back
+              {t("common.back")}
             </Button>
           </div>
 
-          {cacheHint && <div className="small text-secondary mt-2">{cacheHint}</div>}
+          {cacheHint && <div className="small text-secondary mt-2">{t("view.cache")}</div>}
 
           {error && (
             <Alert variant="danger" className="py-2 px-3 small mt-3 mb-0">
@@ -717,7 +716,7 @@ const VisualisationTab: React.FC = () => {
                 <img
                   ref={imgRef}
                   src={imageUrl}
-                  alt={`OpenMC ${basis} slice`}
+                  alt={t("view.openMcPlane", { plane: basis })}
                   className="img-fluid d-block"
                   draggable={false}
                   style={{ maxHeight: "70vh", objectFit: "contain" }}
@@ -774,7 +773,7 @@ const VisualisationTab: React.FC = () => {
                           fontSize={12}
                           fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
                         >
-                          {formatLength(rulerLengthCm)}
+                          {formatLength(rulerLengthCm, formatNumber)}
                         </text>
                       </g>
                     )}
@@ -783,16 +782,16 @@ const VisualisationTab: React.FC = () => {
               </div>
               <div className="small font-monospace text-secondary mt-2">
                 {hoverPoint
-                  ? `x, y, z = ${formatWorldPoint(hoverPoint)}`
+                  ? `x, y, z = ${formatWorldPoint(hoverPoint, language)}`
                   : tool === "ruler"
-                    ? "Drag between two points to measure. Hover for x, y, z (cm)."
-                    : "Move the mouse over the image for x, y, z (cm). Drag a rectangle to zoom."}
-                {tool === "ruler" && rulerLengthCm != null ? ` · ${formatLength(rulerLengthCm)}` : ""}
+                    ? t("view.rulerControls")
+                    : t("view.zoomControls")}
+                {tool === "ruler" && rulerLengthCm != null ? ` · ${formatLength(rulerLengthCm, formatNumber)}` : ""}
               </div>
             </div>
           ) : (
             <div className="text-secondary small text-center px-3">
-              {ready ? "Choose a view and click Plot." : "Waiting for exported OpenMC geometry."}
+              {ready ? t("view.choosePlot") : t("view.waitingGeometry")}
             </div>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
 import React, { useEffect, useMemo, useState } from "react";
 import { Form } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -105,29 +105,6 @@ function eurosFromWh(wh: number, eurPerKwh: number): number {
   return (wh * eurPerKwh) / 1000;
 }
 
-function formatPercent(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return `${formatNumber(value)}%`;
-}
-
-function formatGigabytes(bytes: number): string {
-  return `${formatNumber(bytes / 1024 ** 3)} GB`;
-}
-
-function formatWatts(watts: number | null): string {
-  if (watts == null || !Number.isFinite(watts)) return "—";
-  return `${formatNumber(watts)} W`;
-}
-
-function formatMoney(value: number, suffix: string): string {
-  return `${formatNumber(value)} ${suffix}`;
-}
-
-function formatWh(wh: number): string {
-  if (!Number.isFinite(wh)) return "—";
-  return `${formatNumber(wh)} Wh`;
-}
-
 function formatClock(ms: number): string {
   const date = new Date(ms);
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -142,21 +119,45 @@ function niceMax(value: number): number {
   return step * pow;
 }
 
-function formatEnergy(wh: number, money: boolean, eurPerKwh: number | null): string {
-  if (money) {
-    if (eurPerKwh == null) return "—";
-    return formatMoney(eurosFromWh(wh, eurPerKwh), "€");
-  }
-  return formatWh(wh);
-}
-
-function formatDay(iso: string): string {
+function formatDay(iso: string, locale: string): string {
   const [year, month, day] = iso.split("-").map(Number);
   if (!year || !month || !day) return iso;
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(year, month - 1, day).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 const ComputeTab: React.FC = () => {
+  const { t, formatNumber, locale, language } = useTranslation();
+  function formatPercent(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value)) return "—";
+    return `${formatNumber(value)}${language === "fr" ? " %" : "%"}`;
+  }
+
+  function formatGigabytes(bytes: number): string {
+    return `${formatNumber(bytes / 1024 ** 3)} ${t("compute.gigabytes")}`;
+  }
+
+  function formatWatts(watts: number | null): string {
+    if (watts == null || !Number.isFinite(watts)) return "—";
+    return `${formatNumber(watts)} W`;
+  }
+
+  function formatMoney(value: number, suffix: string): string {
+    return `${formatNumber(value)} ${suffix}`;
+  }
+
+  function formatWh(wh: number): string {
+    if (!Number.isFinite(wh)) return "—";
+    return `${formatNumber(wh)} Wh`;
+  }
+
+  function formatEnergy(wh: number, money: boolean, eurPerKwh: number | null): string {
+    if (money) {
+      if (eurPerKwh == null) return "—";
+      return formatMoney(eurosFromWh(wh, eurPerKwh), "€");
+    }
+    return formatWh(wh);
+  }
+
   const [snapshot, setSnapshot] = useState<PowerSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [windowId, setWindowId] = useState<(typeof WINDOWS)[number]["id"]>("15");
@@ -170,7 +171,7 @@ const ComputeTab: React.FC = () => {
     const pull = async () => {
       try {
         const response = await fetch("/api/compute/power");
-        if (!response.ok) throw new Error(`Power history failed (${response.status})`);
+        if (!response.ok) throw new Error(t("compute.historyFailed", { status: response.status }));
         const body = (await response.json()) as PowerSnapshot;
         if (!stopped) {
           setSnapshot(body);
@@ -189,6 +190,14 @@ const ComputeTab: React.FC = () => {
   }, []);
 
   const windowMs = WINDOWS.find((item) => item.id === windowId)?.ms ?? WINDOWS[1].ms;
+  const displayLabel = (label: string) => {
+    switch (label) {
+      case "Processor": return t("compute.processor");
+      case "Graphics card": return t("compute.graphicsCard");
+      case "Other": return t("compute.other");
+      default: return label;
+    }
+  };
   const components = snapshot?.components ?? [];
   const samples = useMemo(() => {
     const all = snapshot?.samples ?? [];
@@ -203,10 +212,10 @@ const ComputeTab: React.FC = () => {
     () =>
       buildChart(components, samples, {
         toDisplay: powerScale,
-        formatY: (value) => (showCost ? formatMoney(value, "€/day") : `${formatNumber(value)} W`),
+        formatY: (value) => (showCost ? formatMoney(value, t("compute.eurosPerDay")) : `${formatNumber(value)} W`),
         left: showCost ? 100 : 56,
       }),
-    [components, samples, showCost, eurPerKwh],
+    [components, samples, showCost, eurPerKwh, formatNumber, t],
   );
   const days = snapshot?.days ?? [];
   const bars = useMemo(
@@ -214,8 +223,8 @@ const ComputeTab: React.FC = () => {
       buildBars(components, days, {
         toDisplay: energyScale,
         formatY: (value) => (showCost ? formatMoney(value, "€") : formatWh(value)),
-      }),
-    [components, days, showCost, eurPerKwh],
+      }, locale),
+    [components, days, showCost, eurPerKwh, formatNumber, locale],
   );
   const readPower = (x: number, y: number): ChartTip | null => {
     if (chart.empty || samples.length < 2) return null;
@@ -234,20 +243,20 @@ const ComputeTab: React.FC = () => {
       const colorIndex = components.findIndex((item) => item.id === component.id);
       return {
         color: COLORS[(colorIndex >= 0 ? colorIndex : 0) % COLORS.length],
-        label: component.label,
-        value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), "€/day") : `${formatNumber(watts)} W`,
+        label: displayLabel(component.label),
+        value: watts == null ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(watts, eurPerKwh), t("compute.eurosPerDay")) : `${formatNumber(watts)} W`,
         watts,
       };
     });
     const known = rows.filter((row) => row.watts != null);
     const total = known.reduce((sum, row) => sum + (row.watts ?? 0), 0);
     const totalText =
-      known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), "€/day") : `${formatNumber(total)} W`;
+      known.length === 0 ? "—" : showCost && eurPerKwh != null ? formatMoney(eurosPerDay(total, eurPerKwh), t("compute.eurosPerDay")) : `${formatNumber(total)} W`;
     return {
       title: formatClock(time),
       rows: [
         ...rows.map(({ color, label, value }) => ({ color, label, value })),
-        { label: "Total", value: totalText },
+        { label: t("compute.total"), value: totalText },
       ],
       guideX: x,
       guideTop: chart.top,
@@ -264,14 +273,14 @@ const ComputeTab: React.FC = () => {
     const series = componentSeries(components, days);
     const rows = series.map((item) => ({
       color: item.color,
-      label: item.label,
+      label: displayLabel(item.label),
       value: formatEnergy(day.components[item.id]?.wh ?? 0, showCost, eurPerKwh),
       wh: day.components[item.id]?.wh ?? 0,
     }));
     const total = rows.reduce((sum, row) => sum + row.wh, 0);
     return {
-      title: formatDay(day.date),
-      rows: [...rows.map(({ color, label, value }) => ({ color, label, value })), { label: "Total", value: formatEnergy(total, showCost, eurPerKwh) }],
+      title: formatDay(day.date, locale),
+      rows: [...rows.map(({ color, label, value }) => ({ color, label, value })), { label: t("compute.total"), value: formatEnergy(total, showCost, eurPerKwh) }],
       guideX: x,
       guideTop: bars.top,
       guideBottom: plotBottom,
@@ -293,7 +302,7 @@ const ComputeTab: React.FC = () => {
           </div>
         ))}
         <div className="border rounded px-3 py-2 bg-white">
-          <div className="small text-secondary">Memory</div>
+          <div className="small text-secondary">{t("compute.memory")}</div>
           <div className="fs-5 fw-semibold">{memory ? formatPercent(memory.percent) : "—"}</div>
           {memory && (
             <div className="small text-secondary">
@@ -304,7 +313,7 @@ const ComputeTab: React.FC = () => {
       </div>
       <div className="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
         <Form.Group controlId="electricity-price" className="mb-0">
-          <Form.Label className="small text-secondary mb-1">Electricity price</Form.Label>
+          <Form.Label className="small text-secondary mb-1">{t("compute.price")}</Form.Label>
           <div className="d-flex align-items-center gap-2">
             <Form.Control
               size="sm"
@@ -314,7 +323,7 @@ const ComputeTab: React.FC = () => {
               inputMode="decimal"
               value={priceText}
               placeholder="0.00"
-              aria-label="Electricity price in euros per kilowatt-hour"
+              aria-label={t("compute.priceLabel")}
               style={{ width: "7.5rem" }}
               onChange={(event) => {
                 const next = event.target.value;
@@ -326,34 +335,31 @@ const ComputeTab: React.FC = () => {
             <span className="small text-secondary">€/kWh</span>
           </div>
         </Form.Group>
-        <div className="btn-group btn-group-sm" role="group" aria-label="Chart units">
+        <div className="btn-group btn-group-sm" role="group" aria-label={t("compute.chartUnits")}>
           <button
             type="button"
             className={`btn ${unitMode === "power" ? "btn-primary" : "btn-outline-primary"}`}
             onClick={() => setUnitMode("power")}
           >
-            W and Wh
+            {t("compute.powerUnits")}
           </button>
           <button
             type="button"
             className={`btn ${unitMode === "cost" ? "btn-primary" : "btn-outline-primary"}`}
             onClick={() => setUnitMode("cost")}
           >
-            €/day and €
+            {t("compute.priceUnits")}
           </button>
         </div>
       </div>
       <div className="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
         <div>
-          <h2 className="h5 mb-1">Power draw</h2>
+          <h2 className="h5 mb-1">{t("compute.power")}</h2>
           <p className="small text-secondary mb-0">
-            The server samples each readable part every few seconds, including while this tab is closed.
-            The bands are stacked, so the top of the graph is their sum. Each band is multiplied by
-            1.20 for power-supply loss. The top band starts from a flat 32 W for the memory, disk, board,
-            and the processor fan.
+            {t("compute.powerDescription")}
           </p>
         </div>
-        <div className="btn-group btn-group-sm" role="group" aria-label="Graph window">
+        <div className="btn-group btn-group-sm" role="group" aria-label={t("compute.chartWindow")}>
           {WINDOWS.map((item) => (
             <button
               key={item.id}
@@ -380,13 +386,13 @@ const ComputeTab: React.FC = () => {
                   display: "inline-block",
                 }}
               />
-              {component.label}
+              {displayLabel(component.label)}
             </div>
             <div className="fs-5 fw-semibold">
               {costBlocked
                 ? "—"
                 : showCost && eurPerKwh != null && component.watts != null
-                  ? formatMoney(eurosPerDay(component.watts, eurPerKwh), "€/day")
+                  ? formatMoney(eurosPerDay(component.watts, eurPerKwh), t("compute.eurosPerDay"))
                   : formatWatts(component.watts)}
             </div>
             {component.detail && <div className="small text-secondary">{component.detail}</div>}
@@ -395,11 +401,11 @@ const ComputeTab: React.FC = () => {
       </div>
       <div className="border rounded bg-white p-2">
         {costBlocked ? (
-          <p className="small text-secondary mb-0 p-3">Enter an electricity price above to show euros.</p>
+          <p className="small text-secondary mb-0 p-3">{t("compute.enterPrice")}</p>
         ) : chart.empty ? (
-          <p className="small text-secondary mb-0 p-3">Collecting the first samples.</p>
+          <p className="small text-secondary mb-0 p-3">{t("compute.collecting")}</p>
         ) : (
-          <ChartHover viewBox={`0 0 ${chart.width} ${chart.height}`} ariaLabel="Stacked power draw over time" read={readPower}>
+          <ChartHover viewBox={`0 0 ${chart.width} ${chart.height}`} ariaLabel={t("compute.powerChart")} read={readPower}>
             {chart.grid.map((y) => (
               <g key={y}>
                 <line x1={chart.left} x2={chart.width - chart.right} y1={y} y2={y} stroke="#e7e5e4" />
@@ -422,21 +428,17 @@ const ComputeTab: React.FC = () => {
         )}
       </div>
       <div className="mt-4">
-        <h2 className="h5 mb-1">Daily energy</h2>
+        <h2 className="h5 mb-1">{t("compute.dailyEnergy")}</h2>
         <p className="small text-secondary">
-          Each day’s bar stacks the parts, so its height is{" "}
-          {showCost ? "the cost of the energy accumulated that day." : "the energy accumulated that day, in watt-hours."}{" "}
-          Each part is multiplied by 1.20 for power-supply loss. At midnight the day is closed and the next
-          one starts. The totals are kept in save/power-daily.json. Time while the server is stopped is
-          left out.
+          {t("compute.dailyDescription", { measure: showCost ? t("compute.dailyCost") : t("compute.dailyConsumption") })}
         </p>
         <div className="border rounded bg-white p-2">
           {costBlocked ? (
-            <p className="small text-secondary mb-0 p-3">Enter an electricity price above to show euros.</p>
+            <p className="small text-secondary mb-0 p-3">{t("compute.enterPrice")}</p>
           ) : bars.empty ? (
-            <p className="small text-secondary mb-0 p-3">Today’s energy will appear after the next samples.</p>
+            <p className="small text-secondary mb-0 p-3">{t("compute.waitingForEnergy")}</p>
           ) : (
-            <ChartHover viewBox={`0 0 ${bars.width} ${bars.height}`} ariaLabel="Stacked daily energy" read={readDaily}>
+            <ChartHover viewBox={`0 0 ${bars.width} ${bars.height}`} ariaLabel={t("compute.dailyChart")} read={readDaily}>
               {bars.grid.map((y) => (
                 <line key={y} x1={bars.left} x2={bars.width - bars.right} y1={y} y2={y} stroke="#e7e5e4" />
               ))}
@@ -458,9 +460,10 @@ const ComputeTab: React.FC = () => {
         </div>
         {bars.totals.length > 0 && (
           <p className="small text-secondary mt-2 mb-0">
-            Today: {formatEnergy(todayTotal, showCost, eurPerKwh)}
-            {" — "}
-            {bars.totals.map((item) => `${item.label} ${formatEnergy(item.wh, showCost, eurPerKwh)}`).join(", ")}
+            {t("compute.today", {
+              total: formatEnergy(todayTotal, showCost, eurPerKwh),
+              components: bars.totals.map((item) => `${displayLabel(item.label)} ${formatEnergy(item.wh, showCost, eurPerKwh)}`).join(", "),
+            })}
           </p>
         )}
       </div>
@@ -614,6 +617,7 @@ function buildBars(
   components: PowerComponent[],
   days: DailyRecord[],
   scale: { toDisplay: (wh: number) => number; formatY: (value: number) => string },
+  locale: string,
 ): BarModel {
   const width = 860;
   const height = 280;
@@ -668,7 +672,7 @@ function buildBars(
     const slotX = left + dayIndex * slot;
     const x = slotX + (slot - barW) / 2;
     if (dayIndex % labelEvery === 0 || dayIndex === days.length - 1) {
-      xLabels.push({ x: slotX + slot / 2, text: formatDay(day.date) });
+      xLabels.push({ x: slotX + slot / 2, text: formatDay(day.date, locale) });
     }
     let baseline = 0;
     for (const item of series) {

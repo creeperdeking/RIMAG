@@ -1,4 +1,4 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
 import React, { useMemo } from "react";
 import ChartHover, { type ChartTip } from "./ChartHover";
 import { trisoParticleLayout, type MaterialSpec, type MixedSpec } from "../geometry";
@@ -23,6 +23,7 @@ const CompactSection: React.FC<Props> = ({
   specs,
   mixed,
 }) => {
+  const { t, rich, formatNumber } = useTranslation();
   const drawing = useMemo(() => {
     const graphite = materialFact("Graphite", specs, mixed);
     const uranium = materialFact("Uranium Dioxide", specs, mixed);
@@ -82,11 +83,11 @@ const CompactSection: React.FC<Props> = ({
 
   return (
     <div className="border rounded p-2 bg-white">
-      <div className="fw-semibold mb-1">Compact cross section</div>
+      <div className="fw-semibold mb-1">{t("fuel.compactSection")}</div>
       <ChartHover
         viewBox={`${-pad * 2.6} ${-pad} ${width + pad * 3.6} ${diameter + pad * 2.4}`}
         className="compact-section-svg"
-        ariaLabel="Compact cross section"
+        ariaLabel={t("fuel.compactSection")}
         read={read}
       >
         <path d={path} fill={wallColor} stroke="#d4d4d4" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -154,12 +155,10 @@ const CompactSection: React.FC<Props> = ({
       </ChartHover>
       <div className="d-flex flex-wrap gap-3 small text-secondary mt-1">
         <span className="line-chart-key">
-          <i style={{ background: matrixColor }} />
-          Graphite
+          {rich("fuel.graphiteLegend", { color: <i style={{ background: matrixColor }} /> })}
         </span>
         <span className="line-chart-key">
-          <i style={{ background: uraniumColor }} />
-          Uranium dioxide
+          {rich("fuel.uraniumLegend", { color: <i style={{ background: uraniumColor }} /> })}
         </span>
       </div>
     </div>

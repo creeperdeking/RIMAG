@@ -1,4 +1,5 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import { layerLabel, materialLabel } from "../i18n/materialLabels";
 import React, { useMemo } from "react";
 import ChartHover, { type ChartTip } from "./ChartHover";
 import { LAYER_GROUPS } from "../constants";
@@ -32,18 +33,20 @@ const LayerChart: React.FC<Props> = ({
   title,
   shieldModerator = "Graphite",
 }) => {
+  const translation = useTranslation();
+  const { t, formatNumber } = translation;
   const { columns, maxCm, legend } = useMemo(() => {
     const cols: Array<{ title: string; segments: Segment[] }> = [];
     const seen = new Map<string, string>();
     let tallest = 0;
-    for (const [groupId, groupTitle] of LAYER_GROUPS) {
+    for (const [groupId] of LAYER_GROUPS) {
       if (only && !only.includes(groupId)) continue;
       const stacked = [
         ...(groups[groupId] ?? []),
         ...(includeDisk ? (groups.disk ?? []) : []),
       ] as LayerRow[];
       const segments: Segment[] = stacked.map((layer) => {
-        const fact = materialFact(layer.name, specs, mixed, shieldModerator);
+        const fact = materialFact(layer.name, specs, mixed, shieldModerator, translation);
         // One catalog color per material, from materials.py. The same disk is the same color on every bar.
         const color = fact?.color || "orange";
         let detail = "";
@@ -52,18 +55,18 @@ const LayerChart: React.FC<Props> = ({
           if (fact.density != null) detail += ` · ${formatNumber(fact.density)} g/cm³`;
         }
         if (!seen.has(layer.name)) seen.set(layer.name, color);
-        return { name: layer.name, cm: layer.cm, color, detail };
+        return { name: materialLabel(layer.name, t), cm: layer.cm, color, detail };
       });
       const total = segments.reduce((sum, seg) => sum + seg.cm, 0);
       tallest = Math.max(tallest, total);
-      cols.push({ title: groupTitle, segments });
+      cols.push({ title: layerLabel(groupId, t), segments });
     }
     return {
       columns: cols,
       maxCm: Math.max(tallest, 0.1),
-      legend: [...seen.entries()].map(([name, color]) => ({ name, color })),
+      legend: [...seen.entries()].map(([name, color]) => ({ name: materialLabel(name, t), color })),
     };
-  }, [groups, specs, mixed, only, includeDisk, shieldModerator]);
+  }, [groups, specs, mixed, only, includeDisk, shieldModerator, t, formatNumber, translation]);
 
   const preview = !includeDisk && columns.length === 1;
   const height = includeDisk ? 420 : 220;
@@ -75,7 +78,7 @@ const LayerChart: React.FC<Props> = ({
   const plotH = height - top - bottom;
   const width = preview ? 520 : left + Math.max(columns.length, 1) * (barWidth + gap) + 24;
   const heading =
-    title ?? (layerCm != null ? `Layer thickness ${formatNumber(layerCm)} cm` : "Layers do not match");
+    title ?? (layerCm != null ? t("layers.thickness", { thickness: formatNumber(layerCm) }) : t("layers.mismatch"));
   const tickCount = 5;
   const read = (x: number, y: number): ChartTip | null => {
     if (x < left || y < top || y > top + plotH) return null;
@@ -84,7 +87,7 @@ const LayerChart: React.FC<Props> = ({
     const colIndex = Math.floor((x - origin) / (barWidth + gap));
     const within = x - origin - colIndex * (barWidth + gap);
     const column = columns[colIndex];
-    const heightRow = { label: "Height", value: `${formatNumber(cm)} cm` };
+    const heightRow = { label: t("layers.height"), value: `${formatNumber(cm)} cm` };
     if (!column || within < 0 || within > barWidth) {
       return { title: `${formatNumber(cm)} cm`, rows: [], guideX: x, guideTop: top, guideBottom: top + plotH };
     }
@@ -97,7 +100,7 @@ const LayerChart: React.FC<Props> = ({
           rows: [
             { color: segment.color, label: segment.name, value: `${formatNumber(segment.cm)} cm` },
             heightRow,
-            ...(segment.detail ? [{ label: "Material", value: segment.detail }] : []),
+            ...(segment.detail ? [{ label: t("layers.material"), value: segment.detail }] : []),
           ],
           guideX: x,
           guideTop: top,

@@ -33,10 +33,6 @@ export type LayerGroupId =
   | "shield_absorber"
   | "tpv";
 
-export const LAYER_MATCH_NOTE =
-  "The disk layer sits on top of every stack. Fuel, reflector, shield moderator, " +
-  "shield absorber, and TPV, each plus the disk, must have the same thickness.";
-
 export const TAB_KEYS = [
   "overview",
   "fuel",

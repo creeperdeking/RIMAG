@@ -1,4 +1,5 @@
-import { formatNumber } from "../shared/numberDisplay";
+import type { Translation } from "./i18n/LanguageProvider";
+import { layerLabel } from "./i18n/materialLabels";
 import { EDITOR_GROUPS, INNER_SHIELD_GROUP, LAYER_GROUPS, type LayerGroupId } from "./constants";
 import { LAYER_TITLES, type Setup } from "./configurations";
 import type { LayerRow } from "./geometry";
@@ -46,11 +47,11 @@ export function sharedGraphiteChord(
   return leftNames.every((name) => isGraphite(name)) && rightNames.every((name) => isGraphite(name));
 }
 
-export function groupThicknesses(groups: Groups): Array<[string, number]> {
+export function groupThicknesses(groups: Groups): Array<[LayerGroupId, number]> {
   const diskCm = (groups.disk ?? []).reduce((sum, layer) => sum + layer.cm, 0);
-  return LAYER_GROUPS.map(([groupId, title]) => {
+  return LAYER_GROUPS.map(([groupId]) => {
     const own = (groups[groupId as LayerGroupId] ?? []).reduce((sum, layer) => sum + layer.cm, 0);
-    return [title, own + diskCm] as [string, number];
+    return [groupId, own + diskCm];
   });
 }
 
@@ -102,16 +103,21 @@ export function solidFuelThicknessCm(fuelLayers: LayerRow[] | undefined): number
   return solidLayerThicknessCm(fuelLayers, 1.0);
 }
 
-export function sharedThickness(totals: Array<[string, number]>): number | null {
+export function sharedThickness(totals: Array<[LayerGroupId, number]>): number | null {
   const rounded = new Set(totals.map(([, cm]) => Math.round(cm * 100) / 100));
   if (rounded.size !== 1) return null;
   return totals[0][1];
 }
 
-export function thicknessWarning(totals: Array<[string, number]>): string {
-  const parts = totals.map(([title, cm]) => `${title} is ${formatNumber(cm, { fractionDigits: 2 })} cm`);
-  if (parts.length <= 1) return parts[0] ?? "";
-  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}.`;
+export function thicknessWarning(
+  totals: Array<[LayerGroupId, number]>,
+  { t, formatNumber, locale }: Translation,
+): string {
+  const parts = totals.map(([id, cm]) => t("layers.stackThickness", {
+    name: layerLabel(id, t),
+    thickness: formatNumber(cm, { fractionDigits: 2 }),
+  }));
+  return parts.length ? new Intl.ListFormat(locale).format(parts) + "." : "";
 }
 
 export function applyTrisoFuel(

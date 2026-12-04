@@ -1,4 +1,4 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChartTipCard, svgLocalPoint, type ChartTip } from "./ChartHover";
 import { ZONE_COLORS } from "../constants";
@@ -154,6 +154,7 @@ type Props = {
 };
 
 const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector = 0, sharedChord = false }) => {
+  const { t, formatNumber } = useTranslation();
   const { paths, lines, dots, dot, labels, reach, legend, home } = useMemo(() => {
     const fuelHalf = (layout.fuelAngle * 180) / Math.PI / 2;
     const oppHalf = (layout.oppositeAngle * 180) / Math.PI / 2;
@@ -197,8 +198,8 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
       const absRight: [number, number] = [shieldRight[0] - absDeg, shieldRight[0]];
 
       const edges = centerCuts(layout, sharedChord);
-      const cuts: Array<[keyof typeof ZONE_COLORS, string, number]> = [["gap", "Shield moderator", edges.moderatorY]];
-      if (edges.reflectorY != null) cuts.push(["reflector", "Reflector", edges.reflectorY]);
+      const cuts: Array<[keyof typeof ZONE_COLORS, string, number]> = [["gap", t("geometry.moderator"), edges.moderatorY]];
+      if (edges.reflectorY != null) cuts.push(["reflector", t("geometry.reflector"), edges.reflectorY]);
       for (const [colorKey, name, yLine] of cuts) {
         const { points, chord } = centerShieldCut(ri, yLine);
         const moved = translate(rotatePoints(points, rot), cx, cy);
@@ -224,14 +225,14 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
       }
 
       const zones: Array<{ span: [number, number]; color: string; name: string; angle: number }> = [
-        { span: fuel, color: ZONE_COLORS.fuel, name: "Fuel", angle: layout.fuelAngle },
+        { span: fuel, color: ZONE_COLORS.fuel, name: t("geometry.fuel"), angle: layout.fuelAngle },
         { span: opposite, color: ZONE_COLORS.opposite, name: "TPV", angle: layout.oppositeAngle },
-        { span: reflLeft, color: ZONE_COLORS.reflector, name: "Reflector", angle: layout.reflectorAngle },
-        { span: reflRight, color: ZONE_COLORS.reflector, name: "Reflector", angle: layout.reflectorAngle },
-        { span: shieldLeft, color: ZONE_COLORS.gap, name: "Shield moderator", angle: layout.gapAngle },
-        { span: shieldRight, color: ZONE_COLORS.gap, name: "Shield moderator", angle: layout.gapAngle },
-        { span: absLeft, color: ZONE_COLORS.absorber, name: "Shield absorber", angle: layout.absorberAngle },
-        { span: absRight, color: ZONE_COLORS.absorber, name: "Shield absorber", angle: layout.absorberAngle },
+        { span: reflLeft, color: ZONE_COLORS.reflector, name: t("geometry.reflector"), angle: layout.reflectorAngle },
+        { span: reflRight, color: ZONE_COLORS.reflector, name: t("geometry.reflector"), angle: layout.reflectorAngle },
+        { span: shieldLeft, color: ZONE_COLORS.gap, name: t("geometry.moderator"), angle: layout.gapAngle },
+        { span: shieldRight, color: ZONE_COLORS.gap, name: t("geometry.moderator"), angle: layout.gapAngle },
+        { span: absLeft, color: ZONE_COLORS.absorber, name: t("geometry.absorber"), angle: layout.absorberAngle },
+        { span: absRight, color: ZONE_COLORS.absorber, name: t("geometry.absorber"), angle: layout.absorberAngle },
       ];
       zones.forEach((zone, index) => {
         if (zone.angle <= 1e-9) return;
@@ -255,7 +256,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           stroke: "white",
           strokeWidth: zoneEdge,
           key: `outer-refl-${diskIndex}`,
-          name: "Reflector",
+          name: t("geometry.reflector"),
         });
         addLegend("Reflector", ZONE_COLORS.reflector);
       }
@@ -285,25 +286,25 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
           stroke: "#1e293b",
           strokeWidth: hairline,
           key: `absfront-${diskIndex}`,
-          name: "Shield absorber",
+          name: t("geometry.absorber"),
         });
       }
 
       if (showDims) {
         let dimSpans: Array<{ span: [number, number]; label: string; length: number }> = [
-          { span: shieldLeft, label: "shield moderator thickness", length: layout.a },
-          { span: shieldRight, label: "shield moderator thickness", length: layout.a },
+          { span: shieldLeft, label: t("geometry.moderatorDimension"), length: layout.a },
+          { span: shieldRight, label: t("geometry.moderatorDimension"), length: layout.a },
         ];
         if (layout.absorberAngle > 1e-9) {
           dimSpans.push(
-            { span: absLeft, label: "shield absorber thickness", length: layout.absorber },
-            { span: absRight, label: "shield absorber thickness", length: layout.absorber },
+            { span: absLeft, label: t("geometry.absorberDimension"), length: layout.absorber },
+            { span: absRight, label: t("geometry.absorberDimension"), length: layout.absorber },
           );
         }
         if (layout.reflectorAngle > 1e-9) {
           dimSpans = [
-            { span: reflLeft, label: "reflector thickness", length: layout.reflector },
-            { span: reflRight, label: "reflector thickness", length: layout.reflector },
+            { span: reflLeft, label: t("geometry.reflectorDimension"), length: layout.reflector },
+            { span: reflRight, label: t("geometry.reflectorDimension"), length: layout.reflector },
             ...dimSpans,
           ];
         }
@@ -411,7 +412,7 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
     };
 
     return { paths: drawn, lines: strokeLines, dots, dot, labels: dimLabels, reach: box, legend: legendItems, home };
-  }, [layout, showDims, columns, outerReflector, sharedChord]);
+  }, [layout, showDims, columns, outerReflector, sharedChord, t]);
 
   const [frame, setFrame] = useState<typeof home | null>(null);
   const [panning, setPanning] = useState(false);
@@ -461,13 +462,13 @@ const ZoneChart: React.FC<Props> = ({ layout, showDims, columns, outerReflector 
   return (
     <div className="zone-chart border rounded p-2 bg-white">
       <div className="zone-chart-tools">
-        <button type="button" title="Zoom in" onClick={() => zoomAboutCenter(0.8)}>
+        <button type="button" title={t("common.zoomIn")} onClick={() => zoomAboutCenter(0.8)}>
           +
         </button>
-        <button type="button" title="Zoom out" onClick={() => zoomAboutCenter(1.25)}>
+        <button type="button" title={t("common.zoomOut")} onClick={() => zoomAboutCenter(1.25)}>
           −
         </button>
-        <button type="button" title="Reset view" onClick={() => setFrame(null)}>
+        <button type="button" title={t("common.resetView")} onClick={() => setFrame(null)}>
           ⌂
         </button>
       </div>

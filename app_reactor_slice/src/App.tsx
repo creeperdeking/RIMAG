@@ -1,4 +1,6 @@
-import { formatNumber } from "../shared/numberDisplay";
+import { useTranslation } from "./i18n/LanguageProvider";
+import type { MessageKey, Translate } from "./i18n/catalog";
+import { layerLabel, materialLabel } from "./i18n/materialLabels";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
@@ -12,15 +14,13 @@ import { calculatePowerplant } from "./powerplant";
 import ThermodynamicTab, { ThermophotovoltaicsTab } from "./components/ThermodynamicTab";
 import VisualisationTab from "./components/VisualisationTab";
 import ZoneChart, { columnPoses } from "./components/ZoneChart";
-import { LAYER_GROUPS, LAYER_MATCH_NOTE, TAB_KEYS, type LayerGroupId, type TabKey } from "./constants";
+import { LAYER_GROUPS, TAB_KEYS, type LayerGroupId, type TabKey } from "./constants";
 import {
   PLANT_FIELDS,
   LAYER_TITLES,
   NUMERIC_FIELDS,
   RELOAD_FRACTIONS,
   coreEnrichmentPct,
-  formatEnrichmentPct,
-  formatPower,
   normalizeSetup,
   reloadShare,
   snap,
@@ -53,16 +53,16 @@ import { downloadBlend } from "./blenderPaste";
 const TAB_STORAGE_KEY = "reactor-slice-active-tab";
 const SETUPS_URL = "/api/setups";
 
-const TAB_LABELS: Record<TabKey, string> = {
-  overview: "Geometry",
-  fuel: "Fuel setup",
-  designer: "Layer designer",
-  thermophotovoltaics: "Thermophotovoltaics",
-  thermodynamic: "Thermodynamics",
-  powerplant: "Powerplant",
-  simulation: "Neutronics",
-  visualisation: "Visualisation",
-  compute: "Compute",
+const TAB_LABELS: Record<TabKey, MessageKey> = {
+  overview: "tabs.overview",
+  fuel: "tabs.fuel",
+  designer: "tabs.designer",
+  thermophotovoltaics: "tabs.thermophotovoltaics",
+  thermodynamic: "tabs.thermodynamic",
+  powerplant: "tabs.powerplant",
+  simulation: "tabs.simulation",
+  visualisation: "tabs.visualisation",
+  compute: "tabs.compute",
 };
 
 /** Stable reference so LayerChart's memo does not recompute on every render. */
@@ -75,9 +75,6 @@ type Notice = { kind: "success" | "danger"; text: string };
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-const displayValue = (suffix = "") => (value: number): string =>
-  `${formatNumber(value)}${suffix}`;
 
 function isTabKey(value: string | null): value is TabKey {
   return value !== null && (TAB_KEYS as readonly string[]).includes(value);
@@ -161,13 +158,13 @@ function normalizeAll(data: unknown): Record<string, Setup> {
   return result;
 }
 
-async function fetchSetups(): Promise<Record<string, Setup>> {
+async function fetchSetups(t: Translate): Promise<Record<string, Setup>> {
   const response = await fetch(SETUPS_URL);
-  if (!response.ok) throw new Error(`Could not read saved configurations (${response.status}).`);
+  if (!response.ok) throw new Error(t("config.readError", { status: response.status }));
   return normalizeAll((await response.json()) as unknown);
 }
 
-async function putSetups(all: Record<string, Setup>): Promise<Record<string, Setup>> {
+async function putSetups(all: Record<string, Setup>, t: Translate): Promise<Record<string, Setup>> {
   const response = await fetch(SETUPS_URL, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -175,7 +172,7 @@ async function putSetups(all: Record<string, Setup>): Promise<Record<string, Set
   });
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(text || `Could not save configurations (${response.status}).`);
+    throw new Error(text || t("config.saveError", { status: response.status }));
   }
   return normalizeAll((await response.json()) as unknown);
 }
@@ -196,6 +193,7 @@ type SliderProps = {
 
 /** Compact slider: label left, value right (double-click the value to type one). */
 const Slider: React.FC<SliderProps> = ({ label, value, min, max, step, format, onChange }) => {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -231,7 +229,7 @@ const Slider: React.FC<SliderProps> = ({ label, value, min, max, step, format, o
           ) : (
             <span
               className="slider-value fw-semibold"
-              title="Double-click to type a value"
+              title={t("common.editSlider")}
               onDoubleClick={startEdit}
             >
               {format(value)}
@@ -262,6 +260,10 @@ const Metric: React.FC<{ label: string; value: string }> = ({ label, value }) =>
 // ---------------------------------------------------------------------------
 
 const Explorer: React.FC = () => {
+  const translation = useTranslation();
+  const { t, formatNumber, formatPower, language, locale, setLanguage } = translation;
+  const displayValue = (suffix = "") => (value: number): string =>
+    `${formatNumber(value)}${language === "fr" && suffix === "%" ? " %" : suffix}`;
   const [searchParams, setSearchParams] = useSearchParams();
   // Some router versions change setSearchParams whenever the address changes;
   // keep it in a ref so writing the address never retriggers the sync effect.
@@ -290,7 +292,7 @@ const Explorer: React.FC = () => {
   // -- Saved setups: load once on mount ------------------------------------
   useEffect(() => {
     let cancelled = false;
-    fetchSetups()
+    fetchSetups(t)
       .then((all) => {
         if (cancelled) return;
         setSaved(all);
@@ -447,7 +449,7 @@ const Explorer: React.FC = () => {
       note,
     });
     if (thermalPower === null || layerCm === null) {
-      return blank("Shown once Zones overview has a thermal power.");
+      return blank(t("fuel.needsThermalPower"));
     }
     const { massKg, skipped } = uraniumInventoryKg(
       groups.fuel,
@@ -459,18 +461,20 @@ const Explorer: React.FC = () => {
       mixed,
     );
     const extra = skipped.length
-      ? ` ${skipped.map((name) => `'${name}'`).join(", ")} ${skipped.length === 1 ? "is" : "are"} left out of the fuel mass.`
+      ? " " + t("fuel.massExcluded", {
+          materials: new Intl.ListFormat(locale).format(skipped.map((name) => materialLabel(name, t))),
+        })
       : "";
-    if (massKg <= 0) return blank(`This layer has no uranium-bearing material.${extra}`);
-    if (thermalPower <= 0) return blank(`Thermal power is zero.${extra}`);
+    if (massKg <= 0) return blank(t("fuel.noUranium", { note: extra }));
+    if (thermalPower <= 0) return blank(t("fuel.zeroThermalPower", { note: extra }));
     const residenceDays = burnupDays(massKg, Math.round(burnup), thermalPower);
     const cycleDays = residenceDays * reloadShare(setup.reload_fraction);
     return {
-      residence: formatBurnupTime(residenceDays),
-      cycle: formatBurnupTime(cycleDays),
+      residence: formatBurnupTime(residenceDays, locale) ?? t("fuel.lessThanMonth"),
+      cycle: formatBurnupTime(cycleDays, locale) ?? t("fuel.lessThanMonth"),
       note: extra.trim() || null,
     };
-  }, [thermalPower, layerCm, groups.fuel, layout.fuelArea, columns, setup.stack_m, specs, mixed, burnup, setup.reload_fraction]);
+  }, [thermalPower, layerCm, groups.fuel, layout.fuelArea, columns, setup.stack_m, specs, mixed, burnup, setup.reload_fraction, locale, t]);
 
   // -- Page address and tab persistence -------------------------------------
   useEffect(() => {
@@ -552,16 +556,16 @@ const Explorer: React.FC = () => {
   const persistNamed = async (name: string, message?: string) => {
     const trimmed = name.trim();
     if (!trimmed) {
-      setNotice({ kind: "danger", text: "Enter a configuration name." });
+      setNotice({ kind: "danger", text: t("config.enterName") });
       return;
     }
     try {
-      const persisted = await putSetups({ ...saved, [trimmed]: currentSetup() });
+      const persisted = await putSetups({ ...saved, [trimmed]: currentSetup() }, t);
       setSaved(persisted);
       setChoice(trimmed);
       setLoadedCfg(trimmed);
       writeStoredSetup(trimmed);
-      setNotice({ kind: "success", text: message ?? `Saved ${trimmed}.` });
+      setNotice({ kind: "success", text: message ?? t("config.saved", { name: trimmed }) });
     } catch (error) {
       setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
     }
@@ -569,18 +573,18 @@ const Explorer: React.FC = () => {
 
   const onSave = async () => {
     if (loadedCfg) {
-      await persistNamed(loadedCfg, `Updated ${loadedCfg}.`);
+      await persistNamed(loadedCfg, t("config.updated", { name: loadedCfg }));
       return;
     }
-    const typed = window.prompt("Configuration name");
+    const typed = window.prompt(t("config.name"));
     if (typed == null) return;
     await persistNamed(typed);
   };
 
   const onCreate = async () => {
-    const typed = window.prompt("New configuration name", loadedCfg ? `${loadedCfg}-copy` : "");
+    const typed = window.prompt(t("config.newName"), loadedCfg ? t("config.copyName", { name: loadedCfg }) : "");
     if (typed == null) return;
-    await persistNamed(typed, `Created ${typed.trim()}.`);
+    await persistNamed(typed, t("config.created", { name: typed.trim() }));
   };
 
   const onSelectConfig = (name: string) => {
@@ -590,7 +594,7 @@ const Explorer: React.FC = () => {
     setSetup(target);
     setLoadedCfg(name);
     writeStoredSetup(name);
-    setNotice({ kind: "success", text: `Loaded ${name}.` });
+    setNotice({ kind: "success", text: t("config.loaded", { name: name }) });
   };
 
   const onCopyBlender = async () => {
@@ -604,17 +608,17 @@ const Explorer: React.FC = () => {
         body: JSON.stringify({ radius: layout.rOuter, height: setup.stack_m, centers }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(payload.error || "Could not copy the 3D model.");
+      if (!response.ok) throw new Error(payload.error || t("config.copyFailed"));
       const file = await fetch(`/copybuffer.blend?t=${Date.now()}`, { cache: "no-store" });
-      if (!file.ok) throw new Error("The model file was not published.");
+      if (!file.ok) throw new Error(t("config.modelNotPublished"));
       const bytes = await file.arrayBuffer();
       const header = new TextDecoder().decode(bytes.slice(0, 7));
-      if (header !== "BLENDER") throw new Error("Blender did not write a model file.");
+      if (header !== "BLENDER") throw new Error(t("config.noBlenderFile"));
       downloadBlend(bytes);
-      const noun = columns === 1 ? "cylinder" : "cylinders";
+      const noun = columns === 1 ? t("geometry.cylinder") : t("geometry.cylinders");
       setCopyNote({
         kind: "success",
-        text: `Downloaded copybuffer.blend (${columns} ${noun}). If the browser asks where to save, choose the Temp folder that lists the blender_ folders and keep this name. Otherwise move the download there, next to those folders. Then paste in the 3D View with Ctrl+V.`,
+        text: t("config.downloaded", { count: columns, object: noun }),
       });
     } catch (error) {
       setCopyNote({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
@@ -626,15 +630,15 @@ const Explorer: React.FC = () => {
   const onDelete = async () => {
     const name = loadedCfg || choice;
     if (!name || !saved[name]) return;
-    if (!window.confirm(`Delete ${name} from the save folder?`)) return;
+    if (!window.confirm(t("config.confirmDelete", { name: name }))) return;
     const next = { ...saved };
     delete next[name];
     try {
-      const persisted = await putSetups(next);
+      const persisted = await putSetups(next, t);
       setSaved(persisted);
       if (loadedCfg === name) setLoadedCfg(null);
       if (readStoredSetup() === name) writeStoredSetup(null);
-      setNotice({ kind: "success", text: `Deleted ${name}.` });
+      setNotice({ kind: "success", text: t("config.deleted", { name: name }) });
     } catch (error) {
       setNotice({ kind: "danger", text: error instanceof Error ? error.message : String(error) });
     }
@@ -658,23 +662,28 @@ const Explorer: React.FC = () => {
   };
 
   const resultRows: Array<[string, string]> = [
-    ["Thermal", formatPower(thermalPower, "thermal")],
-    ["Per layer", formatPower(layerCm === null ? null : sliceThermalKw, "thermal")],
-    ["Net grid export", formatPower(powerplant.exportKw, "electric")],
-    ["Fuel", `${formatNumber(layout.fuelArea * columns)} m²`],
-    ["Reflector", `${formatNumber(layout.reflectorArea * columns)} m²`],
+    [t("geometry.thermal"), formatPower(thermalPower, "thermal")],
+    [t("geometry.perLayer"), formatPower(layerCm === null ? null : sliceThermalKw, "thermal")],
+    [t("plant.netExport"), formatPower(powerplant.exportKw, "electric")],
+    [t("geometry.fuel"), `${formatNumber(layout.fuelArea * columns)} m²`],
+    [t("geometry.reflector"), `${formatNumber(layout.reflectorArea * columns)} m²`],
   ];
   resultRows.push(
     ["TPV", `${formatNumber(oppositeArea * columns)} m²`],
-    ["Shield moderator", `${formatNumber(layout.gapArea * columns)} m²`],
-    ["Shield absorber", `${formatNumber(layout.absorberArea * columns)} m²`],
-    ["Disk", `${formatNumber(layout.totalArea * columns)} m²`],
-    ["Diameter", `${formatNumber(2 * layout.rOuter)} m`],
+    [t("geometry.moderator"), `${formatNumber(layout.gapArea * columns)} m²`],
+    [t("geometry.absorber"), `${formatNumber(layout.absorberArea * columns)} m²`],
+    [t("geometry.disk"), `${formatNumber(layout.totalArea * columns)} m²`],
+    [t("geometry.diameter"), `${formatNumber(2 * layout.rOuter)} m`],
   );
   const resultNote =
     nSlices === null || layerCm === null
-      ? LAYER_MATCH_NOTE
-      : `${columns} column${columns === 1 ? "" : "s"}, ${formatNumber(nSlices)} slices of ${formatNumber(layerCm)} cm in ${formatNumber(setup.stack_m)} m, both TPV faces`;
+      ? t("layers.sharedThickness")
+      : t("geometry.stackDetails", {
+          columns: t(columns === 1 ? "geometry.singleColumn" : "geometry.multipleColumns", { count: columns }),
+          count: formatNumber(nSlices),
+          thickness: formatNumber(layerCm),
+          height: formatNumber(setup.stack_m),
+        });
 
   const graphiteFraction = 1 - triso.hmFraction;
   const uo2ToGraphite = graphiteFraction > 0 ? triso.hmFraction / graphiteFraction : Infinity;
@@ -682,25 +691,25 @@ const Explorer: React.FC = () => {
   // -- Tabs -----------------------------------------------------------------
   const geometryControls = (
     <div className="controls geometry-controls border rounded p-3 h-100">
-      {renderSlider("a", "shield moderator thickness (m)", displayValue())}
-      {renderSlider("abs", "shield absorber thickness (m)", displayValue())}
-      {renderSlider("refl", "reflector thickness (m)", displayValue())}
+      {renderSlider("a", t("geometry.moderatorThickness"), displayValue())}
+      {renderSlider("abs", t("geometry.absorberThickness"), displayValue())}
+      {renderSlider("refl", t("geometry.reflectorThickness"), displayValue())}
       {renderSlider("b_pct", "b (%)", displayValue("%"))}
-      {renderSlider("w", "w (rim width)", displayValue())}
-      {renderSlider("ratio_pct", "fuel / TPV", displayValue("%"))}
+      {renderSlider("w", t("geometry.rimWidth"), displayValue())}
+      {renderSlider("ratio_pct", t("geometry.fuelRatio"), displayValue("%"))}
       {layerCm === null && (
         <Alert variant="warning" className="py-2 px-3 small my-2">
-          <div className="fw-semibold">Layers must have the same thickness</div>
-          {thicknessWarning(layerTotals)}
+          <div className="fw-semibold">{t("layers.matchTitle")}</div>
+          {thicknessWarning(layerTotals, translation)}
         </Alert>
       )}
-      {renderSlider("stack_m", "stack height (m)", displayValue())}
-      {renderSlider("columns", "columns", String)}
+      {renderSlider("stack_m", t("geometry.stackHeight"), displayValue())}
+      {renderSlider("columns", t("geometry.columnsLower"), String)}
       <Form.Check
         type="checkbox"
         id="show-dims"
         className="small mt-1"
-        label="Show dimension lines"
+        label={t("geometry.showDimensions")}
         checked={setup.dims}
         onChange={(event) => setSetup((prev) => ({ ...prev, dims: event.target.checked }))}
       />
@@ -720,15 +729,17 @@ const Explorer: React.FC = () => {
         />
         {sharedChord && (
           <div className="small text-secondary mt-2">
-            Reflector and shield moderator are both graphite. The fuel-to-TPV chord is{" "}
-            {formatNumber((setup.a + setup.refl))} m: the reflector is {formatNumber(setup.refl)} m and the shield
-            moderator fills the remaining {formatNumber(setup.a)} m. They stay separate cells.
+            {t("geometry.graphiteChord", {
+              total: formatNumber((setup.a + setup.refl)),
+              reflector: formatNumber(setup.refl),
+              moderator: formatNumber(setup.a),
+            })}
           </div>
         )}
       </Col>
       <Col lg={3}>
         <div className="border rounded p-3 bg-white">
-          <h2 className="h6 mb-2">Results</h2>
+          <h2 className="h6 mb-2">{t("common.results")}</h2>
           <div className="results-compact">
             {resultRows.map(([label, value]) => (
               <div key={label}>
@@ -741,16 +752,16 @@ const Explorer: React.FC = () => {
         </div>
         <div className="mt-3">
           <Button variant="outline-secondary" disabled={copying} onClick={() => void onCopyBlender()}>
-            {copying ? "Copying…" : "Copy 3D model"}
+            {copying ? t("config.copying") : t("config.copyModel")}
           </Button>
           <div className="small text-secondary mt-2">
-            64 side faces, one cylinder per column. Saves copybuffer.blend into the Temp folder that
-            lists the blender_ folders, then Ctrl+V in the 3D View pastes it.
+            {t("geometry.blenderHelp")}
           </div>
           {copyNote && (
             <Alert
               variant={copyNote.kind}
               dismissible
+            closeLabel={t("common.close")}
               className="py-2 px-3 small mt-2 mb-0"
               onClose={() => setCopyNote(null)}
             >
@@ -766,43 +777,43 @@ const Explorer: React.FC = () => {
     <Row className="g-4">
       <Col lg={7}>
         <div>
-          {renderSlider("enrichment_pct", "Fresh fuel enrichment", displayValue("%"))}
+          {renderSlider("enrichment_pct", t("fuel.freshEnrichment"), displayValue("%"))}
           <div className="my-2">
             <Row className="g-2">
               <Col md={4}>
-                <Metric label="Burnup" value={`${formatNumber(burnup, { group: true })} MWd/kgHM`} />
+                <Metric label={t("fuel.burnup")} value={`${formatNumber(burnup, { group: true })} MWd/kgHM`} />
               </Col>
               <Col xs={6} md={4}>
-                <Metric label="Total time to burn the fuel" value={burnupSummary.residence} />
+                <Metric label={t("fuel.totalBurnTime")} value={burnupSummary.residence} />
               </Col>
               <Col xs={6} md={4}>
-                <Metric label="Time between reloads" value={burnupSummary.cycle} />
+                <Metric label={t("fuel.reloadInterval")} value={burnupSummary.cycle} />
               </Col>
               <Col xs={6} md={6}>
                 <Metric
-                  label="Average enrichment just after a reload"
-                  value={formatEnrichmentPct(enrichmentAfterReload)}
+                  label={t("fuel.enrichmentAfterReload")}
+                  value={displayValue("%")(enrichmentAfterReload)}
                 />
               </Col>
               <Col xs={6} md={6}>
                 <Metric
-                  label="Average enrichment just before the next"
-                  value={formatEnrichmentPct(enrichmentBeforeReload)}
+                  label={t("fuel.enrichmentBeforeReload")}
+                  value={displayValue("%")(enrichmentBeforeReload)}
                 />
               </Col>
             </Row>
             <div className="small text-secondary mt-1">
               {burnupSummary.note ??
-                "Burnup is the fresh-enrichment fraction multiplied by 1200. The time between reloads is that burn time multiplied by the reload fraction. With n equal batches, n being one divided by the reload fraction, the average just after a reload is the fresh enrichment times (n + 1) / (2n), and just before the next reload it is the fresh enrichment times (n - 1) / (2n). The fuel composition and the simulations use the enrichment just after a reload."}
+                t("fuel.burnupExplanation")}
             </div>
           </div>
-          {renderSlider("packing_pct", "Packing fraction", displayValue("%"))}
-          {renderSlider("hm_particle_pct", "HM fraction per particle", displayValue("%"))}
-          {renderSlider("cylinder_diameter_mm", "Cylinder diameter", displayValue(" mm"))}
-          {renderSlider("wall_margin_mm", "Fuel compact wall margin", displayValue(" mm"))}
-          {renderSlider("compact_spacing_mm", "Compact spacing", displayValue(" mm"))}
-          <div className="control-heading fw-semibold">Reload fraction</div>
-          <div className="btn-group btn-group-sm" role="group" aria-label="Reload fraction">
+          {renderSlider("packing_pct", t("fuel.packingFraction"), displayValue("%"))}
+          {renderSlider("hm_particle_pct", t("fuel.hmFraction"), displayValue("%"))}
+          {renderSlider("cylinder_diameter_mm", t("fuel.cylinderDiameter"), displayValue(" mm"))}
+          {renderSlider("wall_margin_mm", t("fuel.wallMargin"), displayValue(" mm"))}
+          {renderSlider("compact_spacing_mm", t("fuel.compactSpacing"), displayValue(" mm"))}
+          <div className="control-heading fw-semibold">{t("fuel.reloadFraction")}</div>
+          <div className="btn-group btn-group-sm" role="group" aria-label={t("fuel.reloadFraction")}>
             {RELOAD_FRACTIONS.map((fraction: ReloadFraction) => (
               <Button
                 key={fraction}
@@ -827,8 +838,7 @@ const Explorer: React.FC = () => {
           mixed={mixed}
         />
         <div className="small text-secondary mt-1 mb-3">
-          Two compacts held by a graphite slab with flat top and bottom. The dashed circle is the wall margin, and the
-          kernels are the heavy metal in each particle.
+          {t("fuel.compactDescription")}
         </div>
         <LayerChart
           groups={groups}
@@ -837,13 +847,16 @@ const Explorer: React.FC = () => {
           mixed={mixed}
           only={FUEL_ONLY}
           includeDisk={false}
-          title="Fuel layer"
+          title={t("layers.fuel")}
           shieldModerator={setup.simulation.nsm_material}
         />
         <div className="small text-secondary mt-1">
-          TRISO particles fill {formatNumber((triso.particleInCylinder * 100))}% of each cylinder. Heavy metal is{" "}
-          {formatNumber((triso.hmFraction * 100))}% of the {formatNumber((setup.cylinder_diameter_mm / 10))} cm fuel layer.
-          UO2 / graphite = {Number.isFinite(uo2ToGraphite) ? formatNumber(uo2ToGraphite) : "∞"}.
+          {t("fuel.trisoSummary", {
+            particlePercent: formatNumber((triso.particleInCylinder * 100)),
+            heavyMetalPercent: formatNumber((triso.hmFraction * 100)),
+            thickness: formatNumber((setup.cylinder_diameter_mm / 10)),
+            ratio: Number.isFinite(uo2ToGraphite) ? formatNumber(uo2ToGraphite) : "∞",
+          })}
         </div>
       </Col>
     </Row>
@@ -864,15 +877,15 @@ const Explorer: React.FC = () => {
   const renderEditor = (id: LayerGroupId, title: string) => (
     <LayerEditor
       key={id}
-      title={title}
+      title={layerLabel(id, t)}
       fallback={id === "inner_shield_moderator" ? setup.simulation.nsm_material || "Graphite" : title}
       rows={groups[id]}
-      lines={materialLines(groups[id], specs, mixed, setup.simulation.nsm_material)}
+      lines={materialLines(groups[id], specs, mixed, setup.simulation.nsm_material, translation)}
       onChange={(rows) => setGroupRows(id, rows)}
       single={id === "inner_shield_moderator"}
       note={
         id === "inner_shield_moderator"
-          ? "One material. It fills the inner hole on the fuel-to-TPV chord. The shield moderator on the rotating disc stays its own material."
+          ? t("layers.innerShieldHelp")
           : undefined
       }
     />
@@ -882,14 +895,13 @@ const Explorer: React.FC = () => {
     <div className="designer-layout">
       <div>
         <div className="small text-secondary mb-2">
-          {LAYER_MATCH_NOTE} That thickness is the slice pitch. Drag a handle to reorder a material. The top row is
-          the bottom of the bar.
+          {t("layers.designHelp", { sharedThickness: t("layers.sharedThickness") })}
         </div>
         {renderEditor(editorGroups[0][0], editorGroups[0][1])}
         {layerCm === null && (
           <Alert variant="warning">
-            <Alert.Heading className="h6">Layers must have the same thickness</Alert.Heading>
-            {thicknessWarning(layerTotals)}
+            <Alert.Heading className="h6">{t("layers.matchTitle")}</Alert.Heading>
+            {thicknessWarning(layerTotals, translation)}
           </Alert>
         )}
         {editorGroups.slice(1).map(([id, title]) => renderEditor(id, title))}
@@ -1012,17 +1024,17 @@ const Explorer: React.FC = () => {
     <div className="app-shell">
       <main className="app-main">
         <div className="app-main-header">
-          <h1 className="h5 mb-0">RIMAG simulations</h1>
+          <h1 className="h5 mb-0">{t("common.siteTitle")}</h1>
           <div className="config-toolbar">
             <Form.Select
               size="sm"
               className="config-toolbar-select"
               value={loadedCfg ?? choice}
               disabled={!savedNames.length}
-              aria-label="Saved configuration"
+              aria-label={t("config.savedConfiguration")}
               onChange={(event) => onSelectConfig(event.target.value)}
             >
-              {!savedNames.length && <option value="">Unsaved</option>}
+              {!savedNames.length && <option value="">{t("config.unsaved")}</option>}
               {savedNames.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -1033,7 +1045,7 @@ const Explorer: React.FC = () => {
               size="sm"
               variant="outline-secondary"
               className="config-toolbar-icon"
-              title="Create a new configuration from the current setup"
+              title={t("config.createHint")}
               onClick={() => void onCreate()}
             >
               +
@@ -1041,28 +1053,38 @@ const Explorer: React.FC = () => {
             <Button
               size="sm"
               variant="primary"
-              title={loadedCfg ? `Save ${loadedCfg}` : "Save configuration"}
+              title={loadedCfg ? t("config.saveNamed", { name: loadedCfg }) : t("config.saveConfiguration")}
               onClick={() => void onSave()}
             >
-              Save
+              {t("common.save")}
             </Button>
             {loadedCfg && (
               <Button
                 size="sm"
                 variant="link"
                 className="config-toolbar-delete"
-                title={`Delete ${loadedCfg}`}
+                title={t("config.deleteNamed", { name: loadedCfg })}
                 onClick={() => void onDelete()}
               >
                 ×
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              className="language-switch"
+              aria-label={t(language === "en" ? "common.switchFrench" : "common.switchEnglish")}
+              onClick={() => setLanguage(language === "en" ? "fr" : "en")}
+            >
+              <span lang={language === "en" ? "fr" : "en"}>{language === "en" ? "Français" : "English"}</span>
+            </Button>
           </div>
         </div>
         {notice && (
           <Alert
             variant={notice.kind}
             dismissible
+            closeLabel={t("common.close")}
             className="py-2 px-3 small config-toolbar-notice"
             onClose={() => setNotice(null)}
           >
@@ -1080,7 +1102,7 @@ const Explorer: React.FC = () => {
           className="mb-0 app-main-tabs"
         >
           {TAB_KEYS.map((key) => (
-            <Tab key={key} eventKey={key} title={TAB_LABELS[key]} className="pt-3">
+            <Tab key={key} eventKey={key} title={t(TAB_LABELS[key])} className="pt-3">
               {tabContent[key]}
             </Tab>
           ))}

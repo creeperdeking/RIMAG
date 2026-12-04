@@ -1,4 +1,5 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { Translation } from "../i18n/LanguageProvider";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import ChartHover, { interpolateSeries, type ChartTip } from "./ChartHover";
@@ -25,31 +26,13 @@ import {
   type AirbridgeOperatingPoint,
   type TpvPoint,
 } from "../data/tpvEmpiricalLimits";
-import { MAX_DISK_RPS, buildRimael, resolveStopSeconds, simulateRimaelTrace } from "../../shared/rimaelParams";
+import { MAX_DISK_RPS, buildRimael, resolveStopSeconds, simulateRimaelTrace, type RimaelTrace } from "../../shared/rimaelParams";
 
 /** Disk speed the live slider can set, in revolutions per second. */
 function clampDiskRps(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
   return Math.min(MAX_DISK_RPS, value);
 }
-
-type FuelTrace = {
-  timeS: number[];
-  fuelTempK: number[];
-  fuelTempC: number[];
-  diskTempC?: number[];
-  shellTempC?: number[];
-  section0TempC?: number[];
-  /** Section temperatures. Index 0 is the window that starts at 0°. */
-  sectionTempsC?: number[][];
-  stopTimeS: number;
-  fuelTempStartC: number;
-  fuelArcFrac?: number;
-  tpvArcFrac?: number;
-  fuelHeatingPowerW?: number;
-  reusedBinary: boolean;
-  message: string;
-};
 
 type Props = {
   setup: Setup;
@@ -122,6 +105,7 @@ function TpvModelChart({
   logY?: boolean;
   valueFormat: (v: number) => string;
 }) {
+  const { formatNumber } = useTranslation();
   const width = 520;
   const height = 240;
   const pad = { left: 52, right: 16, top: 28, bottom: 36 };
@@ -227,11 +211,6 @@ function TpvModelChart({
   );
 }
 
-const fixed =
-  (_digits: number, suffix = "") =>
-  (value: number): string =>
-    `${formatNumber(value)}${suffix}`;
-
 function seriesPath(
   xs: number[],
   ys: number[],
@@ -254,14 +233,14 @@ function seriesPath(
   return drawn.length ? `M ${drawn.join(" L ")}` : "";
 }
 
-function formatKineticEnergy(joules: number): string {
+function formatKineticEnergy(joules: number, formatNumber: Translation["formatNumber"]): string {
   if (!(joules >= 0) || !Number.isFinite(joules)) return "—";
-  if (joules >= 1e6) return `${(joules / 1e6).toFixed(2)} MJ`;
-  if (joules >= 1000) return `${(joules / 1000).toFixed(2)} kJ`;
+  if (joules >= 1e6) return `${formatNumber(joules / 1e6, { fractionDigits: 2 })} MJ`;
+  if (joules >= 1000) return `${formatNumber(joules / 1000, { fractionDigits: 2 })} kJ`;
   return `${formatNumber(joules)} J`;
 }
 
-function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
+function sectionSeries(trace: RimaelTrace, sectionIndex: number): number[] {
   const fromAll = trace.sectionTempsC?.[sectionIndex];
   if (fromAll && fromAll.length > 0) return fromAll;
   if (sectionIndex === 0) return trace.section0TempC ?? [];
@@ -269,7 +248,7 @@ function sectionSeries(trace: FuelTrace, sectionIndex: number): number[] {
 }
 
 /** Mean of the section temperatures. The model records this as disk.T_mean. */
-function diskAverageSeries(trace: FuelTrace): number[] {
+function diskAverageSeries(trace: RimaelTrace): number[] {
   if (trace.diskTempC && trace.diskTempC.length === trace.timeS.length) return trace.diskTempC;
   const sections = trace.sectionTempsC;
   if (!sections?.length) return [];
@@ -290,7 +269,8 @@ function diskAverageSeries(trace: FuelTrace): number[] {
   return averages;
 }
 
-function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex: number }) {
+function FuelTempChart({ trace, sectionIndex }: { trace: RimaelTrace; sectionIndex: number }) {
+  const { t, formatNumber } = useTranslation();
   const width = 640;
   const height = 300;
   const pad = { left: 52, right: 16, top: 28, bottom: 36 };
@@ -298,10 +278,10 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
   const plotH = height - pad.top - pad.bottom;
   const { paths, yMin, yMax, xMax } = useMemo(() => {
     const series = [
-      { name: "Fuel", color: "#c2410c", values: trace.fuelTempC },
-      { name: "Disk", color: "#0f766e", values: diskAverageSeries(trace) },
-      { name: `Section ${sectionIndex}`, color: "#7c3aed", values: sectionSeries(trace, sectionIndex) },
-      { name: "Shell", color: "#1d4ed8", values: trace.shellTempC ?? [] },
+      { name: t("geometry.fuel"), color: "#c2410c", values: trace.fuelTempC },
+      { name: t("geometry.disk"), color: "#0f766e", values: diskAverageSeries(trace) },
+      { name: t("thermal.sectionName", { section: sectionIndex }), color: "#7c3aed", values: sectionSeries(trace, sectionIndex) },
+      { name: t("thermal.shell"), color: "#1d4ed8", values: trace.shellTempC ?? [] },
     ].filter((item) => item.values.length === trace.timeS.length && item.values.length > 0);
     const xs = trace.timeS;
     const ys = series.flatMap((item) => item.values);
@@ -346,7 +326,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
   };
 
   return (
-    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel="Fuel, average disk, selected section, and shell temperature vs time" read={read}>
+    <ChartHover viewBox={`0 0 ${width} ${height}`} className="rimael-fuel-chart" ariaLabel={t("thermal.plotDescription")} read={read}>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {paths.map((item, index) => (
         <g key={item.name}>
@@ -389,7 +369,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
         <path key={item.name} d={item.path} fill="none" stroke={item.color} strokeWidth={2} />
       ))}
       <text x={width / 2} y={height - 2} textAnchor="middle" className="rimael-chart-axis">
-        {axisInSeconds ? "time (s)" : "time (min)"}
+        {t(axisInSeconds ? "thermal.timeSeconds" : "thermal.timeMinutes")}
       </text>
       <text
         x={14}
@@ -398,7 +378,7 @@ function FuelTempChart({ trace, sectionIndex }: { trace: FuelTrace; sectionIndex
         className="rimael-chart-axis"
         transform={`rotate(-90 14 ${height / 2})`}
       >
-        temperature (°C)
+        {t("thermal.temperatureAxis")}
       </text>
     </ChartHover>
   );
@@ -429,9 +409,10 @@ const ThermodynamicTab: React.FC<Props> = ({
   reactorDisks,
   onNumericChange,
 }) => {
+  const { t, rich, formatNumber, language } = useTranslation();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [trace, setTrace] = useState<FuelTrace | null>(null);
+  const [trace, setTrace] = useState<RimaelTrace | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [runTimeMin, setRunTimeMin] = useState(() =>
     String(Number.isFinite(setup.rimael_run_min) ? setup.rimael_run_min : 11.67),
@@ -501,7 +482,7 @@ const ThermodynamicTab: React.FC<Props> = ({
       const runMinutes = Number(runTimeMin);
       const rps = clampDiskRps(Number(diskRps));
       if (!(runMinutes > 0)) {
-        setError("Run time must be a positive number of minutes.");
+        setError(t("thermal.invalidDuration"));
         return;
       }
       const stopS = resolveStopSeconds(runMinutes);
@@ -548,7 +529,7 @@ const ThermodynamicTab: React.FC<Props> = ({
   const diskSpeedFields = (id: string) => (
     <>
       <Form.Group controlId={id} className="flex-grow-1" style={{ minWidth: "12rem", maxWidth: "22rem" }}>
-        <Form.Label className="small mb-1">Disk speed {clampDiskRps(Number(diskRps)).toFixed(2)} rev/s</Form.Label>
+        <Form.Label className="small mb-1">{t("thermal.diskSpeed", { speed: formatNumber(clampDiskRps(Number(diskRps)), { fractionDigits: 2 }) })}</Form.Label>
         <Form.Range
           min={0}
           max={MAX_DISK_RPS}
@@ -562,9 +543,10 @@ const ThermodynamicTab: React.FC<Props> = ({
         />
       </Form.Group>
       <div className="small text-secondary pb-1">
-        One disk, <strong>{diskSpin ? formatNumber(diskSpin.massKg) : "—"} kg</strong>
-        {" · kinetic energy "}
-        <strong>{diskSpin ? formatKineticEnergy(diskSpin.energyJ) : "—"}</strong>
+        {rich("thermal.diskEnergy", {
+          mass: <strong>{diskSpin ? formatNumber(diskSpin.massKg) : "—"} kg</strong>,
+          energy: <strong>{diskSpin ? formatKineticEnergy(diskSpin.energyJ, formatNumber) : "—"}</strong>,
+        })}
       </div>
     </>
   );
@@ -574,61 +556,61 @@ const ThermodynamicTab: React.FC<Props> = ({
       <Col>
         <div className="border rounded p-3 bg-white h-100">
           <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 position-relative">
-            <h2 className="h6 mb-0 d-inline-flex align-items-center gap-2">
-              Disk thermal circuit
-              <InfoTip
+            <h2 className="h6 mb-0 d-inline-flex align-items-center gap-2">{t("thermal.diskCircuit")}<InfoTip
                 panel
-                label="Disk thermal circuit"
+                label={t("thermal.diskCircuit")}
                 text={
                   <>
                     <div>
-                      Fuel temperature is the OpenMC fuel temperature and the initial <code>FuelPlate.T</code> of Run
-                      Sim ({Math.round(setup.fuel_temp_c + 273.15)} K). Each of the {RIMAEL_N_SECTIONS} disk sections meets the
-                      fuel, the shield, and the shell only while its window overlaps that arc. Across the helium gap,{" "}
-                      <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>. From the shell to the cells the gap is
-                      vacuum, so that step is radiation only, and the absorbed fraction of the blackbody is{" "}
-                      <code>A ε / (ε + A (1 − ε))</code>.
+                      {rich("thermal.circuitDescription", {
+                        fuelVariable: <code>FuelPlate.T</code>,
+                        fuelTemp: Math.round(setup.fuel_temp_c + 273.15),
+                        sections: RIMAEL_N_SECTIONS,
+                        heliumTransfer: <code>Q = σ Gr (T_hot⁴ − T_cold⁴) + k_He A ΔT / d</code>,
+                        absorptance: <code>A ε / (ε + A (1 − ε))</code>,
+                      })}
                     </div>
                     <div className="mt-2">
-                      Graphite ρ={(GRAPHITE_DENSITY_KG_M3 / 1000).toFixed(2)} g/cm³, cₚ={GRAPHITE_CP_J_KG_K} J/(kg·K),
-                      k={GRAPHITE_K_W_M_K} W/(m·K). Void gaps excluded from thicknesses.
+                      {t("thermal.graphiteData", {
+                        density: formatNumber(GRAPHITE_DENSITY_KG_M3 / 1000, { fractionDigits: 2 }),
+                        capacity: GRAPHITE_CP_J_KG_K,
+                        conductivity: GRAPHITE_K_W_M_K,
+                      })}
                       <br />
-                      Fuel plate: area <strong>{formatNumber(fuelAreaM2)} m²</strong>, stack{" "}
-                      <strong>{formatNumber(fuelThicknessCm)} cm</strong> →{" "}
-                      <code>FuelPlate.C = ρ·A·t·cₚ = {formatNumber(fuelThermal.heatCapacity)} J/K</code> (m=
-                      {formatNumber(fuelThermal.massKg)} kg).
+                      {rich("thermal.fuelCapacity", {
+                        area: <strong>{formatNumber(fuelAreaM2)} m²</strong>,
+                        thickness: <strong>{formatNumber(fuelThicknessCm)} cm</strong>,
+                        formula: <code>FuelPlate.C = ρ·A·t·cₚ = {formatNumber(fuelThermal.heatCapacity)} J/K</code>,
+                        mass: formatNumber(fuelThermal.massKg),
+                      })}
                       <br />
-                      Disk: area <strong>{formatNumber(diskAreaM2)} m²</strong>, solid{" "}
-                      <strong>{formatNumber(diskThicknessCm)} cm</strong>, {RIMAEL_N_SECTIONS} sectors →{" "}
-                      <code>
-                        C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {formatNumber(diskThermal.heatCapacitySection)} J/K
-                      </code>
-                      {" · "}
-                      <code>G = {formatNumber(diskThermal.throughThicknessG)} W/K</code>.
+                      {rich("thermal.diskCapacity", {
+                        area: <strong>{formatNumber(diskAreaM2)} m²</strong>,
+                        thickness: <strong>{formatNumber(diskThicknessCm)} cm</strong>,
+                        sectors: RIMAEL_N_SECTIONS,
+                        capacity: <code>C_sec = ρ·A·t·cₚ / {RIMAEL_N_SECTIONS} = {formatNumber(diskThermal.heatCapacitySection)} J/K</code>,
+                        conductance: <code>G = {formatNumber(diskThermal.throughThicknessG)} W/K</code>,
+                      })}
                       <br />
-                      Shield: disk-facing reflector <strong>{formatNumber(reflectorAreaM2)} m²</strong> ×{" "}
-                      <strong>{formatNumber(reflectorThicknessCm)} cm</strong>, moderator{" "}
-                      <strong>{formatNumber(moderatorAreaM2)} m²</strong> ×{" "}
-                      <strong>{formatNumber(moderatorThicknessCm)} cm</strong>, absorber{" "}
-                      <strong>{formatNumber(absorberAreaM2)} m²</strong> ×{" "}
-                      <strong>{formatNumber(absorberThicknessCm)} cm</strong>, all at graphite ρ·cₚ →{" "}
-                      <code>Shield.C = ρ·Σ(A·t)·cₚ = {formatNumber(shieldThermal.heatCapacity)} J/K</code> (m=
-                      {formatNumber(shieldThermal.massKg)} kg). The disk radiates to that area with the disk emissivity,
-                      and conducts across the same helium gaps as the fuel and the shell. Exchange is on only while
-                      a whole section lies on a shield arc, in both directions, and the flux is raised during that
-                      full view so a revolution moves the same heat as partial overlap would have.
+                      {rich("thermal.shieldCapacity", {
+                        reflector: <strong>{formatNumber(reflectorAreaM2)} m² × {formatNumber(reflectorThicknessCm)} cm</strong>,
+                        moderator: <strong>{formatNumber(moderatorAreaM2)} m² × {formatNumber(moderatorThicknessCm)} cm</strong>,
+                        absorber: <strong>{formatNumber(absorberAreaM2)} m² × {formatNumber(absorberThicknessCm)} cm</strong>,
+                        formula: <code>Shield.C = ρ·Σ(A·t)·cₚ = {formatNumber(shieldThermal.heatCapacity)} J/K</code>,
+                        mass: formatNumber(shieldThermal.massKg),
+                      })} {t("thermal.shieldExchange")}
                       <br />
-                      Circuit arcs from Geometry: fuel{" "}
-                      <strong>{(100 * circuitArcs.fuelArcFrac).toFixed(1)}%</strong>, TPV{" "}
-                      <strong>{(100 * circuitArcs.tpvArcFrac).toFixed(1)}%</strong>, each shield{" "}
-                      <strong>{(100 * circuitArcs.shield1ArcFrac).toFixed(1)}%</strong> → Modelica{" "}
-                      <code>fuel_arc_frac</code> / <code>tpv_arc_frac</code> / <code>shield*_arc_frac</code>.
+                      {rich("thermal.geometryArcs", {
+                        fuel: formatNumber(100 * circuitArcs.fuelArcFrac, { fractionDigits: 1 }),
+                        tpv: formatNumber(100 * circuitArcs.tpvArcFrac, { fractionDigits: 1 }),
+                        shield: formatNumber(100 * circuitArcs.shield1ArcFrac, { fractionDigits: 1 }),
+                        variables: <><code>fuel_arc_frac</code> / <code>tpv_arc_frac</code> / <code>shield*_arc_frac</code></>,
+                      })}
                       <br />
-                      Fuel heating (one disk × one slice):{" "}
-                      <code>
-                        P0 = 2·ρ·10·A_tpv / η = {(fuelHeatingPowerW / 1000).toFixed(1)} kWth
-                      </code>{" "}
-                      (A_tpv={formatNumber(tpvAreaM2)} m²).
+                      {rich("thermal.fuelHeating", {
+                        formula: <code>P0 = 2·ρ·10·A_tpv / η = {formatNumber(fuelHeatingPowerW / 1000, { fractionDigits: 1 })} kWth</code>,
+                        area: formatNumber(tpvAreaM2),
+                      })}
                     </div>
                   </>
                 }
@@ -641,7 +623,7 @@ const ThermodynamicTab: React.FC<Props> = ({
             mountOnEnter
             unmountOnExit={false}
           >
-            <Tab eventKey="live" title="Live reactor">
+            <Tab eventKey="live" title={t("live.title")}>
               <LiveReactorPanel
             speedControl={diskSpeedFields("live-disk-rps")}
             geometryBody={{
@@ -689,11 +671,11 @@ const ThermodynamicTab: React.FC<Props> = ({
             batchRunning={running}
               />
             </Tab>
-            <Tab eventKey="static" title="Static sim">
+            <Tab eventKey="static" title={t("thermal.static")}>
               <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-2 position-relative">
                 <div className="d-flex flex-wrap align-items-end gap-3">
                   <Form.Group controlId="run-time-min">
-                    <Form.Label className="small mb-1">Run time (min)</Form.Label>
+                    <Form.Label className="small mb-1">{t("thermal.duration")}</Form.Label>
                     <Form.Control
                       size="sm"
                       type="number"
@@ -714,40 +696,37 @@ const ThermodynamicTab: React.FC<Props> = ({
                 </div>
                 <div className="d-flex align-items-center gap-2">
                   <Form.Label htmlFor="disk-section-select" className="small mb-0 text-nowrap">
-                    Disk section
+                    {t("thermal.section")}
                   </Form.Label>
                   <Form.Select
                     id="disk-section-select"
                     size="sm"
-                    aria-label="Disk section to display"
+                    aria-label={t("thermal.selectSection")}
                     style={{ width: "11rem" }}
                     value={sectionIndex}
                     onChange={(event) => onNumericChange?.("rimael_section", Number(event.target.value))}
                   >
                     {Array.from({ length: RIMAEL_N_SECTIONS }, (_, index) => (
                       <option key={index} value={index}>
-                        Section {index} · {index * (360 / RIMAEL_N_SECTIONS)}°
+                        {t("thermal.sectionAngle", { section: index, angle: index * (360 / RIMAEL_N_SECTIONS) })}
                       </option>
                     ))}
                   </Form.Select>
                   <InfoTip
                     panel
-                    label="Static sim"
+                    label={t("thermal.static")}
                     text={
                       <>
-                        Runs <code>RIMAEL.Reactor</code> from this operating point. Helium conduction stays on,
-                        including on the shield arcs. Each shield arc has its own share of the graphite mass and starts at the disk
-                        temperature. The vacuum shell is its own node, and the cells at{" "}
-                        {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C take the air-bridge absorption. The disk turns at
-                        the speed above for the whole run. The menu picks which of the {RIMAEL_N_SECTIONS} sections is drawn.
-                        Section 0 is the window that starts at 0°, on the fuel. While the disk turns, every section
-                        spends the same share of the turn on each arc, so it stays near the disk mean. The integration
-                        runs in this browser.
+                        {rich("thermal.staticDescription", {
+                          model: <code>RIMAEL.Reactor</code>,
+                          cellTemp: (TPV_CELL_TEMP_K - 273.15).toFixed(0),
+                          sections: RIMAEL_N_SECTIONS,
+                        })}
                       </>
                     }
                   />
                   <Button size="sm" variant="primary" disabled={running} onClick={() => void onRunRim()}>
-                    {running ? "Running…" : "Run Sim"}
+                    {running ? t("common.running") : t("thermal.run")}
                   </Button>
                 </div>
               </div>
@@ -759,25 +738,34 @@ const ThermodynamicTab: React.FC<Props> = ({
               {trace && (
                 <>
                   <div className="small text-secondary mb-2">
-                    {trace.message}
-                    {" · "}
-                    {trace.timeS.length} samples · final{" "}
-                    {formatNumber(trace.fuelTempC[trace.fuelTempC.length - 1])} °C at {formatNumber(trace.stopTimeS)} s
+                    {t("thermal.traceResult", {
+                    message: t("thermal.traceDetails", {
+                      duration: formatNumber(trace.stopTimeS / 60, { fractionDigits: 2 }),
+                      speed: formatNumber(trace.thermalSummary.speed),
+                      power: formatNumber(trace.fuelHeatingPowerW / 1000),
+                      shell: formatNumber(trace.thermalSummary.shellTempC),
+                      arc: formatNumber(100 * trace.fuelArcFrac, { fractionDigits: 1 }),
+                      fuelConductance: formatNumber(trace.thermalSummary.fuelConductance, { fractionDigits: 2 }),
+                      shellConductance: formatNumber(trace.thermalSummary.shellConductance, { fractionDigits: 2 }),
+                      shieldConductance: formatNumber(trace.thermalSummary.shieldConductance, { fractionDigits: 2 }),
+                      radiativeConductance: trace.thermalSummary.shieldRadiation.toExponential(3).replace(".", language === "fr" ? "," : "."),
+                      shieldCapacity: formatNumber(trace.thermalSummary.shieldCapacity),
+                    }), samples: trace.timeS.length, temp: formatNumber(trace.fuelTempC[trace.fuelTempC.length - 1]), time: formatNumber(trace.stopTimeS) })}
                   </div>
                   <FuelTempChart trace={trace} sectionIndex={sectionIndex} />
                   {sectionSeries(trace, sectionIndex).length === 0 && (
                     <div className="small text-secondary mt-2">
-                      This run did not record section {sectionIndex}. Run Sim again to load all {RIMAEL_N_SECTIONS}.
+                      {t("thermal.missingSection", { section: sectionIndex, count: RIMAEL_N_SECTIONS })}
                     </div>
                   )}
                 </>
               )}
               {!trace && !running && !error && (
-                <div className="small text-secondary">Click Run Sim to simulate and plot fuel temperature.</div>
+                <div className="small text-secondary">{t("thermal.runPrompt")}</div>
               )}
               {running && (
                 <div className="small text-secondary">
-                  Integrating… {progress == null ? "" : `${Math.round(progress * 100)}%`}
+                  {t("thermal.integrating", { progress: progress == null ? "" : `${Math.round(progress * 100)}%` })}
                 </div>
               )}
             </Tab>
@@ -788,7 +776,7 @@ const ThermodynamicTab: React.FC<Props> = ({
   );
 };
 
-export const ThermophotovoltaicsTab: React.FC<Props> = ({
+export const ThermophotovoltaicsTab: React.FC<Omit<Props, "reactorPowerKw" | "reactorElectricKw" | "reactorDisks">> = ({
   setup,
   fuelGapCm,
   tpvGapCm,
@@ -796,6 +784,11 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
   renderSlider,
   onNumericChange,
 }) => {
+  const { t, rich, formatNumber, language } = useTranslation();
+  const fixed =
+    (_digits: number, suffix = "") =>
+    (value: number): string =>
+      `${formatNumber(value)}${suffix}`;
   const cellIndex = setup.tpv_airbridge_cell;
   const coverage = cellCoverageFraction(setup.tpv_cell_coverage_pct);
   const curves = useMemo(
@@ -813,31 +806,32 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
     <Row className="g-4">
       <Col lg={5}>
         <div className="border rounded p-3 bg-white h-100">
-          <h2 className="h6 mb-3">TPV and fuel temperature</h2>
+          <h2 className="h6 mb-3">{t("tpv.temperatureTitle")}</h2>
           <p className="small text-secondary mb-3">
-            Fuel temperature is fixed. Cell coverage scales the absorbed heat and electrical power density
-            averaged over the TPV area. Efficiency is the fraction of absorbed cell heat converted to electricity.
+            {t("tpv.coverageExplanation")}
           </p>
-          {renderSlider("fuel_temp_c", "Fuel temperature (°C)", fixed(0))}
-          {renderSlider("fuel_emissivity", "Fuel emissivity", fixed(2))}
-          {renderSlider("disk_emissivity", "Disk emissivity", fixed(2))}
-          {renderSlider("shell_emissivity", "Vacuum shell emissivity", fixed(2))}
-          {renderSlider("tpv_cell_coverage_pct", "Cell coverage of TPV area", fixed(0, "%"))}
+          {renderSlider("fuel_temp_c", t("thermal.fuelTemp"), fixed(0))}
+          {renderSlider("fuel_emissivity", t("thermal.fuelEmissivity"), fixed(2))}
+          {renderSlider("disk_emissivity", t("thermal.diskEmissivity"), fixed(2))}
+          {renderSlider("shell_emissivity", t("thermal.shellEmissivity"), fixed(2))}
+          {renderSlider("tpv_cell_coverage_pct", t("tpv.cellCoverage"), fixed(0, "%"))}
           <div className="small mb-2">
-            Power density <strong>{formatNumber(powerDensity)} W/cm²</strong>
-            <span className="text-secondary"> · efficiency </span>
-            <strong>{formatNumber(operatingPoint.efficiencyPct)}%</strong>
-            <span className="text-secondary"> · conduction </span>
-            <strong
-              title="Share of the fuel-to-cell path carried by helium conduction. The same heat crosses the fuel gap, the disk gap, and the vacuum gap, and the vacuum gap adds none."
+            {rich("tpv.operatingMetrics", {
+              power: <strong>{formatNumber(powerDensity)} W/cm²</strong>,
+              efficiencyLabel: <span className="text-secondary">{t("tpv.efficiencyDetail")}</span>,
+              efficiency: <strong>{formatNumber(operatingPoint.efficiencyPct)}%</strong>,
+              conductionLabel: <span className="text-secondary">{t("tpv.conductionDetail")}</span>,
+              conduction: <strong
+              title={t("tpv.conductionHint")}
             >
               {((100 * (operatingPoint.conductionShareFuel + operatingPoint.conductionShareDisk)) / 3).toFixed(1)}%
-            </strong>
+            </strong>,
+            })}
           </div>
 
           <div className="mt-3 pt-3 border-top">
-            <h3 className="h6 mb-2">Air-bridge TPV cells (Roy-Layinde et al.)</h3>
-            <div className="btn-group btn-group-sm mb-3" role="group" aria-label="Air-bridge band gap">
+            <h3 className="h6 mb-2">{t("tpv.airBridgeCells")}</h3>
+            <div className="btn-group btn-group-sm mb-3" role="group" aria-label={t("tpv.bandGap")}>
               {AIRBRIDGE_CELLS.map((cell) => (
                 <Button
                   key={cell.id}
@@ -845,40 +839,44 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
                   variant={cellIndex === cell.index ? "primary" : "outline-primary"}
                   onClick={() => onNumericChange?.("tpv_airbridge_cell", cell.index)}
                 >
-                  {cell.label}
+                  {language === "fr" ? cell.label.replace(".", ",") : cell.label}
                 </Button>
               ))}
             </div>
             <p className="small text-secondary mb-2">
-              Reflected light returns to the shell, so the shell emissivity and the measured absorptance set the
-              intensity in the gap. The gap is closed, so the view factor is 1. The 0.90 and 1.10 files integrate at
-              0.88 and 1.08 eV. The mark is the vacuum-shell temperature the cells see.
+              {t("tpv.shellExplanation")}
             </p>
             <div className="small mb-2">
-              Fuel <strong>{formatNumber(setup.fuel_temp_c)} °C</strong>
-              <span className="text-secondary">
-                {" "}
-                supplies {formatNumber(operatingPoint.heatW * coverage / 1000)} kWth at this cell coverage. The same heat crosses the disk and is what the
-                cell absorbs.
-              </span>
+              {rich("tpv.fuelPoint", {
+                temperature: <strong>{formatNumber(setup.fuel_temp_c)} °C</strong>,
+                detail: <span className="text-secondary">
+                {t("tpv.fuelPointDetail", { power: formatNumber(operatingPoint.heatW * coverage / 1000) })}
+              </span>,
+              })}
             </div>
             <div className="small mb-2">
-              Disk <strong>{formatNumber(operatingPoint.diskTempC)} °C</strong>
-              <span className="text-secondary">
-                {" "}
-                ({(operatingPoint.diskTempC - emitterTempC).toFixed(0)} °C above the shell,{" "}
-                {Math.round(100 * operatingPoint.conductionShareDisk)}% of the heat by conduction across{" "}
-                {formatNumber(tpvGapCm)} cm of helium).
-              </span>
+              {rich("tpv.diskPoint", {
+                temperature: <strong>{formatNumber(operatingPoint.diskTempC)} °C</strong>,
+                detail: <span className="text-secondary">
+                {t("tpv.diskPointDetail", {
+                  difference: formatNumber(operatingPoint.diskTempC - emitterTempC, { fractionDigits: 0 }),
+                  share: Math.round(100 * operatingPoint.conductionShareDisk),
+                  gap: formatNumber(tpvGapCm),
+                })}
+              </span>,
+              })}
             </div>
             <div className="small mb-0">
-              Shell <strong>{formatNumber(emitterTempC)} °C</strong>
-              <span className="text-secondary">
-                {" "}
-                radiates in vacuum onto the cells at {(TPV_CELL_TEMP_K - 273.15).toFixed(0)} °C. Across the{" "}
-                {formatNumber(fuelGapCm)} cm fuel gap, conduction carries{" "}
-                {Math.round(100 * operatingPoint.conductionShareFuel)}% of the heat.
-              </span>
+              {rich("tpv.shellPoint", {
+                temperature: <strong>{formatNumber(emitterTempC)} °C</strong>,
+                detail: <span className="text-secondary">
+                {t("tpv.shellPointDetail", {
+                  cellTemp: (TPV_CELL_TEMP_K - 273.15).toFixed(0),
+                  gap: formatNumber(fuelGapCm),
+                  share: Math.round(100 * operatingPoint.conductionShareFuel),
+                })}
+              </span>,
+              })}
             </div>
           </div>
         </div>
@@ -886,7 +884,10 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
       <Col lg={7}>
         <div className="border rounded p-3 bg-white h-100">
           <TpvModelChart
-            title={`Efficiency — ${curves.label} · ε ${formatNumber(setup.shell_emissivity)}`}
+            title={t("tpv.efficiencyChart", {
+              cell: language === "fr" ? curves.label.replace(".", ",") : curves.label,
+              emissivity: formatNumber(setup.shell_emissivity),
+            })}
             yLabel="η (%)"
             points={curves.efficiency}
             color={curves.color}
@@ -896,7 +897,10 @@ export const ThermophotovoltaicsTab: React.FC<Props> = ({
             valueFormat={(v) => formatNumber(v)}
           />
           <TpvModelChart
-            title={`Power density — ${curves.label} · ε ${formatNumber(setup.shell_emissivity)}`}
+            title={t("tpv.powerChart", {
+              cell: language === "fr" ? curves.label.replace(".", ",") : curves.label,
+              emissivity: formatNumber(setup.shell_emissivity),
+            })}
             yLabel="P (W/cm²)"
             points={coveredPower}
             color={curves.color}

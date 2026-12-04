@@ -1,4 +1,6 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { MessageKey } from "../i18n/catalog";
+import { queueLabel, simulationStatus } from "../i18n/simulationLabels";
 import React, {
   forwardRef,
   memo,
@@ -148,7 +150,7 @@ type SimQueue = {
 
 type QueueModalState = {
   mode: QueueModalMode;
-  title: string;
+  title: MessageKey;
   itemId: string | null;
   simulation: QueuedSimulationInput;
   /** Disks this queue item builds. A new append starts at 1. */
@@ -208,7 +210,6 @@ function stamp(at?: string): string {
   return when.toLocaleTimeString("en-GB", { hour12: false });
 }
 
-const LOG_PLACEHOLDER = "Append a run to stream RIMAG stdout here.";
 /** Paint the console at this pace. Autorefine can emit thousands of lines a second. */
 const LOG_FLUSH_MS = 100;
 /** Fold the pending queue into the capped tail before it grows without bound. */
@@ -227,6 +228,7 @@ type LiveLogView = {
 
 const LiveLog = memo(
   forwardRef<LiveLogHandle>(function LiveLog(_props, ref) {
+    const { t, locale } = useTranslation();
     const nodeRef = useRef<HTMLPreElement>(null);
     const stickRef = useRef(true);
     const scrollRef = useRef(0);
@@ -234,12 +236,12 @@ const LiveLog = memo(
     const pendingRef = useRef<string[]>([]);
     const timerRef = useRef<number | null>(null);
     const epochRef = useRef(0);
-    const [view, setView] = useState<LiveLogView>({ text: LOG_PLACEHOLDER, dropped: 0 });
+    const [view, setView] = useState<LiveLogView>({ text: "", dropped: 0 });
 
     const paint = () => {
       const lines = bufferRef.current.lines;
       setView({
-        text: lines.length === 0 ? LOG_PLACEHOLDER : lines.join("\n"),
+        text: lines.join("\n"),
         dropped: bufferRef.current.dropped,
       });
     };
@@ -280,7 +282,7 @@ const LiveLog = memo(
         bufferRef.current = createLiveLogBuffer();
         stickRef.current = true;
         scrollRef.current = 0;
-        setView({ text: LOG_PLACEHOLDER, dropped: 0 });
+        setView({ text: "", dropped: 0 });
       },
       text() {
         if (pendingRef.current.length > 0) {
@@ -289,10 +291,10 @@ const LiveLog = memo(
         }
         const { lines, dropped } = bufferRef.current;
         if (lines.length === 0) return "";
-        const note = dropped > 0 ? `… ${dropped} earlier lines hidden\n` : "";
+        const note = dropped > 0 ? t("simulation.logClipboardTail", { count: dropped.toLocaleString(locale) }) + "\n" : "";
         return note + lines.join("\n");
       },
-    }), []);
+    }), [locale, t]);
 
     useEffect(
       () => () => {
@@ -319,23 +321,26 @@ const LiveLog = memo(
       <>
         {view.dropped > 0 && (
           <div className="small text-secondary mb-1">
-            Showing the last {MAX_LIVE_LOG_LINES.toLocaleString()} lines.{" "}
-            {view.dropped.toLocaleString()} earlier lines are hidden.
+            {t("simulation.logTail", {
+              limit: MAX_LIVE_LOG_LINES.toLocaleString(locale),
+              hidden: view.dropped.toLocaleString(locale),
+            })}
           </div>
         )}
         <pre ref={nodeRef} className="simulation-output mb-0" onScroll={noteScroll}>
-          {view.text}
+          {view.text ? <span lang="en">{view.text}</span> : t("simulation.logPlaceholder")}
         </pre>
       </>
     );
   }),
 );
 
-function formatKeff(value: number | null, uncertainty: number | null): string {
+function formatKeff(value: number | null, uncertainty: number | null, locale: string): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  const k = value.toFixed(5);
+  const display = new Intl.NumberFormat(locale, { minimumFractionDigits: 5, maximumFractionDigits: 5 });
+  const k = display.format(value);
   if (uncertainty == null || !Number.isFinite(uncertainty)) return k;
-  return `${k} ± ${uncertainty.toFixed(5)}`;
+  return `${k} ± ${display.format(uncertainty)}`;
 }
 
 function parseKeffFromLine(line: string, prev: KeffLive): KeffLive | null {
@@ -386,6 +391,8 @@ function parseKeffFromLine(line: string, prev: KeffLive): KeffLive | null {
 }
 
 const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultThermalPowerMw = null }) => {
+  const translation = useTranslation();
+  const { t, rich, locale, formatNumber } = translation;
   const [running, setRunning] = useState(false);
   const [hasOutput, setHasOutput] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -534,7 +541,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         running?: boolean;
       };
       if (!response.ok) {
-        setError(data.error || `Append failed (${response.status})`);
+        setError(data.error || t("simulation.appendFailed", { status: response.status }));
         return false;
       }
       if (data.queue) setQueue(data.queue);
@@ -584,7 +591,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         running?: boolean;
       };
       if (!response.ok) {
-        setFastError(data.error || `Append failed (${response.status})`);
+        setFastError(data.error || t("simulation.appendFailed", { status: response.status }));
         return;
       }
       if (data.queue) setQueue(data.queue);
@@ -657,7 +664,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         : inherited;
     setQueueModal({
       mode: "append",
-      title: "Append run",
+      title: "simulation.appendRun",
       itemId: null,
       columns,
       simulation: { ...seeded, thermal_power_mw: thermal, ww_mesh_cm: meshCm },
@@ -680,7 +687,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     const editable = full.status === "queued";
     setQueueModal({
       mode: editable ? "edit" : "view",
-      title: editable ? "Edit queued run" : full.status === "running" ? "Running run" : "Past run",
+      title: editable ? "simulation.editRun" : full.status === "running" ? "simulation.runningRun" : "simulation.pastRun",
       itemId: full.id,
       columns: columnsOfItem(full),
       simulation: simulationRaw,
@@ -704,7 +711,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       if (queueModal.mode === "append") {
         const ok = await appendWith(simulation, columns);
         if (!ok) {
-          setQueueModalError("Could not append this run.");
+          setQueueModalError(t("simulation.couldNotAppend"));
           return;
         }
         setQueueModal(null);
@@ -721,7 +728,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         );
         const data = (await response.json()) as { error?: string; queue?: SimQueue };
         if (!response.ok) {
-          setQueueModalError(data.error || `Save failed (${response.status})`);
+          setQueueModalError(data.error || t("simulation.saveFailed", { status: response.status }));
           return;
         }
         if (data.queue) setQueue(data.queue);
@@ -742,7 +749,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       });
       const data = (await response.json()) as SimQueue & { error?: string };
       if (!response.ok) {
-        setError(data.error || `Remove failed (${response.status})`);
+        setError(data.error || t("simulation.removeFailed", { status: response.status }));
         return;
       }
       setQueue(data);
@@ -760,7 +767,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       });
       const data = (await response.json()) as SimQueue & { error?: string };
       if (!response.ok) {
-        setError(data.error || `Reorder failed (${response.status})`);
+        setError(data.error || t("simulation.reorderFailed", { status: response.status }));
         return;
       }
       setQueue(data);
@@ -770,11 +777,11 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   };
 
   const onStop = async () => {
-    append("Stop requested…");
+    append(t("simulation.stopRequested"));
     try {
       const response = await fetch("/api/simulation/stop", { method: "POST" });
       const data = (await response.json()) as { stopped?: boolean };
-      if (!data.stopped) append("No running simulation to stop.");
+      if (!data.stopped) append(t("simulation.nothingToStop"));
     } catch (err: unknown) {
       append(err instanceof Error ? err.message : String(err));
     }
@@ -795,7 +802,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         error?: string;
       };
       if (!response.ok) {
-        setError(data.error || `Pause failed (${response.status})`);
+        setError(data.error || t("simulation.pauseFailed", { status: response.status }));
         return;
       }
       setQueuePaused(Boolean(data.paused));
@@ -847,23 +854,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     .slice()
     .reverse();
 
-  const queueStatusLabel = (status: QueueItemStatus) => {
-    switch (status) {
-      case "running":
-        return "running";
-      case "queued":
-        return "queued";
-      case "done":
-        return "done";
-      case "failed":
-        return "failed";
-      case "cancelled":
-        return "stopped";
-      default:
-        return status;
-    }
-  };
-
   const moveQueued = (fromId: string, toId: string) => {
     if (fromId === toId) return;
     const ids = queuedItems.map((item) => item.id);
@@ -881,15 +871,16 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       <Col lg={4}>
         <div className="border rounded p-3 bg-white h-100 d-flex flex-column simulation-queue-card">
           <div className="d-flex justify-content-between align-items-baseline mb-2">
-            <h2 className="h6 mb-0">Run queue</h2>
+            <h2 className="h6 mb-0">{t("simulation.queue")}</h2>
             <span className="small text-secondary">
-              {runningItems.length + queuedItems.length} active
-              {queuePaused ? " · paused" : ""}
+              {t("simulation.activeCount", {
+                count: runningItems.length + queuedItems.length,
+                pause: queuePaused ? t("simulation.pausedSuffix") : "",
+              })}
             </span>
           </div>
           <p className="small text-secondary mb-2">
-            Runs <code>simulation_app_slice.py</code> in Docker with the current calculator geometry.
-            Append configures each job.
+            {rich("simulation.queueHelp", { script: <code>simulation_app_slice.py</code> })}
           </p>
           <ol className="simulation-run-list-items list-unstyled mb-2 flex-grow-1">
             {runningItems.map((item, index) => (
@@ -902,9 +893,9 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                   <span className="simulation-run-list-index font-monospace">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <span className="simulation-run-list-label">{item.label}</span>
+                  <span className="simulation-run-list-label">{queueLabel(item, translation)}</span>
                   <span className={`simulation-run-list-status status-${item.status}`}>
-                    {queueStatusLabel(item.status)}
+                    {simulationStatus(item.status, t)}
                   </span>
                 </button>
               </li>
@@ -933,15 +924,15 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                     <span className="simulation-run-list-index font-monospace">
                       {String(runningItems.length + index + 1).padStart(2, "0")}
                     </span>
-                    <span className="simulation-run-list-label">{item.label}</span>
+                    <span className="simulation-run-list-label">{queueLabel(item, translation)}</span>
                     <span className={`simulation-run-list-status status-${item.status}`}>
-                      {queueStatusLabel(item.status)}
+                      {simulationStatus(item.status, t)}
                     </span>
                   </button>
                   <button
                     type="button"
                     className="simulation-run-list-remove"
-                    aria-label={`Remove ${item.label}`}
+                    aria-label={t("simulation.remove", { run: queueLabel(item, translation) })}
                     onClick={(event) => void onRemoveQueued(item.id, event)}
                   >
                     ×
@@ -950,15 +941,15 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
               </li>
             ))}
             {runningItems.length === 0 && queuedItems.length === 0 && (
-              <li className="small text-secondary px-1">No active runs. Append one below.</li>
+              <li className="small text-secondary px-1">{t("simulation.emptyQueue")}</li>
             )}
           </ol>
           {pastItems.length > 0 && (
             <div className="simulation-run-list-past mb-2">
-              <div className="small text-secondary mb-1">Past simulations</div>
+              <div className="small text-secondary mb-1">{t("simulation.pastRuns")}</div>
               <ol className="simulation-run-list-items list-unstyled mb-0">
                 {pastItems.map((item) => {
-                  const ended = formatEndedAt(item.finishedAt);
+                  const ended = formatEndedAt(item.finishedAt, locale);
                   return (
                     <li key={item.id}>
                       <button
@@ -968,13 +959,13 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                       >
                         <span className="simulation-run-list-index font-monospace">·</span>
                         <span className="simulation-run-list-label">
-                          <span className="simulation-run-list-title">{item.label}</span>
+                          <span className="simulation-run-list-title">{queueLabel(item, translation)}</span>
                           {ended && (
-                            <span className="simulation-run-list-ended">ended {ended}</span>
+                            <span className="simulation-run-list-ended">{t("simulation.ended", { date: ended })}</span>
                           )}
                         </span>
                         <span className={`simulation-run-list-status status-${item.status}`}>
-                          {queueStatusLabel(item.status)}
+                          {simulationStatus(item.status, t)}
                         </span>
                       </button>
                     </li>
@@ -985,7 +976,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
           )}
           <div className="d-flex flex-wrap gap-2 mt-auto pt-2">
             <Button variant="primary" size="sm" onClick={openAppendModal}>
-              Append
+              {t("simulation.append")}
             </Button>
             <Button
               variant="outline-primary"
@@ -995,7 +986,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                 setFastOpen(true);
               }}
             >
-              Fast simulation
+              {t("slab.title")}
             </Button>
             <Button
               variant="outline-danger"
@@ -1003,7 +994,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
               disabled={!running}
               onClick={() => void onStop()}
             >
-              Stop
+              {t("common.stop")}
             </Button>
             <Button
               variant={queuePaused ? "warning" : "outline-secondary"}
@@ -1011,11 +1002,11 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
               onClick={() => void onTogglePause()}
               title={
                 queuePaused
-                  ? "Resume auto-starting the next queued run"
-                  : "Keep the current run, but do not start the next ones"
+                  ? t("simulation.resumeHint")
+                  : t("simulation.pauseHint")
               }
             >
-              {queuePaused ? "Resume" : "Pause"}
+              {t(queuePaused ? "common.resume" : "common.pause")}
             </Button>
           </div>
           {error && (
@@ -1029,11 +1020,11 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       <Col lg={8}>
         <div className="border rounded p-3 bg-white h-100 d-flex flex-column simulation-output-card">
           <div className="d-flex justify-content-between align-items-baseline mb-2">
-            <h2 className="h6 mb-0">Simulation output</h2>
+            <h2 className="h6 mb-0">{t("simulation.output")}</h2>
             <div className="d-flex align-items-center gap-2">
               <span className="small text-secondary">
-                {running ? "live" : hasOutput ? "idle" : "empty"}
-                {queuePaused ? " · queue paused" : ""}
+                {t(running ? "simulation.liveOutput" : hasOutput ? "simulation.idleOutput" : "simulation.emptyOutput")}
+                {queuePaused ? t("simulation.queuePausedSuffix") : ""}
               </span>
               <Button
                 variant="outline-secondary"
@@ -1041,7 +1032,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                 disabled={!hasOutput}
                 onClick={() => void onCopyOutput()}
               >
-                {copied ? "Copied" : "Copy"}
+                {t(copied ? "common.copied" : "common.copy")}
               </Button>
               <Button
                 variant="outline-secondary"
@@ -1049,7 +1040,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                 disabled={running || !hasOutput}
                 onClick={onClear}
               >
-                Clear
+                {t("common.clear")}
               </Button>
             </div>
           </div>
@@ -1059,31 +1050,36 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                 <div className="simulation-keff-value">
                   <span className="simulation-keff-label">keff</span>{" "}
                   <span className="font-monospace fw-semibold">
-                    {formatKeff(keffLive.value, keffLive.uncertainty)}
+                    {formatKeff(keffLive.value, keffLive.uncertainty, locale)}
                   </span>
                   {keffLive.uncertainty == null && keffLive.value != null && keffLive.phase === "inactive" && (
-                    <span className="small text-secondary ms-2">inactive (no σ yet)</span>
+                    <span className="small text-secondary ms-2">{t("simulation.inactiveKeff")}</span>
                   )}
                   {keffLive.source === "final" && (
-                    <span className="small text-secondary ms-2">final</span>
+                    <span className="small text-secondary ms-2">{t("simulation.final")}</span>
                   )}
                 </div>
                 <div className="small text-secondary font-monospace">
                   {keffLive.batch != null && keffLive.totalBatches != null && (
                     <>
-                      batch {keffLive.batch}/{keffLive.totalBatches}
-                      {keffLive.generation != null && keffLive.generationsPerBatch != null && (
-                        <>
-                          {" "}
-                          · gen {keffLive.generation}/{keffLive.generationsPerBatch}
-                        </>
-                      )}
-                      {keffLive.phase && <> · {keffLive.phase}</>}
+                      {t("simulation.batchProgress", {
+                        batch: keffLive.batch,
+                        total: keffLive.totalBatches,
+                        generation: keffLive.generation != null && keffLive.generationsPerBatch != null
+                          ? t("simulation.generation", {
+                            generation: keffLive.generation,
+                            total: keffLive.generationsPerBatch,
+                          })
+                          : "",
+                        phase: keffLive.phase
+                          ? " · " + t(keffLive.phase === "active" ? "simulation.activePhase" : "simulation.inactivePhase")
+                          : "",
+                      })}
                     </>
                   )}
                   {keffLive.eta != null && (
                     <>
-                      {(keffLive.batch != null ? " · " : "") + `ETA ${keffLive.eta}`}
+                      {(keffLive.batch != null ? " · " : "") + t("simulation.eta", { remaining: keffLive.eta })}
                     </>
                   )}
                 </div>
@@ -1121,7 +1117,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         <RunQueueModal
           show
           mode={queueModal.mode}
-          title={queueModal.title}
+          title={t(queueModal.title)}
           setup={setup}
           initialSimulation={queueModal.simulation}
           initialColumns={queueModal.columns}

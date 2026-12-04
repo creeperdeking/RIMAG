@@ -451,15 +451,13 @@ export function burnupDays(uraniumKg: number, burnupMwdPerKg: number, thermalKw:
   return (uraniumKg * burnupMwdPerKg) / (thermalKw / 1000);
 }
 
-export function formatBurnupTime(days: number): string {
+export function formatBurnupTime(days: number, locale: string): string | null {
   const monthsTotal = Math.round(days / (365.25 / 12));
-  if (monthsTotal <= 0) return "less than a month";
+  if (monthsTotal <= 0) return null;
   const years = Math.floor(monthsTotal / 12);
   const months = monthsTotal % 12;
   const parts: string[] = [];
-  if (years === 1) parts.push("1 year");
-  else if (years) parts.push(`${years} years`);
-  if (months === 1) parts.push("1 month");
-  else if (months) parts.push(`${months} months`);
+  if (years) parts.push(new Intl.NumberFormat(locale, { style: "unit", unit: "year", unitDisplay: "long" }).format(years));
+  if (months) parts.push(new Intl.NumberFormat(locale, { style: "unit", unit: "month", unitDisplay: "long" }).format(months));
   return parts.join(" ");
 }

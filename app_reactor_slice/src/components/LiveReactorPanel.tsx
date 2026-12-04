@@ -1,10 +1,9 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { Translation } from "../i18n/LanguageProvider";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { blackbodyCss } from "../blackbody";
-import { formatPower } from "../configurations";
 import { equilibriumDecayFraction, equilibriumDecayW } from "../../shared/decayHeat";
-import { formatPowerMw } from "../../shared/powerDisplay";
 import { RIMAEL_SECTIONS, RimaelLive, SECTION_DEG, liveStepSeconds, type LiveStartClock, type RimaelPoint } from "../../shared/rimaelModel";
 import { MAX_DISK_RPS, buildRimael, type RimaelGeometry } from "../../shared/rimaelParams";
 import { SCRAM_MODEL_S, scramCommandW } from "../../server/scramCommand";
@@ -16,6 +15,14 @@ const POWER_KEY = "rimael-live-power-kw";
 const SCALE_KEY = "rimael-live-scale";
 const START_KEY = "rimael-live-start";
 const SCALES = [1, 10, 60] as const;
+const SERIES_NAMES = {
+  Fuel: "geometry.fuel", Disk: "geometry.disk", Shell: "thermal.shell",
+  "Shield 1": "thermal.shield1", "Shield 2": "thermal.shield2", Electric: "live.electricity",
+} as const;
+
+function seriesLabel(name: string, t: Translation["t"]): string {
+  return Object.hasOwn(SERIES_NAMES, name) ? t(SERIES_NAMES[name as keyof typeof SERIES_NAMES]) : name;
+}
 /** Cold metal, the same temperature as the TPV cell. */
 const AMBIENT_K = 298.15;
 type StartCondition = "cold" | "nominal" | "hot-scram" | "hot-scram-stopped";
@@ -74,11 +81,6 @@ function rampCommandKw(appliedKw: number, targetKw: number, ratedKw: number, mod
   if (appliedKw < targetKw) return Math.min(targetKw, appliedKw + step);
   if (appliedKw > targetKw) return Math.max(targetKw, appliedKw - step);
   return targetKw;
-}
-
-/** Whole-reactor electricity, always in megawatts. */
-function formatElectricMw(kw: number): string {
-  return formatPowerMw(kw / 1000, "electric");
 }
 
 export type LiveSample = {
@@ -147,7 +149,7 @@ function polar(radius: number, deg: number): [number, number] {
   return [radius * Math.cos(rad), -radius * Math.sin(rad)];
 }
 
-function diskTempText(tempC: number | null | undefined): string {
+function diskTempText(tempC: number | null | undefined, formatNumber: Translation["formatNumber"]): string {
   if (tempC == null || !Number.isFinite(tempC)) return "";
   return `${formatNumber(tempC)}°`;
 }
@@ -164,8 +166,10 @@ function applyDiskPaint(
   angleDeg: number,
   sections: (number | null)[],
   moving: boolean,
+  translation: Translation,
 ): void {
   if (!svg) return;
+  const { formatNumber } = translation;
   const transform = `rotate(${(-angleDeg).toFixed(2)})`;
   svg.querySelectorAll("[data-rotor]").forEach((node) => {
     node.setAttribute("transform", transform);
@@ -186,19 +190,19 @@ function applyDiskPaint(
     const [x, y] = polar(radius, mid);
     node.setAttribute("x", x.toFixed(3));
     node.setAttribute("y", y.toFixed(3));
-    const text = moving ? "" : diskTempText(sections[index]);
+    const text = moving ? "" : diskTempText(sections[index], formatNumber);
     if (node.textContent !== text) node.textContent = text;
   });
   const average = svg.querySelector<SVGTextElement>("[data-disk-average]");
   if (average) {
-    const text = moving || SECTION_DEG < 20 ? diskTempText(sectionsAverageC(sections)) : "";
+    const text = moving || SECTION_DEG < 20 ? diskTempText(sectionsAverageC(sections), formatNumber) : "";
     if (average.textContent !== text) average.textContent = text;
   }
-  placeSectionTip(svg, sections);
+  placeSectionTip(svg, sections, translation);
 }
 
 /** The disk keeps turning under a still pointer, so the tip is placed from the last cursor point. */
-function placeSectionTip(svg: SVGSVGElement, sections: (number | null)[]): void {
+function placeSectionTip(svg: SVGSVGElement, sections: (number | null)[], { t, formatNumber }: Translation): void {
   const tip = svg.parentElement?.querySelector<HTMLElement>(".rimael-disk-tip");
   if (!tip) return;
   const x = Number(svg.dataset.pointerX);
@@ -216,7 +220,7 @@ function placeSectionTip(svg: SVGSVGElement, sections: (number | null)[]): void 
   const index = Number(section.getAttribute("data-section"));
   const tempC = sections[index];
   const temp = tempC == null || !Number.isFinite(tempC) ? "—" : `${formatNumber(tempC)} °C`;
-  tip.textContent = `Section ${index} · ${temp}`;
+  tip.textContent = t("live.sectorTip", { index, temperature: temp });
   tip.hidden = false;
   const pad = 14;
   tip.style.left = `${x + pad}px`;
@@ -355,6 +359,8 @@ const DiskView = React.memo(function DiskView({
   /** True while the drawn disk is turning. Section numbers are hidden and the center shows the average. */
   movingRef: React.MutableRefObject<boolean>;
 }) {
+  const translation = useTranslation();
+  const { t, formatNumber } = translation;
   const width = 3.1;
   const fuelEnd = fuelArcFrac * 360;
   const shield1End = fuelEnd + shield1ArcFrac * 360;
@@ -370,13 +376,13 @@ const DiskView = React.memo(function DiskView({
   ];
   const sectionLabelR = (innerFrac + 1) / 2;
   useLayoutEffect(() => {
-    applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, movingRef.current);
+    applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, movingRef.current, translation);
   });
 
   const trackPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     event.currentTarget.dataset.pointerX = String(event.clientX);
     event.currentTarget.dataset.pointerY = String(event.clientY);
-    placeSectionTip(event.currentTarget, sectionsRef.current);
+    placeSectionTip(event.currentTarget, sectionsRef.current, translation);
   };
   const clearPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     delete event.currentTarget.dataset.pointerX;
@@ -391,7 +397,7 @@ const DiskView = React.memo(function DiskView({
       className="rimael-live-disk"
       viewBox={`${-width / 2} -1.55 ${width} 3.15`}
       role="img"
-      aria-label="Turning disk sectors, each the blackbody color of its temperature. Hover a sector for its temperature."
+      aria-label={t("live.diskDescription")}
       data-fuel-on-top={fuelOnTop}
       data-inner-frac={innerFrac}
       onPointerMove={trackPointer}
@@ -423,8 +429,8 @@ const DiskView = React.memo(function DiskView({
         if (span < 12) return null;
         const [x, y] = polar((1.08 + 1.34) / 2, arc.a0 + span / 2);
         return (
-          <DiskTempLabel key={`label-${arc.name}-${arc.a0}`} x={x} y={y} size={0.1}>
-            {diskTempText(arc.tempC)}
+          <DiskTempLabel key={`label-${seriesLabel(arc.name, t)}-${arc.a0}`} x={x} y={y} size={0.1}>
+            {diskTempText(arc.tempC, formatNumber)}
           </DiskTempLabel>
         );
       })}
@@ -456,7 +462,7 @@ const DiskView = React.memo(function DiskView({
 });
 
 /** Tick text that stays unique when the span is only a few degrees or seconds. */
-function formatAxisTicks(values: number[], maxDigits = 2): string[] {
+function formatAxisTicks(values: number[], formatNumber: Translation["formatNumber"], maxDigits = 2): string[] {
   const standard = values.map(value => formatNumber(value));
   if (new Set(standard).size === standard.length) return standard;
   for (let digits = 0; digits <= maxDigits; digits += 1) {
@@ -506,6 +512,7 @@ function LiveChart({
   /** The time axis stays at zero and the whole run is drawn. */
   absolute: boolean;
 }) {
+  const { t, formatNumber, formatPowerMw } = useTranslation();
   const width = 640;
   const height = 308;
   const pad = { left: 72, right: 68, top: 32, bottom: 64 };
@@ -620,10 +627,10 @@ function LiveChart({
     { length: Math.round(model.electricHi / ELECTRIC_STEP_KW) + 1 },
     (_, index) => index * ELECTRIC_STEP_KW,
   );
-  const yLabels = formatAxisTicks(yTicks);
+  const yLabels = formatAxisTicks(yTicks, formatNumber);
   const electricLabels = electricTicks.map((kw) => formatNumber(kw / 1000));
   const axisInSeconds = model.t1 < AXIS_MINUTES_FROM_S;
-  const xLabels = formatAxisTicks(axisInSeconds ? xTicks : xTicks.map((seconds) => seconds / 60));
+  const xLabels = formatAxisTicks(axisInSeconds ? xTicks : xTicks.map((seconds) => seconds / 60), formatNumber);
   const read = (x: number, y: number): ChartTip | null => {
     if (x < pad.left || x > pad.left + plotW || y < pad.top || y > pad.top + plotH) return null;
     const time = model.t0 + ((x - pad.left) / plotW) * Math.max(1e-6, model.t1 - model.t0);
@@ -631,8 +638,8 @@ function LiveChart({
       title: axisInSeconds ? `${formatNumber(time)} s` : `${formatNumber(time / 60)} min`,
       rows: model.series.map((item) => {
         const value = interpolateSeries(model.times, item.values, time);
-        const text = value == null ? "—" : item.name === "Electric" ? formatElectricMw(value) : `${formatNumber(value)} °C`;
-        return { color: item.color, label: item.name, value: text };
+        const text = value == null ? "—" : item.name === "Electric" ? formatPowerMw(value / 1000, "electric") : `${formatNumber(value)} °C`;
+        return { color: item.color, label: seriesLabel(item.name, t), value: text };
       }),
       guideX: x,
       guideTop: pad.top,
@@ -679,8 +686,8 @@ function LiveChart({
       className={`rimael-fuel-chart${canScroll ? " is-pannable" : ""}${panning ? " is-panning" : ""}`}
       ariaLabel={
         absolute
-          ? "Live fuel, average disk, both shield arcs, and shell temperature, and electricity from the shell temperature, from time zero."
-          : "Live fuel, average disk, both shield arcs, and shell temperature, and electricity from the shell temperature, versus model time. Drag sideways to scroll back to the start."
+          ? t("live.absoluteChartDescription")
+          : t("live.slidingChartDescription")
       }
       read={read}
     >
@@ -691,12 +698,12 @@ function LiveChart({
       </defs>
       <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="#fafbfc" stroke="#dee2e6" />
       {model.series.filter((item) => item.unit === "°C").map((item, index) => (
-        <text key={item.name} x={pad.left + index * 78} y={18} fill={item.color} fontSize={13}>
-          {item.name}
+        <text key={seriesLabel(item.name, t)} x={pad.left + index * 78} y={18} fill={item.color} fontSize={13}>
+          {seriesLabel(item.name, t)}
         </text>
       ))}
       <text x={pad.left + plotW} y={18} textAnchor="end" fill={ELECTRIC_COLOR} fontSize={14}>
-        Electric
+        {t("live.electricity")}
       </text>
       {yTicks.map((value, index) => {
         const y = pad.top + (1 - (value - model.lo) / (model.hi - model.lo)) * plotH;
@@ -738,7 +745,7 @@ function LiveChart({
         {model.series.map((item) =>
           item.path ? (
             <path
-              key={item.name}
+              key={seriesLabel(item.name, t)}
               d={item.path}
               fill="none"
               stroke={item.color}
@@ -749,13 +756,13 @@ function LiveChart({
         )}
       </g>
       <text x={width / 2} y={height - 8} textAnchor="middle" fill="#495057" fontSize={13}>
-        {axisInSeconds ? "model time (s)" : "model time (min)"}
+        {axisInSeconds ? t("live.modelSeconds") : t("live.modelMinutes")}
       </text>
       <text x={width - 14} y={pad.top + plotH / 2} textAnchor="middle" fill={ELECTRIC_COLOR} fontSize={13} transform={`rotate(90 ${width - 14} ${pad.top + plotH / 2})`}>
-        electric (MWe)
+        {t("live.electricAxis")}
       </text>
       <text x={14} y={pad.top + plotH / 2} textAnchor="middle" fill="#495057" fontSize={13} transform={`rotate(-90 14 ${pad.top + plotH / 2})`}>
-        temperature (°C)
+        {t("thermal.temperatureAxis")}
       </text>
     </ChartHover>
     </div>
@@ -779,6 +786,10 @@ const LiveReactorPanel: React.FC<Props> = ({
   speedControl,
   onDiskRps,
 }) => {
+  const translation = useTranslation();
+  const { t, formatPower, formatPowerMw } = translation;
+  const translationRef = useRef(translation);
+  translationRef.current = translation;
   const diskPowerW = nominalPowerW > 0 ? nominalPowerW : 0;
   const geometryKw = reactorPowerKw != null && reactorPowerKw > 0 ? reactorPowerKw : diskPowerW / 1000;
   const geometryKwRef = useRef(geometryKw);
@@ -864,7 +875,7 @@ const LiveReactorPanel: React.FC<Props> = ({
     angleRef.current = 0;
     travelRef.current = 0;
     sectionsRef.current = emptySections();
-    applyDiskPaint(svgRef.current, 0, sectionsRef.current, false);
+    applyDiskPaint(svgRef.current, 0, sectionsRef.current, false, translationRef.current);
   };
 
   useEffect(() => {
@@ -938,7 +949,7 @@ const LiveReactorPanel: React.FC<Props> = ({
         travelRef.current = spun;
         angleRef.current = mod360(spun);
       }
-      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, turning);
+      applyDiskPaint(svgRef.current, angleRef.current, sectionsRef.current, turning, translationRef.current);
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
@@ -1002,11 +1013,11 @@ const LiveReactorPanel: React.FC<Props> = ({
     const rps = stoppedDisk ? 0 : Math.min(MAX_DISK_RPS, Math.max(0, Number(diskRps)));
     if (stoppedDisk) onDiskRpsRef.current?.(0);
     if (!Number.isFinite(powerKw) || powerKw < 0) {
-      setError("Reactor power must be zero or positive.");
+      setError(t("live.invalidPower"));
       return;
     }
     if (!Number.isFinite(rps)) {
-      setError("Disk speed must be between 0 and 0.25 revolutions per second.");
+      setError(t("live.invalidSpeed"));
       return;
     }
     setStarting(true);
@@ -1142,7 +1153,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="mb-2 position-relative">
           <Form.Select
             size="sm"
-            aria-label="Starting condition"
+            aria-label={t("live.startCondition")}
             value={startCondition}
             disabled={live || starting}
             className="mb-2"
@@ -1153,17 +1164,17 @@ const LiveReactorPanel: React.FC<Props> = ({
               chooseStart(value);
             }}
           >
-            <option value="nominal">Nominal power</option>
-            <option value="cold">Cold start</option>
-            <option value="hot-scram">Hot scram</option>
-            <option value="hot-scram-stopped">Hot scram with stopped disk</option>
+            <option value="nominal">{t("live.nominal")}</option>
+            <option value="cold">{t("live.coldStart")}</option>
+            <option value="hot-scram">{t("live.hotScram")}</option>
+            <option value="hot-scram-stopped">{t("live.hotScramStopped")}</option>
           </Form.Select>
           <div className="d-flex flex-wrap align-items-center gap-2">
           <Button size="sm" variant="primary" disabled={starting || batchRunning || live} onClick={() => void onStart()}>
-            {starting ? "Starting…" : "Start live"}
+            {starting ? t("common.starting") : t("live.start")}
           </Button>
           <Button size="sm" variant="outline-secondary" disabled={!live && !starting} onClick={() => void onStop()}>
-            Stop
+            {t("common.stop")}
           </Button>
           <Button
             size="sm"
@@ -1171,7 +1182,7 @@ const LiveReactorPanel: React.FC<Props> = ({
             disabled={!live && !starting && sample == null}
             onClick={() => void onReset()}
           >
-            Reset
+            {t("common.reset")}
           </Button>
           <Button
             size="sm"
@@ -1179,34 +1190,15 @@ const LiveReactorPanel: React.FC<Props> = ({
             disabled={!live || scramming || !(appliedKw > 0)}
             onClick={onScram}
           >
-            Scram
+            {t("live.scram")}
           </Button>
           <InfoTip
             panel
             align="end"
-            label="How the live reactor works"
+            label={t("live.howItWorks")}
             text={
               <>
-                The reactor integrates in this browser. The starting condition is applied when you press Start.
-                Cold start is 25°C with no fission and no decay heat. Nominal power is the hot geometry state at
-                the geometry power. Hot scram is that hot state with fission already at zero and decay heat from
-                the nominal power. Hot scram with stopped disk is that same state with the disk speed at zero.
-                The other scenarios set the disk to 0.05 rev/s.
-                Several times a second it reads the fission power and disk
-                speed you set here and updates the fuel, both shield arcs, the shell, and {N_SECTIONS} section temperatures. The sectors turn at the disk speed while the time scale is 1×, and hold still
-                when time is sped up. Each sector is the blackbody color of its own temperature. The ring outside
-                the disk is the fixed fuel, shield, and TPV arcs. The slider sets the fission target, and the
-                target stops only at zero or on a quarter, half, three-quarter, or full geometry mark. The command
-                follows it at 5% of the geometry power per minute of model time, so half the geometry power takes ten
-                minutes at 1×. Marks show one quarter,
-                half (orange), three quarters, and the full geometry power in red. The track runs to twice that. Decay heat is always
-                added, so the power shown is the real thermal power and it remains when the slider is at zero. Scram
-                still lowers the fission command to zero over the next 3 seconds of model time, so a faster time scale
-                finishes the scram sooner. Setting the disk speed to zero scrams the reactor. Pause freezes model time
-                and the disk, and Resume continues from that moment. The amber curve is the electricity the whole reactor produces from the
-                shell temperature, both faces of every disk. Window follows the latest samples. From zero keeps the
-                time axis at zero and draws the whole run. Reset chart drops the plot and starts its time axis
-                from the current moment. The reactor keeps running.
+                {t("live.modelDescription", { sectors: N_SECTIONS })}
               </>
             }
           />
@@ -1217,9 +1209,9 @@ const LiveReactorPanel: React.FC<Props> = ({
             disabled={!live}
             onClick={onTogglePause}
           >
-            {paused ? "Resume" : "Pause"}
+            {t(paused ? "common.resume" : "common.pause")}
           </Button>
-          <div className="btn-group btn-group-sm" role="group" aria-label="Time scale">
+          <div className="btn-group btn-group-sm" role="group" aria-label={t("live.timeScale")}>
             {SCALES.map((value) => (
               <Button
                 key={value}
@@ -1241,7 +1233,7 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div className="d-flex flex-wrap align-items-end gap-3 mb-2">
         <Form.Group controlId="live-power-range" className="flex-grow-1 mb-0" style={{ minWidth: "10rem" }}>
           <Form.Label className="small mb-1">
-            Reactor power {Number.isFinite(realKw) ? formatPower(realKw, "thermal") : "—"}
+            {t("live.reactorPower", { power: Number.isFinite(realKw) ? formatPower(realKw, "thermal") : "—" })}
           </Form.Label>
           <div className="live-power-slider">
             <Form.Range
@@ -1249,10 +1241,10 @@ const LiveReactorPanel: React.FC<Props> = ({
               max={sliderMax}
               step={geometryKw >= 1000 ? "any" : geometryKw > 50 ? 1 : 0.1}
               value={Number.isFinite(powerKw) ? Math.min(sliderMax, Math.max(0, powerKw)) : 0}
-              aria-label="Fission power"
+              aria-label={t("live.fissionPower")}
               title={
                 geometryKw > 0
-                  ? `Target. It stops on the marks: off, quarter, half, three quarters, or ${formatPower(geometryKw, "thermal")}. The command follows at 5% of that per minute.`
+                  ? t("live.targetHint", { power: formatPower(geometryKw, "thermal") })
                   : "Target. The command follows at 5% per minute."
               }
               onChange={(event) => {
@@ -1271,15 +1263,15 @@ const LiveReactorPanel: React.FC<Props> = ({
               <span
                 className="live-power-cursor"
                 style={{ left: `calc(${Math.min(1, Math.max(0, appliedKw / sliderMax))} * (100% - 12px) + 6px)` }}
-                title={`Command ${formatPower(appliedKw, "thermal")}, moving toward the target at 5% of geometry power per minute`}
+                title={t("live.commandHint", { power: formatPower(appliedKw, "thermal") })}
               />
             )}
             {geometryMark != null &&
               [
-                { fraction: 1 / 4, color: "#eab308", name: "One quarter of the geometry power" },
-                { fraction: 1 / 2, color: "#fd7e14", name: "Half the geometry power" },
-                { fraction: 3 / 4, color: "#c2410c", name: "Three quarters of the geometry power" },
-                { fraction: 1, color: "#dc3545", name: "Geometry power" },
+                { fraction: 1 / 4, color: "#eab308", name: t("live.quarter") },
+                { fraction: 1 / 2, color: "#fd7e14", name: t("live.half") },
+                { fraction: 3 / 4, color: "#c2410c", name: t("live.threeQuarters") },
+                { fraction: 1, color: "#dc3545", name: t("live.geometryPower") },
               ].map((mark) => (
                 <span
                   key={mark.fraction}
@@ -1313,21 +1305,21 @@ const LiveReactorPanel: React.FC<Props> = ({
           variant={absoluteChart ? "primary" : "outline-secondary"}
           title={
             absoluteChart
-              ? "The time axis stays at zero and the whole run is shown. Click for the recent window."
-              : "The recent window follows the latest samples. Click to keep the time axis starting at zero."
+              ? t("live.slidingHint")
+              : t("live.absoluteHint")
           }
           onClick={() => setAbsoluteChart((value) => !value)}
         >
-          {absoluteChart ? "From zero" : "Window"}
+          {absoluteChart ? t("live.fromZero") : t("live.slidingWindow")}
         </Button>
         <Button
           size="sm"
           variant="outline-secondary"
           disabled={samples.length === 0}
-          title="Clear the plot and start its time axis from now. The reactor keeps running."
+          title={t("live.resetChartHint")}
           onClick={onResetChart}
         >
-          Reset chart
+          {t("live.resetChart")}
         </Button>
       </div>
       </div>
@@ -1336,9 +1328,9 @@ const LiveReactorPanel: React.FC<Props> = ({
       <div
         className="live-electric-readout"
         aria-live="polite"
-        title="Whole-reactor electricity from the shell temperature"
+        title={t("live.electricityHint")}
       >
-        {sample ? formatElectricMw(electricKw(sample.shellC)) : "— MWe"}
+        {sample ? formatPowerMw(electricKw(sample.shellC) / 1000, "electric") : "— MWe"}
       </div>
       <DiskView
         innerFrac={innerFrac}

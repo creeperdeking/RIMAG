@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n/LanguageProvider";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Form, OverlayTrigger, Tooltip } from "react-bootstrap";
 
@@ -13,7 +14,7 @@ function InfoIcon() {
 
 export function InfoTip({
   text,
-  label = "More information",
+  label,
   panel = false,
   align = "start",
 }: {
@@ -24,6 +25,8 @@ export function InfoTip({
   /** Place the panel against the icon's right edge. */
   align?: "start" | "end";
 }) {
+  const { t } = useTranslation();
+  const description = label ?? t("common.info");
   const tipId = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
   const [pinned, setPinned] = useState(false);
@@ -43,7 +46,7 @@ export function InfoTip({
         <button
           type="button"
           className="simulation-info-btn"
-          aria-label={label}
+          aria-label={description}
           aria-expanded={pinned}
           aria-controls={tipId}
           onClick={() => setPinned((open) => !open)}
@@ -67,7 +70,7 @@ export function InfoTip({
         </Tooltip>
       }
     >
-      <button type="button" className="simulation-info-btn" aria-label={label} tabIndex={0}>
+      <button type="button" className="simulation-info-btn" aria-label={description} tabIndex={0}>
         <InfoIcon />
       </button>
     </OverlayTrigger>

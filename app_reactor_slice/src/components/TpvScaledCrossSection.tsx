@@ -1,4 +1,6 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
+import type { Translate } from "../i18n/catalog";
+import type { Translation } from "../i18n/LanguageProvider";
 import {
   cloneElement, useId, useMemo, useRef, useState,
   type FocusEventHandler, type PointerEvent, type PointerEventHandler, type ReactElement, type SVGProps,
@@ -27,19 +29,19 @@ const REAR_CONTACT_EDGE_UM = MID_CONTACT_UM + CONTACT_WIDTH_UM / 2;
 
 const VIEWS = {
   assembly: {
-    label: "Assembly", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: 2 * CONTACT_PITCH_UM,
+    label: "coldPlate.assembly", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: 2 * CONTACT_PITCH_UM,
     top: -16, bottom: ASSEMBLY_STEEL_DRAWN_UM + 13, bar: CONTACT_WIDTH_UM,
-    description: "Two contact pitches of the cell above the 0.2 mm plate. A break shortens the steel in this view.",
+    description: "coldPlate.assemblyDescription",
   },
   pitch: {
-    label: "One contact pitch", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: CONTACT_PITCH_UM,
+    label: "coldPlate.pitch", left: MID_CONTACT_UM - CONTACT_PITCH_UM / 2, width: CONTACT_PITCH_UM,
     top: -14, bottom: 11, bar: CONTACT_WIDTH_UM,
-    description: "One 80 µm repeat, with a 20 µm contact strip. The steel continues below the view.",
+    description: "coldPlate.pitchDescription",
   },
   edge: {
-    label: "Layer detail", left: REAR_CONTACT_EDGE_UM - 7, width: 14,
+    label: "coldPlate.layerDetail", left: REAR_CONTACT_EDGE_UM - 7, width: 14,
     top: -4.5, bottom: 1.4, bar: 2,
-    description: "Crop at a rear contact edge, showing the semiconductor layers and the 570 nm vacuum gap.",
+    description: "coldPlate.layerDescription",
   },
 } as const;
 
@@ -58,34 +60,37 @@ const COLORS = {
   water: "#d6eafb",
 };
 
-const LAYER_TIPS = {
-  vacuum: {
-    title: "Vacuum",
-    detail: "The front vacuum admits radiation from the emitter. The rear vacuum gap separates the cell from the mirror between the contacts.",
-  },
-  emitterVacuum: { title: "Emitter-side vacuum", detail: "Infrared radiation crosses this space to reach the illuminated face of the cell." },
-  rearVacuum: {
-    title: `Rear vacuum gap · ${VACUUM_GAP_NM} nm`,
-    detail: "The gap sits between the membrane and the gold mirror. The thermal model conducts heat through the solid contacts across this gap.",
-  },
-  contacts: { title: "Metal contacts", detail: "Front strips collect current. The rear strips collect current and conduct waste heat toward the steel plate." },
-  frontContact: {
-    title: `Front contact grid · ${FRONT_METAL_UM} µm`,
-    detail: "The gold-based grid collects current from the illuminated side of the cell.",
-  },
-  frontCap: { title: "Front contact layer · 0.1 µm", detail: "Doped InGaAs beneath the front metal strip provides an electrical contact to the cell." },
-  rearContact: {
-    title: "Gold and titanium rear contact",
-    detail: `Each ${CONTACT_WIDTH_UM} µm strip bridges the vacuum gap and conducts waste heat to the backing. Strips repeat every ${CONTACT_PITCH_UM} µm.`,
-  },
-  windows: { title: "InP windows", detail: "Thin indium phosphide layers flank the absorbing semiconductor." },
-  frontWindow: { title: `Front InP window · ${FRONT_INP_UM} µm`, detail: "Light from the emitter enters the absorber through this indium phosphide layer." },
-  rearWindow: { title: `Rear InP window · ${REAR_INP_WINDOW_UM * 1000} nm`, detail: "This thin indium phosphide layer sits between the absorber and the membrane support." },
-  support: { title: `InP membrane support · ${INP_SUPPORT_UM} µm`, detail: "The support stiffens the cell membrane where it spans the rear vacuum gap." },
-  mirror: { title: "Gold rear mirror", detail: "The mirror reflects unused infrared light back toward the emitter. The line marks its position on the steel." },
-  steel: { title: `316L steel plate · ${formatNumber(STEEL_PLATE_MM)} mm`, detail: "The plate conducts heat from the rear contacts to the cooling water. The assembly view uses a break to shorten its drawing." },
-  water: { title: "Cooling water", detail: "Water removes heat from the steel. The thermal model represents it at the mean coolant temperature." },
-} satisfies Record<string, LayerTip>;
+function layerTips(t: Translate, formatNumber: Translation["formatNumber"]) {
+  return {
+    vacuum: {
+      title: t("coldPlate.vacuum"),
+      detail: t("coldPlate.vacuumDetail"),
+    },
+    emitterVacuum: { title: t("coldPlate.emitterGap"), detail: t("coldPlate.emitterGapDetail") },
+    rearVacuum: {
+      title: t("coldPlate.rearGap", { depth: VACUUM_GAP_NM }),
+      detail: t("coldPlate.rearGapDetail"),
+    },
+    contacts: { title: t("coldPlate.metalContacts"), detail: t("coldPlate.metalContactsDetail") },
+    frontContact: {
+      title: t("coldPlate.frontGrid", { thickness: formatNumber(FRONT_METAL_UM, { fractionDigits: 3 }) }),
+      detail: t("coldPlate.frontGridDetail"),
+    },
+    frontCap: { title: t("coldPlate.frontLayer"), detail: t("coldPlate.frontLayerDetail") },
+    rearContact: {
+      title: t("coldPlate.rearContact"),
+      detail: t("coldPlate.rearContactsDetail", { width: CONTACT_WIDTH_UM, pitch: CONTACT_PITCH_UM }),
+    },
+    windows: { title: t("coldPlate.windows"), detail: t("coldPlate.windowsDetail") },
+    frontWindow: { title: t("coldPlate.frontWindow", { thickness: formatNumber(FRONT_INP_UM, { fractionDigits: 1 }) }), detail: t("coldPlate.frontWindowDetail") },
+    rearWindow: { title: t("coldPlate.rearWindow", { thickness: REAR_INP_WINDOW_UM * 1000 }), detail: t("coldPlate.rearWindowDetail") },
+    support: { title: t("coldPlate.membraneSupport", { thickness: INP_SUPPORT_UM }), detail: t("coldPlate.supportDetail") },
+    mirror: { title: t("coldPlate.mirror"), detail: t("coldPlate.mirrorDetail") },
+    steel: { title: t("coldPlate.steelThickness", { thickness: formatNumber(STEEL_PLATE_MM, { fractionDigits: 1 }) }), detail: t("coldPlate.steelDetail") },
+    water: { title: t("coldPlate.water"), detail: t("coldPlate.waterDetail") },
+  } satisfies Record<string, LayerTip>;
+}
+
 
 type LayerTriggerProps = {
   onPointerEnter?: PointerEventHandler<Element>;
@@ -168,11 +173,13 @@ const STRIP_CENTERS = Array.from(
   (_, index) => (index + 0.5) * CONTACT_PITCH_UM,
 );
 
-function CrossSectionDrawing({ view, absorberThicknessUm, absorberTip }: {
+function CrossSectionDrawing({ view, absorberThicknessUm, absorberTip, tips }: {
   view: View;
   absorberThicknessUm: number;
   absorberTip: LayerTip;
+  tips: ReturnType<typeof layerTips>;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   const { left, width, top, bottom, bar, label, description } = VIEWS[view];
   const plotX = 28;
@@ -205,34 +212,34 @@ function CrossSectionDrawing({ view, absorberThicknessUm, absorberTip }: {
       role="img"
       aria-labelledby={`${id}-title ${id}-description`}
     >
-      <title id={`${id}-title`}>{label}{cutSteel ? ", with a break in the steel plate" : ", to scale"}</title>
-      <desc id={`${id}-description`}>{description}</desc>
+      <title id={`${id}-title`}>{t(cutSteel ? "coldPlate.steelBreak" : "coldPlate.scaleToSize", { view: t(label) })}</title>
+      <desc id={`${id}-description`}>{t(description)}</desc>
       <svg
         x={plotX} y={plotY} width={plotWidth} height={plotHeight}
         viewBox={`${left} ${top} ${width} ${bottom - top}`} overflow="hidden"
       >
         {/* Limit hit boxes to the crop so tooltips anchor to the visible material. */}
-        <LayerRect tip={LAYER_TIPS.emitterVacuum} x={left} y={top} width={width} height={frontWindowTop - top} fill={COLORS.vacuum} />
-        <LayerRect tip={LAYER_TIPS.rearVacuum} x={left} y={-GAP_UM} width={width} height={GAP_UM} fill={COLORS.vacuum} />
-        <LayerRect tip={LAYER_TIPS.support} x={left} y={-GAP_UM - INP_SUPPORT_UM} width={width} height={INP_SUPPORT_UM} fill={COLORS.support} />
-        <LayerRect tip={LAYER_TIPS.rearWindow} x={left} y={rearWindowTop} width={width} height={REAR_INP_WINDOW_UM} fill={COLORS.window} />
+        <LayerRect tip={tips.emitterVacuum} x={left} y={top} width={width} height={frontWindowTop - top} fill={COLORS.vacuum} />
+        <LayerRect tip={tips.rearVacuum} x={left} y={-GAP_UM} width={width} height={GAP_UM} fill={COLORS.vacuum} />
+        <LayerRect tip={tips.support} x={left} y={-GAP_UM - INP_SUPPORT_UM} width={width} height={INP_SUPPORT_UM} fill={COLORS.support} />
+        <LayerRect tip={tips.rearWindow} x={left} y={rearWindowTop} width={width} height={REAR_INP_WINDOW_UM} fill={COLORS.window} />
         <LayerRect tip={absorberTip} x={left} y={absorberTop} width={width} height={absorberThicknessUm} fill={COLORS.absorber} />
-        <LayerRect tip={LAYER_TIPS.frontWindow} x={left} y={frontWindowTop} width={width} height={FRONT_INP_UM} fill={COLORS.window} />
+        <LayerRect tip={tips.frontWindow} x={left} y={frontWindowTop} width={width} height={FRONT_INP_UM} fill={COLORS.window} />
         {contacts.map(x => {
           const stripLeft = Math.max(left, x - CONTACT_WIDTH_UM / 2);
           const stripWidth = Math.min(left + width, x + CONTACT_WIDTH_UM / 2) - stripLeft;
           return (
             <g key={x}>
-              <LayerRect tip={LAYER_TIPS.frontContact} x={stripLeft} y={visibleFrontMetalTop} width={stripWidth} height={frontMetalTop + FRONT_METAL_UM - visibleFrontMetalTop} fill={COLORS.gold} />
-              <LayerRect tip={LAYER_TIPS.frontCap} x={stripLeft} y={frontWindowTop - FRONT_CONTACT_CAP_UM} width={stripWidth} height={FRONT_CONTACT_CAP_UM} fill={COLORS.contactCap} />
-              <LayerRect tip={LAYER_TIPS.rearContact} x={stripLeft} y={-GAP_UM} width={stripWidth} height={GAP_UM} fill={COLORS.gold} />
+              <LayerRect tip={tips.frontContact} x={stripLeft} y={visibleFrontMetalTop} width={stripWidth} height={frontMetalTop + FRONT_METAL_UM - visibleFrontMetalTop} fill={COLORS.gold} />
+              <LayerRect tip={tips.frontCap} x={stripLeft} y={frontWindowTop - FRONT_CONTACT_CAP_UM} width={stripWidth} height={FRONT_CONTACT_CAP_UM} fill={COLORS.contactCap} />
+              <LayerRect tip={tips.rearContact} x={stripLeft} y={-GAP_UM} width={stripWidth} height={GAP_UM} fill={COLORS.gold} />
             </g>
           );
         })}
-        <LayerRect tip={LAYER_TIPS.steel} x={left} y={0} width={width} height={Math.min(drawnSteelUm, bottom)} fill={COLORS.steel} />
-        {bottom > drawnSteelUm && <LayerRect tip={LAYER_TIPS.water} x={left} y={drawnSteelUm} width={width} height={bottom - drawnSteelUm} fill={COLORS.water} />}
+        <LayerRect tip={tips.steel} x={left} y={0} width={width} height={Math.min(drawnSteelUm, bottom)} fill={COLORS.steel} />
+        {bottom > drawnSteelUm && <LayerRect tip={tips.water} x={left} y={drawnSteelUm} width={width} height={bottom - drawnSteelUm} fill={COLORS.water} />}
         {/* The mirror marks a boundary only: its finished thickness on the steel is unknown. */}
-        <LayerTooltip tip={LAYER_TIPS.mirror} hoverOnly>
+        <LayerTooltip tip={tips.mirror} hoverOnly>
           <path d={`M${left} 0h${width}`} fill="none" stroke="#996823" vectorEffect="non-scaling-stroke" />
         </LayerTooltip>
       </svg>
@@ -245,40 +252,42 @@ function CrossSectionDrawing({ view, absorberThicknessUm, absorberTip }: {
 }
 
 export function TpvScaledCrossSection({ resistance }: { resistance: Resistance }) {
+  const { t, rich, formatNumber } = useTranslation();
+  const tips = useMemo(() => layerTips(t, formatNumber), [t, formatNumber]);
   const [view, setView] = useState<View>("assembly");
   const { cell, absorber, absorberThicknessUm } = resistance;
   const absorberLabel = `${absorber} · ${cell.label} · ${formatNumber(absorberThicknessUm)} µm`;
   const absorberTip = {
     title: absorberLabel,
-    detail: "This semiconductor absorbs light from the emitter. Part of that energy becomes electricity and the rest becomes waste heat.",
+    detail: t("coldPlate.absorberDetail"),
   };
   const legend = [
-    { fill: COLORS.vacuum, label: "Vacuum", tip: LAYER_TIPS.vacuum },
-    { fill: COLORS.gold, label: "Metal contacts", tip: LAYER_TIPS.contacts },
-    { fill: COLORS.window, label: "InP windows", tip: LAYER_TIPS.windows },
+    { fill: COLORS.vacuum, label: tips.vacuum.title, tip: tips.vacuum },
+    { fill: COLORS.gold, label: tips.contacts.title, tip: tips.contacts },
+    { fill: COLORS.window, label: tips.windows.title, tip: tips.windows },
     { fill: COLORS.absorber, label: absorberLabel, tip: absorberTip },
-    { fill: COLORS.support, label: `InP support · ${INP_SUPPORT_UM} µm`, tip: LAYER_TIPS.support },
-    { fill: COLORS.steel, label: `316L steel · ${formatNumber(STEEL_PLATE_MM)} mm`, tip: LAYER_TIPS.steel },
-    { fill: COLORS.water, label: "Cooling water", tip: LAYER_TIPS.water },
+    { fill: COLORS.support, label: tips.support.title, tip: tips.support },
+    { fill: COLORS.steel, label: tips.steel.title, tip: tips.steel },
+    { fill: COLORS.water, label: tips.water.title, tip: tips.water },
   ];
 
   return (
     <figure className="tpv-section mb-3">
       <div className="px-3 pt-3">
-        <div className="btn-group btn-group-sm flex-wrap" role="group" aria-label="Cross section magnification">
+        <div className="btn-group btn-group-sm flex-wrap" role="group" aria-label={t("coldPlate.magnification")}>
           {(Object.keys(VIEWS) as View[]).map((key) => (
             <button key={key} type="button" className={`btn btn-outline-primary${key === view ? " active" : ""}`}
               aria-pressed={key === view} onClick={() => setView(key)}>
-              {VIEWS[key].label}
+              {t(VIEWS[key].label)}
             </button>
           ))}
         </div>
-        <p className="small text-secondary mt-2 mb-0">{VIEWS[view].description}</p>
+        <p className="small text-secondary mt-2 mb-0">{t(VIEWS[view].description)}</p>
       </div>
-      <div className="tpv-section-viewport" tabIndex={0} role="region" aria-label="Cell cross section drawing">
-        <CrossSectionDrawing view={view} absorberThicknessUm={absorberThicknessUm} absorberTip={absorberTip} />
+      <div className="tpv-section-viewport" tabIndex={0} role="region" aria-label={t("coldPlate.drawing")}>
+        <CrossSectionDrawing view={view} absorberThicknessUm={absorberThicknessUm} absorberTip={absorberTip} tips={tips} />
       </div>
-      <ul className="tpv-section-key small px-3 mb-2" aria-label="Layer colors">
+      <ul className="tpv-section-key small px-3 mb-2" aria-label={t("coldPlate.layerColors")}>
         {legend.map(({ fill, label, tip }) => (
           <li key={label}>
             <LayerTooltip tip={tip}>
@@ -290,12 +299,8 @@ export function TpvScaledCrossSection({ resistance }: { resistance: Resistance }
         ))}
       </ul>
       <figcaption className="small text-secondary px-3 pb-3">
-        The cell uses the same horizontal and vertical scale in each view. Front and rear strips are drawn aligned
-        with the same width, as in the illustration of <a href="https://doi.org/10.1016/j.joule.2024.05.002"
-          target="_blank" rel="noreferrer">Roy-Layinde et al.</a>
-        {" "}The gold mirror is marked as a line because its thickness on the steel is unspecified.
-        The emitter distance and coolant depth are cropped.
-        Waste heat crosses the rear vacuum gap through the contacts, then passes through the steel to the water.
+        {rich("coldPlate.drawingAssumptions", { citation: <a href="https://doi.org/10.1016/j.joule.2024.05.002"
+          target="_blank" rel="noreferrer">Roy-Layinde et al.</a> })}
       </figcaption>
     </figure>
   );

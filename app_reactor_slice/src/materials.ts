@@ -1,4 +1,6 @@
 import { formatNumber } from "../shared/numberDisplay";
+import type { Translation } from "./i18n/LanguageProvider";
+import { materialLabel } from "./i18n/materialLabels";
 import catalog from "./data/materials.json";
 import type { MaterialSpec, MixedSpec } from "./geometry";
 
@@ -59,12 +61,17 @@ function libraryEntry(
   return [null, mix];
 }
 
-function compositionText(spec: MaterialSpec): string {
+function componentAmount(value: number, translation?: Translation): string {
+  return value.toLocaleString(translation?.locale ?? "en-US", { useGrouping: false, maximumSignificantDigits: 4 });
+}
+
+function compositionText(spec: MaterialSpec, translation?: Translation): string {
   return spec.composition
     .map((part) => {
       const proportion = part.proportion;
-      const amount = proportion == null || proportion === 1 ? "" : ` ${Number(proportion.toPrecision(4))}`;
-      const enrichment = part.enrichment != null ? ` (${Number(part.enrichment.toPrecision(4))}% enriched)` : "";
+      const amount = proportion == null || proportion === 1 ? "" : ` ${componentAmount(proportion, translation)}`;
+      const percentage = part.enrichment == null ? null : componentAmount(part.enrichment, translation);
+      const enrichment = percentage == null ? "" : ` (${translation?.t("materials.enriched", { percentage }) ?? `${percentage}% enriched`})`;
       return `${part.atom}${amount}${enrichment}`;
     })
     .join(", ");
@@ -97,11 +104,16 @@ export function catalogNameForLayer(name: string, shieldModerator = "Graphite"):
   return ROLE_CATALOG_NAMES[trimmed] ?? trimmed;
 }
 
-function factFromEntry(spec: MaterialSpec | null, mix: MixedSpec | null, specs: Record<string, MaterialSpec>): MaterialFact | null {
+function factFromEntry(
+  spec: MaterialSpec | null,
+  mix: MixedSpec | null,
+  specs: Record<string, MaterialSpec>,
+  translation?: Translation,
+): MaterialFact | null {
   if (spec) {
     return {
       color: spec.color || "orange",
-      composition: compositionText(spec),
+      composition: compositionText(spec, translation),
       density: spec.density,
     };
   }
@@ -118,7 +130,7 @@ function factFromEntry(spec: MaterialSpec | null, mix: MixedSpec | null, specs: 
     if (!componentSpec || proportion <= 0) return null;
     if (component === mix.materials[0] && componentSpec.color) color = componentSpec.color;
     volume += proportion / componentSpec.density;
-    described.push(`${Number(proportion.toPrecision(4))} ${component}`);
+    described.push(`${componentAmount(proportion, translation)} ${translation ? materialLabel(component, translation.t) : component}`);
   }
   const total = mix.proportions.reduce((sum, value) => sum + value, 0);
   return {
@@ -133,13 +145,14 @@ export function materialFact(
   specs: Record<string, MaterialSpec>,
   mixed: Record<string, MixedSpec>,
   shieldModerator = "Graphite",
+  translation?: Translation,
 ): MaterialFact | null {
   const trimmed = name.trim();
-  const direct = factFromEntry(...libraryEntry(trimmed, specs, mixed), specs);
+  const direct = factFromEntry(...libraryEntry(trimmed, specs, mixed), specs, translation);
   if (direct) return direct;
   const aliased = catalogNameForLayer(trimmed, shieldModerator);
   if (aliased === trimmed) return null;
-  return factFromEntry(...libraryEntry(aliased, specs, mixed), specs);
+  return factFromEntry(...libraryEntry(aliased, specs, mixed), specs, translation);
 }
 
 export function materialLines(
@@ -147,6 +160,7 @@ export function materialLines(
   specs: Record<string, MaterialSpec>,
   mixed: Record<string, MixedSpec>,
   shieldModerator = "Graphite",
+  translation?: Translation,
 ): string[] {
   const lines: string[] = [];
   const seen = new Set<string>();
@@ -154,10 +168,11 @@ export function materialLines(
     const name = String(row.name ?? "").trim();
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    const fact = materialFact(name, specs, mixed, shieldModerator);
+    const fact = materialFact(name, specs, mixed, shieldModerator, translation);
     if (!fact || !fact.composition) continue;
-    const densityText = fact.density != null ? ` · ${formatNumber(fact.density)} g/cm³` : "";
-    lines.push(`${name}: ${fact.composition}${densityText}`);
+    const densityText = fact.density != null ? ` · ${(translation?.formatNumber ?? formatNumber)(fact.density)} g/cm³` : "";
+    const label = translation ? materialLabel(name, translation.t) : name;
+    lines.push(`${label} · ${fact.composition}${densityText}`);
   }
   return lines;
 }

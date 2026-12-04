@@ -52,10 +52,10 @@ export function calculateTpvResistance(cellIndex: number) {
   const steelM2KPerW = STEEL_PLATE_MM * 1e-3 / STEEL_W_M_K;
   const waterM2KPerW = 1 / WATER_FILM_W_M2_K;
   const contributions = [
-    { layer: "Semiconductor and lateral spreading", resistance: semiconductorM2KPerW * 1e4 },
-    { layer: "Gold and titanium rear contacts", resistance: contactM2KPerW * 1e4 },
-    { layer: "316L steel plate", resistance: steelM2KPerW * 1e4 },
-    { layer: "Water film", resistance: waterM2KPerW * 1e4 },
+    { layer: "coldPlate.semiconductorResistance" as const, resistance: semiconductorM2KPerW * 1e4 },
+    { layer: "coldPlate.contactsResistance" as const, resistance: contactM2KPerW * 1e4 },
+    { layer: "coldPlate.steelResistance" as const, resistance: steelM2KPerW * 1e4 },
+    { layer: "coldPlate.waterResistance" as const, resistance: waterM2KPerW * 1e4 },
   ];
 
   return {

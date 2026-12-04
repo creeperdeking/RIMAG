@@ -1,10 +1,10 @@
-import { formatNumber } from "../../shared/numberDisplay";
+import { useTranslation } from "../i18n/LanguageProvider";
 import React, { useState } from "react";
 import { Form } from "react-bootstrap";
 import "./PowerplantTab.css";
 import { TpvColdPlateModal } from "./TpvColdPlateModal";
 
-import { PLANT_FIELDS, formatPower, type PlantKey, type PowerKind } from "../configurations";
+import { PLANT_FIELDS, type PlantKey, type PowerKind } from "../configurations";
 import {
   AIRBRIDGE_CELL_TEMPERATURE_C,
   INGAAS_CELL_TEMP_MAX_C,
@@ -28,10 +28,6 @@ type Props = {
   onPlantChange: (key: PlantKey, value: number) => void;
 };
 
-const percent = (fraction: number): string => `${formatNumber(fraction * 100)}%`;
-
-const degrees = (value: number): string => `${formatNumber(value)} °C`;
-
 const Knob: React.FC<{
   id: string;
   field: PlantKey;
@@ -40,6 +36,7 @@ const Knob: React.FC<{
   unit: string;
   onChange: Props["onPlantChange"];
 }> = ({ id, field, label, value, unit, onChange }) => {
+  const { formatNumber } = useTranslation();
   const [min, max, step] = PLANT_FIELDS[field];
   return (
     <div className="powerplant-knob">
@@ -183,11 +180,12 @@ function WaterNode({
   next?: boolean;
   onOpen?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <section className={`plant-water-node plant-water-node--${symbol}`}>
       {onOpen ? (
         <button type="button" className="plant-node-trigger" aria-haspopup="dialog"
-          aria-label={`View ${name} cross section`} onClick={onOpen}>
+          aria-label={t("coldPlate.openCrossSection", { name: name })} onClick={onOpen}>
           <span className="plant-machine"><Equipment name={symbol} /></span>
           <span className="plant-node-title">{name} <span aria-hidden="true">↗</span></span>
         </button>
@@ -218,6 +216,9 @@ function Reading({ label, value }: { label: string; value: string }) {
 }
 
 export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
+  const { rich, t, formatNumber, formatPower, language } = useTranslation();
+  const percent = (fraction: number) => `${formatNumber(fraction * 100)}${language === "fr" ? " %" : "%"}`;
+  const degrees = (value: number) => `${formatNumber(value)} °C`;
   const [coldPlateOpen, setColdPlateOpen] = useState(false);
   const {
     thermalKw, cellEfficiencyPct, plantSettings, cooling, heat, cells, inverter,
@@ -249,78 +250,83 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
   const lossReading = (loss: number, input: number, kind: PowerKind) =>
     `${lossPercent(loss, input)} · ${power(loss, kind)}`;
   const conversionDetail = (stage: Plant["inverter"], efficiency: number) => (
-    <>{percent(efficiency)} efficient <span className="plant-loss">Loss {lossReading(stage.loss, stage.input, "electric")}</span></>
+    <>{rich("plant.conversionEfficiency", {
+      efficiency: percent(efficiency),
+      loss: <span className="plant-loss">{t("plant.loss", { value: lossReading(stage.loss, stage.input, "electric") })}</span>,
+    })}</>
   );
 
   return (
     <div className="powerplant">
-      <section className="plant-board" aria-label="Plant schematic">
+      <section className="plant-board" aria-label={t("plant.schematic")}>
         <dl className="plant-totals">
           <div className="plant-total--thermal">
-            <dt>Reactor thermal power</dt>
+            <dt>{t("plant.reactorThermalPower")}</dt>
             <dd>{power(1, "thermal")}</dd>
           </div>
           <div className="plant-total--cooling">
-            <dt>Heat to cooling tower</dt>
+            <dt>{t("plant.heatToTower")}</dt>
             <dd>{heatRejected}</dd>
           </div>
           <div className="plant-total--electric">
-            <dt>Net grid export</dt>
+            <dt>{t("plant.netExport")}</dt>
             <dd>
               {gridExport}
-              {thermalKw != null && thermalKw > 0 && <small>{percent(fuelShare(exportKw ?? 0))} of fuel heat</small>}
+              {thermalKw != null && thermalKw > 0 && <small>{t("plant.fuelHeatShare", { share: percent(fuelShare(exportKw ?? 0)) })}</small>}
             </dd>
           </div>
         </dl>
-        <p className="plant-scroll-hint">Scroll the diagram to follow the plant to the grid.</p>
-        <div className="plant-scroll" tabIndex={0} role="region" aria-label="Plant flow diagram">
+        <p className="plant-scroll-hint">{t("plant.scrollHint")}</p>
+        <div className="plant-scroll" tabIndex={0} role="region" aria-label={t("plant.flowDiagram")}>
           <div className="plant-layout">
-            <ol className="plant-process" aria-label="Fuel heat to the 150 kV grid" role="list">
+            <ol className="plant-process" aria-label={t("plant.fuelToGrid")} role="list">
               <PlantStage
                 symbol="reactor"
-                name="Reactor"
-                voltage="Heat delivered to TPV"
+                name={t("plant.reactor")}
+                voltage={t("plant.heatDelivered")}
                 power={power(heat.output, "thermal")}
-                detail={<>Thermal loss <span className="plant-loss">{lossReading(heat.loss, heat.input, "thermal")}</span></>}
+                detail={<>{rich("plant.thermalLoss", { loss: <span className="plant-loss">{lossReading(heat.loss, heat.input, "thermal")}</span> })}</>}
                 link="thermal"
               />
               <PlantStage
                 symbol="cells"
-                name="TPV cells"
-                voltage="1,500 V DC"
+                name={t("plant.cells")}
+                voltage={t("plant.dcVoltage")}
                 power={power(cells.output, "electric")}
                 detail={
                   <>
-                    {cooling.cellTempC == null ? "Cell temperature unavailable" : (
+                    {cooling.cellTempC == null ? t("plant.noCellTemp") : (
                       <>
-                        {percent(cooling.efficiencyPct / 100)} cell efficiency
-                        <span className="plant-loss">Cells at {cellTemp}</span>
+                        {rich("plant.cellEfficiency", {
+                          efficiency: percent(cooling.efficiencyPct / 100),
+                          temperature: <span className="plant-loss">{t("plant.cellsAt", { temperature: cellTemp })}</span>,
+                        })}
                       </>
                     )}
-                    <span className="plant-loss">To cooling {lossReading(cells.loss, cells.input, "thermal")}</span>
+                    <span className="plant-loss">{t("plant.toCooling", { loss: lossReading(cells.loss, cells.input, "thermal") })}</span>
                   </>
                 }
                 link="electric"
               />
               <PlantStage
                 symbol="inverter"
-                name="Inverter"
-                voltage="1,500 V AC"
+                name={t("plant.inverter")}
+                voltage={t("plant.acVoltage")}
                 power={power(inverter.output, "electric")}
                 detail={conversionDetail(inverter, INVERTER_EFFICIENCY)}
                 link="electric"
               />
               <PlantStage
                 symbol="transformer"
-                name="MV transformer"
-                voltage="1,500 V → 32 kV"
+                name={t("plant.mvTransformer")}
+                voltage={t("plant.mvVoltage")}
                 power={power(mediumVoltage.output, "electric")}
                 detail={conversionDetail(mediumVoltage, MV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
               />
               <PlantStage
                 symbol="transformer"
-                name="HV transformer"
+                name={t("plant.hvTransformer")}
                 voltage="32 kV → 150 kV"
                 power={power(highVoltage.output, "electric")}
                 detail={conversionDetail(highVoltage, HV_TRANSFORMER_EFFICIENCY)}
@@ -329,46 +335,46 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               />
               <PlantStage
                 symbol="grid"
-                name="Grid"
-                voltage="150 kV AC"
+                name={t("plant.grid")}
+                voltage={t("plant.gridVoltage")}
                 power={gridExport}
-                detail="Net after plant loads"
+                detail={t("plant.netAfterLoads")}
               />
             </ol>
             <div className="plant-utilities">
               <div className="plant-cooling-label">
-                <h3>Cooling circuit</h3>
+                <h3>{t("plant.coolingCircuit")}</h3>
                 <strong className="plant-reading">
                   {thermalKw == null ? "—" : `${formatNumber((cooling.flowLps / 1000))} m³/s`}
                 </strong>
-                <span>Per loop · {HX_RISE_K} K design rise</span>
+                <span>{t("plant.loopDesignRise", { rise: HX_RISE_K })}</span>
               </div>
-              <WaterNode symbol="coldPlate" name="TPV cold plate" next onOpen={() => setColdPlateOpen(true)}>
-                <Reading label="Supply in" value={degrees(cooling.supplyC)} />
-                <Reading label="Return out" value={degrees(cooling.returnC)} />
-                <Reading label="Mean water" value={degrees(cooling.waterAvgC)} />
-                <Reading label="Active cell area" value={cellArea} />
-                <Reading label="Waste heat flux" value={cellHeatFlux} />
+              <WaterNode symbol="coldPlate" name={t("plant.coldPlate")} next onOpen={() => setColdPlateOpen(true)}>
+                <Reading label={t("plant.supplyIn")} value={degrees(cooling.supplyC)} />
+                <Reading label={t("plant.returnOut")} value={degrees(cooling.returnC)} />
+                <Reading label={t("plant.meanWater")} value={degrees(cooling.waterAvgC)} />
+                <Reading label={t("plant.activeCellArea")} value={cellArea} />
+                <Reading label={t("plant.wasteHeatFlux")} value={cellHeatFlux} />
               </WaterNode>
-              <WaterNode symbol="exchanger" name="Plate exchanger" next>
-                <Reading label="Approach" value={degrees(hxApproachC)} />
-                <Reading label="Heat transferred" value={heatRejected} />
+              <WaterNode symbol="exchanger" name={t("plant.exchanger")} next>
+                <Reading label={t("plant.approach")} value={degrees(hxApproachC)} />
+                <Reading label={t("plant.heatTransferred")} value={heatRejected} />
               </WaterNode>
-              <WaterNode symbol="tower" name="Cooling tower">
-                <Reading label="Supply out" value={degrees(cooling.towerOutC)} />
-                <Reading label="Return in" value={degrees(cooling.towerReturnC)} />
-                <Reading label="Wet bulb" value={degrees(wetBulbC)} />
+              <WaterNode symbol="tower" name={t("plant.tower")}>
+                <Reading label={t("plant.supplyOut")} value={degrees(cooling.towerOutC)} />
+                <Reading label={t("plant.returnIn")} value={degrees(cooling.towerReturnC)} />
+                <Reading label={t("plant.wetBulb")} value={degrees(wetBulbC)} />
               </WaterNode>
               <section className="plant-station">
-                <h3>Plant electrical loads</h3>
+                <h3>{t("plant.electricalLoads")}</h3>
                 <dl>
-                  <Reading label="Cooling tower fans" value={lossReading(fuelShare(cooling.fanKw), highVoltage.output, "electric")} />
-                  <Reading label="Primary pump (TPV)" value={lossReading(fuelShare(primaryPumpKw), highVoltage.output, "electric")} />
-                  <Reading label="Secondary pump (tower)" value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output, "electric")} />
-                  <Reading label="Disk sustentation pump" value={`${lossPercent(fuelShare(heliumPumpKw), highVoltage.output)} · ${formatPower(heliumPumpKw, "electric")}`} />
-                  <Reading label="Other plant loads" value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterFansAndPumpsShare)} · ${formatPower(OTHER_PLANT_LOAD_KW, "electric")}`} />
-                  {importKw > 0 && <Reading label="Grid import needed" value={formatPower(importKw, "electric")} />}
-                  <Reading label="Total draw" value={grossGridKw == null
+                  <Reading label={t("plant.towerFans")} value={lossReading(fuelShare(cooling.fanKw), highVoltage.output, "electric")} />
+                  <Reading label={t("plant.primaryPump")} value={lossReading(fuelShare(primaryPumpKw), highVoltage.output, "electric")} />
+                  <Reading label={t("plant.secondaryPump")} value={lossReading(fuelShare(secondaryPumpKw), highVoltage.output, "electric")} />
+                  <Reading label={t("plant.diskPump")} value={`${lossPercent(fuelShare(heliumPumpKw), highVoltage.output)} · ${formatPower(heliumPumpKw, "electric")}`} />
+                  <Reading label={t("plant.otherLoads")} value={`${lossPercent(fuelShare(OTHER_PLANT_LOAD_KW), afterFansAndPumpsShare)} · ${formatPower(OTHER_PLANT_LOAD_KW, "electric")}`} />
+                  {importKw > 0 && <Reading label={t("plant.gridImport")} value={formatPower(importKw, "electric")} />}
+                  <Reading label={t("plant.totalDraw")} value={grossGridKw == null
                     ? "—"
                     : `${lossPercent(fuelShare(totalLoadKw), highVoltage.output)} · ${formatPower(totalLoadKw, "electric")}`} />
                 </dl>
@@ -379,63 +385,56 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
       </section>
 
       <section className="plant-controls" aria-labelledby="plant-controls-title">
-        <h2 id="plant-controls-title">Plant settings</h2>
+        <h2 id="plant-controls-title">{t("plant.settings")}</h2>
         <div className="plant-controls-grid">
-          <Knob id="powerplant-wet-bulb" field="cooling_wet_bulb_c" label="Ambient wet bulb"
+          <Knob id="powerplant-wet-bulb" field="cooling_wet_bulb_c" label={t("plant.ambientWetBulb")}
             value={wetBulbC} unit="°C" onChange={onPlantChange} />
-          <Knob id="powerplant-tower-approach" field="cooling_tower_approach_c" label="Cooling tower approach"
+          <Knob id="powerplant-tower-approach" field="cooling_tower_approach_c" label={t("plant.towerApproach")}
             value={towerApproachC} unit="°C" onChange={onPlantChange} />
-          <Knob id="powerplant-hx-approach" field="cooling_exchanger_approach_c" label="Plate exchanger approach"
+          <Knob id="powerplant-hx-approach" field="cooling_exchanger_approach_c" label={t("plant.exchangerApproach")}
             value={hxApproachC} unit="°C" onChange={onPlantChange} />
-          <Knob id="powerplant-primary-pump" field="cooling_primary_pump_kpa" label="TPV pump pressure rise"
+          <Knob id="powerplant-primary-pump" field="cooling_primary_pump_kpa" label={t("plant.primaryPressure")}
             value={primaryPumpKpa} unit="kPa" onChange={onPlantChange} />
-          <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label="Tower pump pressure rise"
+          <Knob id="powerplant-secondary-pump" field="cooling_secondary_pump_kpa" label={t("plant.secondaryPressure")}
             value={secondaryPumpKpa} unit="kPa" onChange={onPlantChange} />
-          <Knob id="powerplant-helium-pump" field="disk_helium_pump_kw" label="Helium pump electrical draw"
+          <Knob id="powerplant-helium-pump" field="disk_helium_pump_kw" label={t("plant.heliumPumpDraw")}
             value={heliumPumpKw} unit="kWe" onChange={onPlantChange} />
         </div>
         {cooling.tpvRiseC != null && (
           <div className="plant-cell-note">
-            Calculated cell-to-water resistance is {formatNumber(cellResistance.totalKCm2PerW)} K·cm²/W.
-            The cell temperature rise above the mean water temperature is
-            {" "}{formatNumber(cooling.tpvRiseC)} K.
-            {cooling.efficiencyTempC != null && cooling.efficiencyTempC !== cooling.cellTempC &&
-              ` The efficiency calculation uses the fit limit of ${degrees(cooling.efficiencyTempC)}.`}
+            {t("plant.resistanceSummary", {
+              resistance: formatNumber(cellResistance.totalKCm2PerW),
+              rise: formatNumber(cooling.tpvRiseC),
+              fitNote: cooling.efficiencyTempC != null && cooling.efficiencyTempC !== cooling.cellTempC &&
+              t("plant.fitLimit", { temperature: degrees(cooling.efficiencyTempC) }),
+            })}
           </div>
         )}
         <details className="plant-assumptions">
-          <summary>Model assumptions</summary>
+          <summary>{t("plant.assumptions")}</summary>
           <p>
-            Cell coverage scales both absorbed heat and electrical power per unit of total TPV area.
-            The heat reaching the covered area is converted at the cell efficiency. The cell
-            temperature rise is the waste heat flux through the active cell area
-            multiplied by the resistance shown in the TPV cold plate cross section. Across the
-            vacuum gap, the conduction path goes through the rear contact grid.
+            {t("plant.coverageAssumption")}
           </p>
           <p>
-            The water loops on both sides of the plate exchanger use the same flow, sized for a
-            {" "}{HX_RISE_K} K rise at the current heat load. The mechanical draft tower uses
-            {" "}{FAN_KW_PER_WASTE_KW * 1000} kWe of fan power per MWth of rejected heat. Other plant loads
-            draw a fixed {formatPower(OTHER_PLANT_LOAD_KW, "electric")}. Inverter and
-            transformer efficiencies are typical rated values.
+            {t("plant.coolingAssumptions", {
+              rise: HX_RISE_K,
+              fanPower: FAN_KW_PER_WASTE_KW * 1000,
+              otherPower: formatPower(OTHER_PLANT_LOAD_KW, "electric"),
+            })}
           </p>
           <p>
-            Water pump electricity is flow times pressure rise divided by
-            {" "}{percent(PUMP_WIRE_TO_WATER_EFFICIENCY)} wire-to-water efficiency.
-            Set each pump to the differential pressure it must overcome at the modeled flow,
-            including any lift from the tower basin to the water distribution system.
+            {t("plant.pumpAssumption", { efficiency: percent(PUMP_WIRE_TO_WATER_EFFICIENCY) })}
           </p>
           <p>
-            The Pneumatic Disk Sustentation Circuit supplies helium beneath the disks to support
-            them and keep them rotating slowly. Its pump load is entered directly as electrical draw.
+            {t("plant.heliumAssumption")}
           </p>
           <p>
-            The Roy-Layinde et al. air-bridge model (Joule 8, 2135, 2024) gives
-            {" "}{percent(cellEfficiencyPct / 100)} cell efficiency at {modelTempC} °C.
-            The relative temperature coefficient is −0.462 %/K, normalized to 20 °C
-            (Solar Energy Materials and Solar Cells 236, 111523, 2022, Table 1). The fit
-            covers {INGAAS_CELL_TEMP_MIN_C}–{INGAAS_CELL_TEMP_MAX_C} °C at an emitter
-            temperature of 1160 °C.
+            {t("plant.cellAssumption", {
+              efficiency: percent(cellEfficiencyPct / 100),
+              referenceTemp: modelTempC,
+              minTemp: INGAAS_CELL_TEMP_MIN_C,
+              maxTemp: INGAAS_CELL_TEMP_MAX_C,
+            })}
           </p>
         </details>
       </section>
