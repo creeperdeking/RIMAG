@@ -6,6 +6,7 @@ from common_lib.weight_window_bounds import (
     clamp_weight_window_span,
     extend_weight_window_frontier,
     followable_decades,
+    keep_scored_frontier,
     walkable_spatial_mask,
 )
 
@@ -86,6 +87,48 @@ class WeightWindowBoundsTest(unittest.TestCase):
         self.assertAlmostEqual(out_lo[2, 1, 0], 0.05)
         self.assertEqual(out_lo[0, 0, 0], 0.0)
         self.assertEqual(out_lo[2, 2, 0], 0.0)
+
+    def test_scored_lip_is_kept_and_a_farther_visit_is_dropped(self):
+        previous, previous_up = _pair([0.5, 0.0, 0.0, 0.0])
+        generated, generated_up = _pair([0.4, 0.04, 0.004, 0.0])
+        kept_lo, kept_up, kept_lip, dropped = keep_scored_frontier(
+            previous, previous_up, generated, generated_up
+        )
+        self.assertEqual(kept_lip, 1)
+        self.assertEqual(dropped, 1)
+        self.assertGreater(kept_lo[0, 0], 0.0)
+        self.assertGreater(kept_lo[1, 0], 0.0)
+        self.assertLessEqual(kept_lo[2, 0], 0.0)
+        self.assertLessEqual(kept_up[2, 0], 0.0)
+        self.assertLessEqual(kept_lo[3, 0], 0.0)
+
+    def test_a_missed_cell_is_not_filled_from_the_previous_map(self):
+        previous, previous_up = _pair([0.5, 0.05, 0.0])
+        generated, generated_up = _pair([0.4, 0.0, 0.0])
+        kept_lo, _, kept_lip, dropped = keep_scored_frontier(
+            previous, previous_up, generated, generated_up
+        )
+        self.assertEqual(kept_lip, 0)
+        self.assertEqual(dropped, 0)
+        self.assertGreater(kept_lo[0, 0], 0.0)
+        self.assertLessEqual(kept_lo[1, 0], 0.0)
+
+    def test_a_scored_hole_back_toward_the_source_stays_empty(self):
+        previous, previous_up = _pair([0.5, 0.0, 1e-8])
+        generated, generated_up = _pair([0.5, 0.05, 1e-8])
+        kept_lo, _, kept_lip, dropped = keep_scored_frontier(
+            previous, previous_up, generated, generated_up
+        )
+        self.assertEqual(kept_lip, 0)
+        self.assertEqual(dropped, 1)
+        self.assertLessEqual(kept_lo[1, 0], 0.0)
+        self.assertGreater(kept_lo[2, 0], 0.0)
+
+    def test_frontier_filter_rejects_a_different_mesh(self):
+        previous, previous_up = _pair([0.5, 0.0])
+        generated, generated_up = _pair([0.5, 0.05, 0.0])
+        with self.assertRaisesRegex(ValueError, "differ in shape"):
+            keep_scored_frontier(previous, previous_up, generated, generated_up)
 
     def test_saving_a_shallow_lip_would_walk_another_cell(self):
         # A lip beside a high window sits above the clamp floor, so a later

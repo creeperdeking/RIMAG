@@ -71,6 +71,19 @@ class WeightWindowHandoffTest(unittest.TestCase):
         self.assertEqual(published.id, 10)
         np.testing.assert_array_equal(published.lower_ww_bounds.ravel(), [0.5, 0.08, -1.0])
 
+    def test_refine_publish_keeps_a_scored_lip_and_drops_a_farther_bin(self):
+        self.export(self.saved, (9, [0.5, -1.0, -1.0]))
+        self.export(self.raw, (10, [0.4, 0.04, 0.004]))
+        published_id = _publish_generated_weight_windows(
+            self.raw, {9}, self.saved, frontier_from=self.saved
+        )
+        self.assertEqual(published_id, 10)
+        published, = load_weight_windows_list(self.saved)
+        lower = published.lower_ww_bounds.ravel()
+        self.assertGreater(lower[0], 0.0)
+        self.assertGreater(lower[1], 0.0)
+        self.assertLessEqual(lower[2], 0.0)
+
     def test_legacy_multi_map_file_uses_export_order(self):
         self.export(self.raw, (9, [0.5, 0.05, -1.0]), (8, [0.5, 0.06, -1.0]), (10, [0.5, 0.08, -1.0]))
         self.assertEqual([ww.id for ww in load_weight_windows_list(self.raw)], [9, 8, 10])

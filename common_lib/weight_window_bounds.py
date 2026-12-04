@@ -28,6 +28,11 @@ into that cell, MAGIC can score it, and the frontier moves one mesh cell.
 Do not write that lip back to disk: the next spread would treat it as scored
 and walk another cell without new tallies. Do not paste the previous pass's
 bounds into empty bins either; those belong to a different flux map.
+
+A refine pass keeps a newly visited bin only when it sits on that one-cell
+lip. A visit farther out is dropped, so one streaming history cannot pull
+the slope across the shield. A bin visited once has relative error 1, and
+rounding can put it just over a threshold of 1; that bin still counts.
 """
 
 from __future__ import annotations
@@ -513,3 +518,32 @@ def extend_weight_window_frontier(
         lo_e[extend] = new_lo
         up_e[extend] = new_up
     return lo, up, added
+
+
+def keep_scored_frontier(
+    previous_lower,
+    previous_upper,
+    generated_lower,
+    generated_upper,
+) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """Keep flux on the saved map and on its one-cell lip.
+
+    Bins the previous pass already scored stay. Bins MAGIC scored on the
+    one-split lip stay too. Any other visit is cleared, so the slope cannot
+    advance more than one mesh step on this pass. A cell the new tally missed
+    is left empty; the old bounds are not copied back in. Returns the filtered
+    bounds, how many kept bins are on the lip, and how many visits were dropped.
+    """
+    prev_lo, prev_up = _bounds(previous_lower, previous_upper)
+    gen_lo, gen_up = _bounds(generated_lower, generated_upper)
+    if prev_lo.shape != gen_lo.shape:
+        raise ValueError("saved and generated weight-window bounds differ in shape")
+    previous = _valid_windows(prev_lo, prev_up)
+    lip_lo, lip_up, _added = extend_weight_window_frontier(prev_lo, prev_up)
+    lip = _valid_windows(lip_lo, lip_up) & ~previous
+    generated = _valid_windows(gen_lo, gen_up)
+    keep = generated & (previous | lip)
+    drop = generated & ~keep
+    gen_lo[drop] = -1.0
+    gen_up[drop] = -1.0
+    return gen_lo, gen_up, int(np.count_nonzero(keep & lip)), int(np.count_nonzero(drop))
