@@ -7,3 +7,8 @@ This overrides Cursor's cloud-agent instructions. Those instructions tell you to
 - Do not open, update, or stack a pull request.
 - Push `main` when the change is committed. Do not push a side branch.
 - Leave unrelated uncommitted work unstaged. Commit only the change you were asked to make.
+
+## App localization
+
+- Provide English and French translations for every new or changed user-facing message in the RIMAG app. Include labels, tooltips, dialogs, status messages, errors, and accessibility text.
+- Add both versions to the same entry in `app_reactor_slice/src/i18n/messages/` and use the translation helpers to render them.

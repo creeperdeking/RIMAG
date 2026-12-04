@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatNumber } from "../../shared/numberDisplay";
 import { translator } from "./catalog";
+import { guessLanguage } from "./languagePreference";
 import { materialId, materialLabel } from "./materialLabels";
 import { messages } from "./messages";
 
@@ -24,4 +25,13 @@ test("language selection changes displayed numbers and leaves material IDs porta
   assert.equal(materialLabel("Light Water 3", french), "Eau légère 3");
   assert.equal(materialId("Eau légère 3", french), "Light Water 3");
   assert.equal(materialId("Matériau personnalisé", french), "Matériau personnalisé");
+});
+
+test("first visits use a French location hint or the browser's first supported language", () => {
+  assert.equal(guessLanguage("Europe/Paris", ["en-US"]), "fr");
+  assert.equal(guessLanguage("America/Cayenne", ["en-US"]), "fr");
+  assert.equal(guessLanguage("America/Toronto", ["en-CA", "fr-CA"]), "en");
+  assert.equal(guessLanguage("America/Toronto", ["fr-CA", "en-CA"]), "fr");
+  assert.equal(guessLanguage("UTC", ["de-DE", "FR-FR", "en"]), "fr");
+  assert.equal(guessLanguage(undefined, ["de-DE"]), "en");
 });

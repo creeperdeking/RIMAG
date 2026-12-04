@@ -2,15 +2,20 @@ import { Fragment, createContext, useContext, useEffect, useMemo, useState, type
 import { formatNumber, type DisplayOptions } from "../../shared/numberDisplay";
 import { formatPower, formatPowerMw, type PowerKind } from "../../shared/powerDisplay";
 import { message, translator, type Language, type MessageKey } from "./catalog";
+import { guessLanguage, isLanguage } from "./languagePreference";
 
 const STORAGE_KEY = "rimag-language";
 
 function selectedLanguage(): Language {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "fr" ? "fr" : "en";
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (isLanguage(saved)) return saved;
   } catch {
-    return "en";
+    // Language detection still works when storage is disabled.
   }
+  const { language, languages } = window.navigator;
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  return guessLanguage(timeZone, languages?.length ? languages : [language]);
 }
 
 function createTranslation(language: Language) {
