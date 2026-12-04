@@ -11,7 +11,9 @@ import {
   INGAAS_CELL_TEMP_MIN_C,
 } from "../data/tpvEmpiricalLimits";
 import {
-  INVERTER_REFERENCE,
+  INVERTER_STATION,
+  COLLECTOR_VOLTAGE_KV,
+  GRID_VOLTAGE_KV,
   MV_TRANSFORMER_EFFICIENCY,
   HV_TRANSFORMER_EFFICIENCY,
   OTHER_PLANT_LOAD_KW,
@@ -222,7 +224,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
   const [coldPlateOpen, setColdPlateOpen] = useState(false);
   const {
     thermalKw, cellEfficiencyPct, plantSettings, cooling, heat, cells, inverter,
-    mediumVoltage, highVoltage, fuelShare, primaryPumpKw, secondaryPumpKw,
+    mediumVoltage, containerCount, highVoltage, fuelShare, primaryPumpKw, secondaryPumpKw,
     totalLoadKw, grossGridKw, exportKw, importKw, afterFansAndPumpsShare, cellResistance,
   } = plant;
   const {
@@ -233,6 +235,12 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
     cooling_secondary_pump_kpa: secondaryPumpKpa,
     disk_helium_pump_kw: heliumPumpKw,
   } = plantSettings;
+  const formatRating = (value: number) => formatNumber(value, { fractionDigits: 0, group: true });
+  const [mpptMinV, mpptMaxV] = INVERTER_STATION.mpptRangeV;
+  const inverterVoltage = `${formatRating(INVERTER_STATION.inverterOutputV)} V`;
+  const collectorVoltage = `${formatRating(COLLECTOR_VOLTAGE_KV)} kV`;
+  const gridVoltage = `${formatRating(GRID_VOLTAGE_KV)} kV`;
+  const containerRating = `${formatRating(INVERTER_STATION.ratedKva)} kVA`;
   const power = (fraction: number, kind: PowerKind) =>
     formatPower(thermalKw === null ? null : thermalKw * fraction, kind);
   const heatRejected = formatPower(thermalKw === null ? null : cooling.wasteKw, "thermal");
@@ -283,7 +291,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         <p className="plant-scroll-hint">{t("plant.scrollHint")}</p>
         <div className="plant-scroll" tabIndex={0} role="region" aria-label={t("plant.flowDiagram")}>
           <div className="plant-layout">
-            <ol className="plant-process" aria-label={t("plant.fuelToGrid")} role="list">
+            <ol className="plant-process" aria-label={t("plant.fuelToGrid", { voltage: gridVoltage })} role="list">
               <PlantStage
                 symbol="reactor"
                 name={t("plant.reactor")}
@@ -295,7 +303,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               <PlantStage
                 symbol="cells"
                 name={t("plant.cells")}
-                voltage={t("plant.dcVoltage")}
+                voltage={t("plant.mpptVoltage", { min: formatRating(mpptMinV), max: formatRating(mpptMaxV) })}
                 power={power(cells.output, "electric")}
                 detail={
                   <>
@@ -312,26 +320,35 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
                 }
                 link="electric"
               />
-              <PlantStage
-                symbol="inverter"
-                name={t("plant.inverter")}
-                voltage={t("plant.acVoltage")}
-                power={power(inverter.output, "electric")}
-                detail={conversionDetail(inverter, INVERTER_REFERENCE.peakEfficiency, "plant.peakConversionEfficiency")}
-                link="electric"
-              />
-              <PlantStage
-                symbol="transformer"
-                name={t("plant.mvTransformer")}
-                voltage={t("plant.mvVoltage")}
-                power={power(mediumVoltage.output, "electric")}
-                detail={conversionDetail(mediumVoltage, MV_TRANSFORMER_EFFICIENCY)}
-                link="electric"
-              />
+              <li className="plant-container">
+                <ol className="plant-container-stages" aria-labelledby="plant-container-model" role="list">
+                  <PlantStage
+                    symbol="inverter"
+                    name={t("plant.inverter")}
+                    voltage={t("plant.acVoltage", { voltage: inverterVoltage })}
+                    power={power(inverter.output, "electric")}
+                    detail={conversionDetail(inverter, INVERTER_STATION.inverterPeakEfficiency, "plant.peakConversionEfficiency")}
+                    link="electric"
+                  />
+                  <PlantStage
+                    symbol="transformer"
+                    name={t("plant.mvTransformer")}
+                    voltage={t("plant.voltageStepUp", { input: inverterVoltage, output: collectorVoltage })}
+                    power={power(mediumVoltage.output, "electric")}
+                    detail={conversionDetail(mediumVoltage, MV_TRANSFORMER_EFFICIENCY)}
+                    link="electric"
+                  />
+                </ol>
+                <p className="plant-container-summary">
+                  <strong id="plant-container-model">{INVERTER_STATION.model}</strong>
+                  <span>{t("plant.containerRating", { rating: containerRating })}</span>
+                  {containerCount != null && <span>{t("plant.containerCount", { count: formatRating(containerCount) })}</span>}
+                </p>
+              </li>
               <PlantStage
                 symbol="transformer"
                 name={t("plant.hvTransformer")}
-                voltage="32 kV → 150 kV"
+                voltage={t("plant.voltageStepUp", { input: collectorVoltage, output: gridVoltage })}
                 power={power(highVoltage.output, "electric")}
                 detail={conversionDetail(highVoltage, HV_TRANSFORMER_EFFICIENCY)}
                 link="electric"
@@ -340,7 +357,7 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
               <PlantStage
                 symbol="grid"
                 name={t("plant.grid")}
-                voltage={t("plant.gridVoltage")}
+                voltage={t("plant.acVoltage", { voltage: gridVoltage })}
                 power={gridExport}
                 detail={t("plant.netAfterLoads")}
               />
@@ -417,10 +434,24 @@ export const PowerplantTab: React.FC<Props> = ({ plant, onPlantChange }) => {
         <details className="plant-assumptions">
           <summary>{t("plant.assumptions")}</summary>
           <p>
-            {t("plant.inverterAssumption", { efficiency: percent(INVERTER_REFERENCE.peakEfficiency) })}{" "}
-            <a href={INVERTER_REFERENCE.datasheetUrl} target="_blank" rel="noreferrer">
-              {t("plant.inverterDatasheet", { model: INVERTER_REFERENCE.model })}
+            {t("plant.containerAssumptions", {
+              length: formatRating(INVERTER_STATION.containerLengthFt),
+              dcLimit: t("plant.dcVoltage", { voltage: formatRating(INVERTER_STATION.maxDcVoltageV) }),
+              collectorVoltage,
+              rating: containerRating,
+              temperature: `${formatRating(INVERTER_STATION.ratedAmbientC)} °C`,
+            })}{" "}
+            <a href={INVERTER_STATION.datasheetUrl} target="_blank" rel="noreferrer">
+              {t("plant.inverterDatasheet", { model: INVERTER_STATION.model })}
             </a>
+          </p>
+          <p>
+            {t("plant.inverterAssumption", {
+              inverterEfficiency: percent(INVERTER_STATION.inverterPeakEfficiency),
+              transformerEfficiency: percent(MV_TRANSFORMER_EFFICIENCY),
+              containerEfficiency: percent(INVERTER_STATION.inverterPeakEfficiency * MV_TRANSFORMER_EFFICIENCY),
+              gridEfficiency: percent(HV_TRANSFORMER_EFFICIENCY),
+            })}
           </p>
           <p>
             {t("plant.coverageAssumption")}

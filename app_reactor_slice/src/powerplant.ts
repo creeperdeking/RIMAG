@@ -2,13 +2,21 @@ import type { PlantKey, Setup } from "./configurations";
 import { INGAAS_CELL_TEMP_MAX_C, INGAAS_CELL_TEMP_MIN_C, ingaasEfficiencyAtCellTemp } from "./data/tpvEmpiricalLimits";
 import { calculateTpvResistance } from "./tpvColdPlate";
 
-/** Published peak DC-to-AC efficiency, applied at every load. */
-export const INVERTER_REFERENCE = {
+export const INVERTER_STATION = {
   model: "Sungrow SG4950HV-MV",
-  peakEfficiency: 0.99,
+  mpptRangeV: [800, 1300],
+  maxDcVoltageV: 1500,
+  inverterOutputV: 550,
+  inverterPeakEfficiency: 0.99,
+  ratedKva: 4950,
+  ratedAmbientC: 50,
+  containerLengthFt: 40,
   datasheetUrl: "https://info-support.sungrowpower.com/datasheet-materials/739cc15c-29f9-4bb4-9c7e-1913c12ce889.pdf#page=2",
 } as const;
-/** Typical rated efficiencies for the medium- and high-voltage transformers. */
+/** Selected medium-voltage output of the container's transformer. */
+export const COLLECTOR_VOLTAGE_KV = 33;
+export const GRID_VOLTAGE_KV = 150;
+/** Assumed efficiencies for the integrated MV transformer and grid transformer. */
 export const MV_TRANSFORMER_EFFICIENCY = 0.992;
 export const HV_TRANSFORMER_EFFICIENCY = 0.996;
 /** Fixed electrical draw for plant systems other than the listed fans and pumps. */
@@ -156,8 +164,12 @@ export function calculatePowerplant(plant: PowerplantInputs) {
 
   const heat = conversion(1, 1 - THERMAL_LOSS);
   const cells = conversion(heat.output, cooling.efficiencyPct / 100);
-  const inverter = conversion(cells.output, INVERTER_REFERENCE.peakEfficiency);
+  const inverter = conversion(cells.output, INVERTER_STATION.inverterPeakEfficiency);
   const mediumVoltage = conversion(inverter.output, MV_TRANSFORMER_EFFICIENCY);
+  // At unity power factor, the station's rated kVA equals its rated kW at the MV output.
+  const containerCount = thermalKw == null
+    ? null
+    : Math.ceil(thermalKw * mediumVoltage.output / INVERTER_STATION.ratedKva);
   const highVoltage = conversion(mediumVoltage.output, HV_TRANSFORMER_EFFICIENCY);
   const fuelShare = (kw: number) => thermalKw != null && thermalKw > 0 ? kw / thermalKw : 0;
   const primaryPumpKw = pumpPowerKw(cooling.flowLps, primaryPumpKpa);
@@ -178,6 +190,7 @@ export function calculatePowerplant(plant: PowerplantInputs) {
     cells,
     inverter,
     mediumVoltage,
+    containerCount,
     highVoltage,
     fuelShare,
     primaryPumpKw,
