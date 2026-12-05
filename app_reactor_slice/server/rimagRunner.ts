@@ -1143,6 +1143,7 @@ function wwCoverageFields(): Pick<
   | "ingaasVoxels"
   | "ingaasReachFraction"
   | "ingaasEnergyFraction"
+  | "ingaasRefineScores"
 > {
   const ww = weightWindowsStatus();
   return {
@@ -1157,6 +1158,7 @@ function wwCoverageFields(): Pick<
     ingaasVoxels: ww.ingaasVoxels,
     ingaasReachFraction: ww.ingaasReachFraction,
     ingaasEnergyFraction: ww.ingaasEnergyFraction,
+    ingaasRefineScores: ww.ingaasRefineScores,
   };
 }
 
@@ -1446,6 +1448,7 @@ export type WeightWindowsStatus = {
   ingaasReached: number | null;
   ingaasReachFraction: number | null;
   ingaasEnergyFraction: number | null;
+  ingaasRefineScores: NonNullable<QueueItemResult["ingaasRefineScores"]> | null;
 };
 
 function metaNumber(meta: Record<string, unknown>, key: string): number | null {
@@ -1481,6 +1484,7 @@ export function weightWindowsStatus(): WeightWindowsStatus {
   let ingaasReached: number | null = null;
   let ingaasReachFraction: number | null = null;
   let ingaasEnergyFraction: number | null = null;
+  let ingaasRefineScores: WeightWindowsStatus["ingaasRefineScores"] = null;
   if (fs.existsSync(metaPath)) {
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as Record<string, unknown>;
@@ -1500,6 +1504,16 @@ export function weightWindowsStatus(): WeightWindowsStatus {
       ingaasReached = metaNumber(meta, "ingaas_reached");
       ingaasReachFraction = metaNumber(meta, "ingaas_reach_fraction");
       ingaasEnergyFraction = metaNumber(meta, "ingaas_energy_fraction");
+      const sheets = meta.ingaas_refine_scores;
+      if (Array.isArray(sheets) && sheets.length && sheets.every(
+        (sheet) => sheet && Number.isFinite(sheet.flux) && Number.isFinite(sheet.niel_mean),
+      )) {
+        ingaasRefineScores = {
+          total: sheets.length,
+          flux: sheets.filter((sheet) => sheet.flux > 0).length,
+          ddd: sheets.filter((sheet) => sheet.niel_mean > 0).length,
+        };
+      }
     } catch {
       // ignore corrupt meta
     }
@@ -1523,6 +1537,7 @@ export function weightWindowsStatus(): WeightWindowsStatus {
     ingaasReached,
     ingaasReachFraction,
     ingaasEnergyFraction,
+    ingaasRefineScores,
   };
 }
 

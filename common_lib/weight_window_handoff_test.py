@@ -15,6 +15,7 @@ from common_lib.simlib import (
     magic_realization_count,
     run_weight_window_pass,
 )
+from common_lib.ww_verification import refine_scores_support_verification
 
 
 class WeightWindowHandoffTest(unittest.TestCase):
@@ -58,13 +59,22 @@ class WeightWindowHandoffTest(unittest.TestCase):
         self.assertEqual(magic_realization_count(20, 0), 20)
         self.assertEqual(magic_realization_count(10, 10), 1)
 
+    def test_early_verification_requires_a_precise_dose_on_each_sheet(self):
+        good = {"flux": 1e-10, "niel_mean": 1e-15, "relative_error": 0.2}
+        no_dose = {**good, "niel_mean": 0.0, "relative_error": None}
+        uncertain = {**good, "relative_error": 0.9}
+        self.assertTrue(refine_scores_support_verification([good, good]))
+        self.assertFalse(refine_scores_support_verification([good, no_dose]))
+        self.assertFalse(refine_scores_support_verification([good, uncertain]))
+        self.assertFalse(refine_scores_support_verification([]))
+
     def test_map_10_replaces_map_9_without_saving_its_temporary_frontier(self):
         self.export(self.saved, (9, [0.5, 0.05, -1.0]))
         before = self.saved.read_bytes()
         settings = openmc.Settings()
         settings.weight_windows = load_weight_windows_list(self.saved)
 
-        def run(*_args, cwd):
+        def run(*_args, cwd, tallies):
             self.assertEqual(self.saved.read_bytes(), before)
             raw = cwd / self.saved.name
             self.export(raw, (9, [0.5, 0.05, 0.005]), (10, [0.5, 0.08, -1.0]))
@@ -72,7 +82,7 @@ class WeightWindowHandoffTest(unittest.TestCase):
                 self.assertEqual(list(file["weight_windows"]), ["weight_windows_10", "weight_windows_9"])
 
         with chdir(self.saved.parent), patch("common_lib.simlib.run_keff_sim", side_effect=run):
-            self.assertEqual(run_weight_window_pass(None, settings, {}), 10)
+            self.assertEqual(run_weight_window_pass(None, settings, {}), (10, []))
         published, = load_weight_windows_list(self.saved)
         self.assertEqual(published.id, 10)
         np.testing.assert_array_equal(published.lower_ww_bounds.ravel(), [0.5, 0.08, -1.0])
@@ -83,13 +93,13 @@ class WeightWindowHandoffTest(unittest.TestCase):
         settings.weight_windows = load_weight_windows_list(self.saved)
         settings._rimag_ww_kind = "refine"
 
-        def run(*_args, cwd):
+        def run(*_args, cwd, tallies):
             self.export(
                 cwd / self.saved.name, (9, [0.5, 0.05, -1.0]), (10, [0.4, 0.04, 0.004])
             )
 
         with chdir(self.saved.parent), patch("common_lib.simlib.run_keff_sim", side_effect=run):
-            self.assertEqual(run_weight_window_pass(None, settings, {}), 10)
+            self.assertEqual(run_weight_window_pass(None, settings, {}), (10, []))
         published, = load_weight_windows_list(self.saved)
         self.assertEqual(published.id, 10)
         np.testing.assert_array_equal(published.lower_ww_bounds.ravel(), [0.4, 0.04, 0.004])

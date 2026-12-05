@@ -24,6 +24,7 @@ from common_lib.simlib import (
 )
 from common_lib.ww_verification import (
     read_ww_meta,
+    refine_scores_support_verification,
     sha256_file,
     transport_fingerprint,
     verify_saved_map,
@@ -196,7 +197,12 @@ def start_program(
             ww_energy_groups=ww_energy_groups,
             material_frame=material_frame,
         )
-        generated_map_id = run_weight_window_pass(geometry, settings, materials_dict)
+        generated_map_id, refine_scores = run_weight_window_pass(
+            geometry, settings, materials_dict,
+            photovoltaic_cells=photovoltaic_cells if ww_autorefine_id else (),
+        )
+        if refine_scores:
+            provenance["ingaas_refine_scores"] = refine_scores
         meta = write_ww_meta(
             pass_kind=getattr(settings, "_rimag_ww_kind", None)
             or ("seed" if weight_windows in ("generate", "seed") else "refine"),
@@ -208,7 +214,10 @@ def start_program(
             provenance=provenance,
         )
         coverage = meta.get("ingaas_reach_fraction") or 0
-        if ww_autorefine_id and ww_verify_at_coverage is not None and coverage >= ww_verify_at_coverage:
+        if ww_autorefine_id and ww_verify_at_coverage is not None and (
+            coverage >= ww_verify_at_coverage
+            or refine_scores_support_verification(refine_scores)
+        ):
             verify_saved_map(
                 meta, geometry, materials_dict, photovoltaic_cells, bounding_box,
                 material_frame, ww_mesh_cm, ww_energy_groups, batches,

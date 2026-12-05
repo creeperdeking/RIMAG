@@ -23,7 +23,7 @@ from common_lib.simlib import (
     save_ww_meta,
     ww_energy_bounds,
 )
-from common_lib.tallies import create_photovoltaic_flux_tally
+from common_lib.tallies import create_ingaas_neutron_flux_tally, create_photovoltaic_flux_tally
 from common_lib.weight_window_bounds import DEFAULT_HISTORY_SPLITS
 
 MIN_SCORING_BATCHES = 3
@@ -70,16 +70,23 @@ def transport_fingerprint(geometry, materials, frame, mesh_cm, energy_groups):
 
 
 def make_verification_tallies(cells, energy_edges):
-    filters = [openmc.CellFilter(cells), openmc.ParticleFilter("neutron")]
-    flux = openmc.Tally(name="ingaas_neutron_flux")
-    flux.filters = filters
-    flux.scores = ["flux"]
+    flux = create_ingaas_neutron_flux_tally(cells)
     spectrum = openmc.Tally(name="ingaas_neutron_spectrum")
-    spectrum.filters = [*filters, openmc.EnergyFilter(energy_edges)]
+    spectrum.filters = [*flux.filters, openmc.EnergyFilter(energy_edges)]
     spectrum.scores = ["flux"]
     return openmc.Tallies([
         flux, spectrum, create_photovoltaic_flux_tally(cells, "neutron")
     ])
+
+
+def refine_scores_support_verification(scores):
+    return bool(scores) and all(
+        sheet["flux"] > 0
+        and sheet["niel_mean"] > 0
+        and sheet["relative_error"] is not None
+        and sheet["relative_error"] <= MAX_RELATIVE_ERROR
+        for sheet in scores
+    )
 
 
 def summarize_trial(cells, batch_scores, flux, spectrum, diagnostics, seed, surface):

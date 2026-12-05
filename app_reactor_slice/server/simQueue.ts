@@ -29,6 +29,7 @@ export type QueueItemResult = {
   ingaasVoxels?: number | null;
   ingaasReachFraction?: number | null;
   ingaasEnergyFraction?: number | null;
+  ingaasRefineScores?: { total: number; flux: number; ddd: number } | null;
   /** Cumulative photon heating in the InGaAs, kGy over gammaYears. */
   gammaKGy?: number | null;
   gammaCi95Pct?: number | null;

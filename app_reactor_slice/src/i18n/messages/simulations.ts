@@ -55,8 +55,8 @@ export const simulations = {
   "simulation.coverage": ["Coverage", "Couverture"],
   "simulation.coverageSentence": [" Coverage is {percentage}%.", " La couverture est de {percentage} %."],
   "simulation.coverageThreshold": [
-    "At 80% mesh coverage, autorefine starts checking the InGaAs dose.",
-    "À 80 % de couverture du maillage, le raffinement automatique commence à vérifier la dose dans l’InGaAs.",
+    "Verification can start when each InGaAs sheet has a sufficiently precise DDD tally or mesh coverage reaches 80%.",
+    "La vérification peut commencer lorsque le score de DDD est assez précis dans chaque couche d’InGaAs ou lorsque la couverture du maillage atteint 80 %.",
   ],
   "simulation.coveredCellCount": [" ({reached}/{total} mesh cells)", " ({reached}/{total} mailles)"],
   "simulation.currentGeometry": ["current calculator geometry", "géométrie actuelle du calculateur"],
@@ -165,7 +165,11 @@ export const simulations = {
     "Exécute {script} dans Docker avec la géométrie actuelle du calculateur. Configurez chaque tâche avec « Ajouter ».",
   ],
   "simulation.queuePausedSuffix": [" · queue paused", " · file en pause"],
-  "simulation.reachedEnergyGroups": ["Energy groups in reached cells", "Groupes d’énergie dans les mailles atteintes"],
+  "simulation.reachedEnergyGroups": ["Energy groups with windows in reached cells", "Groupes d’énergie avec une fenêtre dans les mailles atteintes"],
+  "simulation.refineSheetScores": [
+    "Last pass scored neutron flux in {flux}/{total} sheets and DDD in {ddd}/{total}.",
+    "La dernière passe a mesuré un flux neutronique dans {flux}/{total} couches et une DDD dans {ddd}/{total}.",
+  ],
   "simulation.readingCoverage": ["Reading the latest weight-window coverage…", "Lecture de la dernière couverture des fenêtres de poids…"],
   "simulation.readingOutput": ["Reading the saved output…", "Lecture du journal enregistré…"],
   "simulation.refine": ["Refine", "Raffiner"],

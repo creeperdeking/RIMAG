@@ -54,6 +54,7 @@ type QueueResult = {
   ingaasVoxels?: number | null;
   ingaasReachFraction?: number | null;
   ingaasEnergyFraction?: number | null;
+  ingaasRefineScores?: { total: number; flux: number; ddd: number } | null;
   gammaKGy?: number | null;
   gammaCi95Pct?: number | null;
   gammaYears?: number | null;
@@ -188,6 +189,7 @@ type WwLive = {
   ingaasReached: number | null;
   ingaasReachFraction: number | null;
   ingaasEnergyFraction: number | null;
+  ingaasRefineScores: NonNullable<QueueResult["ingaasRefineScores"]> | null;
 };
 
 function savedWwCoverage(result: QueueResult | null | undefined): WwLive | null {
@@ -204,6 +206,7 @@ function savedWwCoverage(result: QueueResult | null | undefined): WwLive | null 
     ingaasReached: result.ingaasReached ?? null,
     ingaasReachFraction: result.ingaasReachFraction ?? null,
     ingaasEnergyFraction: result.ingaasEnergyFraction ?? null,
+    ingaasRefineScores: result.ingaasRefineScores ?? null,
   };
 }
 
@@ -413,6 +416,11 @@ function LiveWwCoverage({
         {status.lastPass ? ` (${weightWindowMode(status.lastPass, t)})` : ""}
         {status.updatedAt ? ` · ${status.updatedAt.replace("T", " ").replace("Z", " UTC")}` : ""}
       </div>
+      {status.ingaasRefineScores && (
+        <div className="small mb-2">
+          {t("simulation.refineSheetScores", status.ingaasRefineScores)}
+        </div>
+      )}
       <CoverageBar
         label={t("simulation.ingaasMesh")}
         fraction={ingaas}

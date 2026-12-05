@@ -137,6 +137,13 @@ def create_photovoltaic_flux_tally(
     return tally
 
 
+def create_ingaas_neutron_flux_tally(cells):
+    tally = openmc.Tally(name="ingaas_neutron_flux")
+    tally.filters = [openmc.CellFilter(cells), openmc.ParticleFilter("neutron")]
+    tally.scores = ["flux"]
+    return tally
+
+
 def create_photovoltaic_damage_tally(
     photovoltaic_cells: List[openmc.Cell],
 ):

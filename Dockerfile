@@ -51,6 +51,11 @@ RUN git apply /tmp/openmc-material-z-mesh.patch
 COPY docker/openmc-ww-split-diagnostics.patch /tmp/openmc-ww-split-diagnostics.patch
 RUN git apply /tmp/openmc-ww-split-diagnostics.patch
 
+# Recover split tracks born on a boundary and record their own source site
+# if cell search still fails.
+COPY docker/openmc-surface-split-restart.patch /tmp/openmc-surface-split-restart.patch
+RUN git apply /tmp/openmc-surface-split-restart.patch
+
 # Default is every core. Pass OPENMC_BUILD_JOBS to keep a live simulation's cores.
 ARG OPENMC_BUILD_JOBS
 RUN mkdir build && cd build \

@@ -43,6 +43,7 @@ from common_lib.tallies import (
     create_energy_deposition_tallies,
     create_fission_energy_weighted_flux_tally,
     create_flux_band_tally,
+    create_ingaas_neutron_flux_tally,
     create_photovoltaic_damage_tally,
     create_photovoltaic_flux_tally,
     create_photovoltaic_gamma_heating_tally,
@@ -1347,6 +1348,7 @@ def run_keff_sim(
     quiet: bool = True,
     *,
     cwd: Path | None = None,
+    tallies: openmc.Tallies | None = None,
 ):
     print()
     mode = getattr(settings, "run_mode", None) or "eigenvalue"
@@ -1358,10 +1360,40 @@ def run_keff_sim(
     print(f"-------- {title} --------")
     print()
     print("Seed :", settings.seed, "\n")
-    run_sim(geometry, settings, materials_dict, quiet=quiet, cwd=cwd)
+    run_sim(geometry, settings, materials_dict, tallies, quiet=quiet, cwd=cwd)
 
 
-def run_weight_window_pass(geometry, settings, materials_dict) -> int:
+def _read_refine_scores(settings, cells):
+    """Read the physical sheet tallies before publishing the new map."""
+    batches = settings.batches
+    output = Path(settings.output["path"])
+    with openmc.StatePoint(output / f"statepoint.{batches}.h5", autolink=False) as sp:
+        flux = sp.get_tally(name="ingaas_neutron_flux")
+        niel = sp.get_tally(name="photovoltaic_ddd")
+        expected = [cell.id for cell in cells]
+        if sp.current_batch != batches or sp.seed != settings.seed or any(
+            tally.num_realizations != batches - settings.inactive
+            or tally.find_filter(openmc.CellFilter).bins.tolist() != expected
+            for tally in (flux, niel)
+        ):
+            raise RuntimeError("InGaAs tally statepoint does not match the refinement pass.")
+        scores = []
+        for cell, flux_mean, niel_mean, niel_sd in zip(
+            cells, flux.mean.ravel(), niel.mean.ravel(), niel.std_dev.ravel(), strict=True
+        ):
+            relative = niel_sd / niel_mean if niel_mean > 0 else None
+            scores.append({
+                "cell_id": cell.id,
+                "flux": float(flux_mean),
+                "niel_mean": float(niel_mean),
+                "relative_error": float(relative) if relative is not None and math.isfinite(relative) else None,
+            })
+        return scores
+
+
+def run_weight_window_pass(
+    geometry, settings, materials_dict, *, photovoltaic_cells=()
+) -> tuple[int, list[dict]]:
     """Run MAGIC with a fresh export path, then publish its generated map."""
     run_dir = Path.cwd()
     applied_ids = {ww.id for ww in settings.weight_windows or ()}
@@ -1370,14 +1402,22 @@ def run_weight_window_pass(geometry, settings, materials_dict) -> int:
     output = dict(settings.output or {})
     output["path"] = str(Path(output.get("path", ".")).resolve())
     settings.output = output
+    tallies = None
+    if photovoltaic_cells:
+        tallies = openmc.Tallies([
+            create_ingaas_neutron_flux_tally(photovoltaic_cells),
+            create_photovoltaic_flux_tally(photovoltaic_cells, "neutron"),
+        ])
     with tempfile.TemporaryDirectory(prefix=".rimag-ww-", dir=run_dir) as directory:
         work = Path(directory)
         try:
-            run_keff_sim(geometry, settings, materials_dict, cwd=work)
+            run_keff_sim(geometry, settings, materials_dict, cwd=work, tallies=tallies)
         finally:
             for restart in work.glob("particle_*.h5"):
                 restart.replace(run_dir / restart.name)
-        return _publish_generated_weight_windows(work / WW_FILE, applied_ids, run_dir / WW_FILE)
+        scores = _read_refine_scores(settings, photovoltaic_cells) if tallies is not None else []
+        generated_id = _publish_generated_weight_windows(work / WW_FILE, applied_ids, run_dir / WW_FILE)
+        return generated_id, scores
 
 
 def render_geometry(

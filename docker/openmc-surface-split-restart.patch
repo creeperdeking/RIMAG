@@ -1,0 +1,41 @@
+--- a/src/particle.cpp
++++ b/src/particle.cpp
+@@ -246,7 +246,18 @@
+   // initiate a search for the current cell. This generally happens at the
+   // beginning of the history and again for any secondary particles
+   if (lowest_coord().cell() == C_NONE) {
+-    if (!exhaustive_find_cell(*this)) {
++    bool found = exhaustive_find_cell(*this);
++    if (!found && surface() != SURFACE_NONE) {
++      // A daughter banked on a boundary reconstructs its coordinate stack
++      // from the root. Retry just inside the receiving side if the exact
++      // boundary point could not be located.
++      n_coord() = 1;
++      surface() = SURFACE_NONE;
++      r() += TINY_BIT * u();
++      r_last() = r();
++      found = exhaustive_find_cell(*this);
++    }
++    if (!found) {
+       mark_as_lost(
+         "Could not find the cell containing particle " + std::to_string(id()));
+       return;
+@@ -970,12 +981,13 @@
+     // Get source site data for the particle that got lost
+     int64_t i = current_work();
+     SourceSite site;
+-    if (settings::run_mode == RunMode::EIGENVALUE) {
+-      site = simulation::source_bank[i];
+-    } else if (settings::run_mode == RunMode::FIXED_SOURCE &&
+-               settings::use_shared_secondary_bank &&
+-               i < simulation::shared_secondary_bank_read.size()) {
++    // During a shared secondary sweep, current_work indexes that bank in
++    // both fixed-source and eigenvalue transport.
++    if (settings::use_shared_secondary_bank &&
++        i < simulation::shared_secondary_bank_read.size()) {
+       site = simulation::shared_secondary_bank_read[i];
++    } else if (settings::run_mode == RunMode::EIGENVALUE) {
++      site = simulation::source_bank[i];
+     } else if (settings::run_mode == RunMode::FIXED_SOURCE) {
+       // Re-sample using the same seed used to generate the source particle.
+       // current_work() is 0-indexed, compute_particle_id expects 1-indexed.
