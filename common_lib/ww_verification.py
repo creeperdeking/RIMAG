@@ -35,9 +35,10 @@ def sha256_file(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_ww_meta():
+def read_ww_meta(path=None):
+    target = Path(path) if path else Path(WW_META_FILE)
     try:
-        meta = json.loads(Path(WW_META_FILE).read_text(encoding="utf-8"))
+        meta = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return meta if isinstance(meta, dict) else {}

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { ServerResponse } from "node:http";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import type { Connect, Plugin } from "vite";
@@ -35,6 +36,17 @@ import { createAuthMiddleware } from "./server/authMiddleware";
 import type { AuthedRequest } from "./server/authMiddleware";
 import { openAuthStore } from "./server/auth";
 import { readUserSetups, writeUserSetups } from "./server/userSetups";
+import {
+  FavoriteError,
+  listFavorites,
+  removeFavorite,
+  renameFavorite,
+  rerunFavorite,
+  summarizeFavorite,
+  toggleFavorite,
+} from "./server/runFavorites";
+
+const RUN_DIR = path.resolve("..", "runs", "default");
 
 const SAVE_DIR = path.resolve("save");
 
@@ -49,6 +61,28 @@ function authGate(): Plugin {
       server.middlewares.use(handle);
     },
   };
+}
+
+function sessionUser(req: Connect.IncomingMessage): string {
+  const name = (req as AuthedRequest).rimagUser;
+  if (!name) throw new FavoriteError("unauthorized", 401);
+  return name;
+}
+
+function sendFavoriteError(res: ServerResponse, error: unknown): void {
+  if (res.writableEnded) return;
+  let status = 400;
+  let code = "invalid";
+  if (error instanceof FavoriteError) {
+    status = error.status;
+    code = error.code;
+  } else if (error instanceof RimagRunnerError) {
+    status = 409;
+    code = error.message;
+  }
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ error: code }));
 }
 
 function readJsonBody(req: Connect.IncomingMessage): Promise<unknown> {
@@ -219,6 +253,80 @@ function simulationApi(): Plugin {
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify({ error: message }));
         });
+      return;
+    }
+
+    if (url === "/api/simulation/favorites" && req.method === "GET") {
+      try {
+        const favorites = listFavorites(SAVE_DIR, sessionUser(req), readQueueItem, RUN_DIR).map(summarizeFavorite);
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ favorites }));
+      } catch (error: unknown) {
+        sendFavoriteError(res, error);
+      }
+      return;
+    }
+
+    if (url === "/api/simulation/favorites" && req.method === "POST") {
+      void readJsonBody(req)
+        .then((body) => {
+          const sourceRunId = (body as { sourceRunId?: unknown }).sourceRunId;
+          if (typeof sourceRunId !== "string" || !sourceRunId) throw new FavoriteError("invalid", 400);
+          const result = toggleFavorite(SAVE_DIR, sessionUser(req), readQueueItem(sourceRunId), RUN_DIR);
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({
+            starred: result.starred,
+            favorites: result.favorites.map(summarizeFavorite),
+          }));
+        })
+        .catch((error: unknown) => sendFavoriteError(res, error));
+      return;
+    }
+
+    const favoriteRerun = url?.match(/^\/api\/simulation\/favorites\/([^/]+)\/rerun$/);
+    if (favoriteRerun && req.method === "POST") {
+      try {
+        const id = decodeURIComponent(favoriteRerun[1]);
+        const payload = rerunFavorite(SAVE_DIR, sessionUser(req), id, readQueueItem, RUN_DIR);
+        const item = appendSimulation(payload);
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({
+          ok: true,
+          item,
+          running: isSimulationRunning(),
+          queue: getSimulationQueue(),
+        }));
+      } catch (error: unknown) {
+        sendFavoriteError(res, error);
+      }
+      return;
+    }
+
+    const favoriteItem = url?.match(/^\/api\/simulation\/favorites\/([^/]+)$/);
+    if (favoriteItem && req.method === "PATCH") {
+      void readJsonBody(req)
+        .then((body) => {
+          const id = decodeURIComponent(favoriteItem[1]);
+          const favorite = renameFavorite(
+            SAVE_DIR,
+            sessionUser(req),
+            id,
+            (body as { nickname?: unknown }).nickname,
+          );
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ favorite: summarizeFavorite(favorite) }));
+        })
+        .catch((error: unknown) => sendFavoriteError(res, error));
+      return;
+    }
+    if (favoriteItem && req.method === "DELETE") {
+      try {
+        const favorites = removeFavorite(SAVE_DIR, sessionUser(req), decodeURIComponent(favoriteItem[1]));
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ favorites: favorites.map(summarizeFavorite) }));
+      } catch (error: unknown) {
+        sendFavoriteError(res, error);
+      }
       return;
     }
 

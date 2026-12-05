@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 HISTORY_ID_ENV = "RIMAG_HISTORY_ID"
@@ -32,6 +33,112 @@ def _optional_int(settings, name: str) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+@dataclass
+class TransportReplay:
+    """Settings captured with a past run, applied when that run is queued again."""
+
+    particles: int | None = None
+    generations_per_batch: int | None = None
+    inactive: int | None = None
+    seed: int | None = None
+    max_history_splits: int | None = None
+    max_generation_tracks: int | None = None
+    ww_archive: str | None = None
+
+
+def transport_replay_from_mapping(raw: object) -> TransportReplay | None:
+    if not isinstance(raw, dict):
+        return None
+    replay = TransportReplay(
+        particles=_mapping_int(raw, "particles"),
+        generations_per_batch=_mapping_int(raw, "generations_per_batch"),
+        inactive=_mapping_int(raw, "inactive"),
+        seed=_mapping_int(raw, "seed"),
+        max_history_splits=_mapping_int(raw, "max_history_splits"),
+        max_generation_tracks=_mapping_int(raw, "max_generation_tracks"),
+        ww_archive=raw.get("ww_archive") if isinstance(raw.get("ww_archive"), str) else None,
+    )
+    if all(
+        value is None
+        for value in (
+            replay.particles,
+            replay.generations_per_batch,
+            replay.inactive,
+            replay.seed,
+            replay.max_history_splits,
+            replay.max_generation_tracks,
+            replay.ww_archive,
+        )
+    ):
+        return None
+    return replay
+
+
+def _mapping_int(raw: dict, name: str) -> int | None:
+    value = raw.get(name)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def archived_weight_window(archive: str) -> Path:
+    """A keff re-run may only load a map stored under history/<run>/."""
+    path = Path(archive)
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or len(path.parts) != 3
+        or path.parts[0] != "history"
+        or not _HISTORY_ID.fullmatch(path.parts[1])
+        or path.name != "weight_windows.h5"
+    ):
+        raise SystemExit("The saved weight-window archive is not a history file.")
+    if not path.is_file():
+        raise SystemExit(f"The saved weight-window map is missing ({path}).")
+    return path
+
+
+def apply_transport_replay(settings, replay: TransportReplay | None) -> None:
+    """Override the defaults with the settings recorded for this run."""
+    if replay is None:
+        return
+    if replay.particles is not None:
+        settings.particles = max(1, replay.particles)
+    if replay.generations_per_batch is not None:
+        settings.generations_per_batch = max(1, replay.generations_per_batch)
+    if replay.inactive is not None:
+        settings.inactive = max(0, replay.inactive)
+    if replay.max_history_splits is not None:
+        settings.max_history_splits = max(1, replay.max_history_splits)
+    if replay.max_generation_tracks is not None:
+        settings.max_generation_tracks = max(0, replay.max_generation_tracks)
+    applied = any(
+        value is not None
+        for value in (
+            replay.particles,
+            replay.generations_per_batch,
+            replay.inactive,
+            replay.seed,
+            replay.max_history_splits,
+            replay.max_generation_tracks,
+        )
+    )
+    if replay.seed is not None:
+        settings.seed = replay.seed
+    if not applied:
+        return
+    print(
+        "Run history: replaying "
+        f"particles={getattr(settings, 'particles', None)}, "
+        f"generations={getattr(settings, 'generations_per_batch', None)}, "
+        f"inactive={getattr(settings, 'inactive', None)}, "
+        f"seed={getattr(settings, 'seed', None)}, "
+        f"max_history_splits={getattr(settings, 'max_history_splits', None)}, "
+        f"max_generation_tracks={getattr(settings, 'max_generation_tracks', None)}",
+        flush=True,
+    )
 
 
 def _history_dir() -> Path | None:

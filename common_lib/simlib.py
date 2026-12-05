@@ -20,6 +20,7 @@ from common_lib.depletion_lifetime import (
     next_step_days,
 )
 from common_lib.materials import MonitoredNuclide
+from common_lib.run_history import apply_transport_replay
 from common_lib.material_z import grids_match, lab_z_in_period
 from common_lib.weight_window_bounds import (
     DEFAULT_HISTORY_SPLITS,
@@ -1158,12 +1159,16 @@ def make_sim_settings(
     *,
     transport_photons: bool = False,
     material_frame=None,
+    ww_path: str | Path | None = None,
+    transport_replay=None,
 ):
     # Define neutron source
     source = openmc.IndependentSource(space=openmc.stats.Point((0, 0, 0)))
     # Define simulation settings
     settings = openmc.Settings()
     settings.inactive = 10
+    if transport_replay is not None and transport_replay.inactive is not None:
+        settings.inactive = max(0, int(transport_replay.inactive))
     settings.max_history_splits = 5000  # cap long histories
     # Pass length only. MAGIC commits once, on the last batch, rather than on
     # this cadence: an earlier commit resets the tally and the saved map then
@@ -1293,15 +1298,16 @@ def make_sim_settings(
             f"on_the_fly=False, magic commit after {magic_batches} active batches"
         )
     elif weight_windows == "use":
-        if not Path(WW_FILE).is_file():
+        window_file = Path(ww_path) if ww_path is not None else Path(WW_FILE)
+        if not window_file.is_file():
             raise FileNotFoundError(
-                f"{WW_FILE} not found. Seed (and refine) weight windows first."
+                f"{window_file} not found. Seed (and refine) weight windows first."
             )
         settings.weight_window_checkpoints = {
             "collision": True,
             "surface": False,
         }
-        saved = latest_weight_windows(WW_FILE)
+        saved = latest_weight_windows(window_file)
         if material_frame is not None:
             fresh = make_ww_mesh(
                 lower_left_corner,
@@ -1324,6 +1330,7 @@ def make_sim_settings(
         settings.rel_max_lost_particles = 0.05
         settings.max_write_lost_particles = 1
 
+    apply_transport_replay(settings, transport_replay)
     return settings
 
 
@@ -1332,9 +1339,11 @@ def make_sim_photon_from_cells(
     gamma_E_MeV: float = 1.27,  # MeV
     deterministic: bool = True,
     batches: int = 1500,
+    transport_replay=None,
 ):
     settings = make_sim_settings(
-        deterministic, batches, "no", (0, 0, 0), (0, 0, 0), None, "photon"
+        deterministic, batches, "no", (0, 0, 0), (0, 0, 0), None, "photon",
+        transport_replay=transport_replay,
     )
     sources = []
     for c in source_cells:

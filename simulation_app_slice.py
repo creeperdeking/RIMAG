@@ -21,6 +21,7 @@ from common_lib.materials import (
     apply_boron_ppm_to_shield_graphite,
     make_materials,
 )
+from common_lib.run_history import transport_replay_from_mapping
 from common_lib.runlib import start_program
 from one_layer_disk_design.disks_core_characteristics import (
     characteristics_from_thermodynamics,
@@ -269,6 +270,15 @@ def main(argv: list[str] | None = None) -> None:
             "universe_height": geom.render_height,
             "origin": geom.render_origin,
         },
+        transport_replay=transport_replay_from_mapping({
+            "particles": sim.particles,
+            "generations_per_batch": sim.generations_per_batch,
+            "inactive": sim.inactive,
+            "seed": sim.seed,
+            "max_history_splits": sim.max_history_splits,
+            "max_generation_tracks": sim.max_generation_tracks,
+            "ww_archive": sim.ww_archive,
+        }),
     )
 
 

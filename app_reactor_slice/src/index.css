@@ -739,9 +739,21 @@ button.simulation-run-list-item {
 }
 
 .simulation-run-list-item.is-queued {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 0;
+  gap: 0;
+}
+
+.simulation-run-list-item.is-running,
+.simulation-run-list-item.is-past {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 0;
   gap: 0;
+}
+
+.simulation-run-list-item.is-running .simulation-run-list-main,
+.simulation-run-list-item.is-past .simulation-run-list-main {
+  cursor: pointer;
 }
 
 .simulation-run-list-main {
@@ -807,6 +819,26 @@ button.simulation-run-list-item {
 
 .simulation-run-list-remove:hover {
   color: #dc3545;
+}
+
+.simulation-run-star {
+  border: 0;
+  background: transparent;
+  color: #adb5bd;
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+}
+
+.simulation-run-star.is-on,
+.simulation-run-star:hover {
+  color: #d97706;
+}
+
+.simulation-favorite + .simulation-favorite {
+  border-top: 1px solid #e9ecef;
+  padding-top: 0.75rem;
 }
 
 .simulation-run-list-index {

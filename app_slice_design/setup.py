@@ -96,6 +96,15 @@ class AppSliceSimulationParams(BaseModel):
     # dialog, fuel side first. The runner adds the void score itself.
     slab_particles: int = Field(default=8000, ge=1, le=1_000_000)
     slab_layers: List[SlabLayerSpec] = Field(default_factory=list)
+    # Present only when a favorite re-runs a recorded transport. Absent on
+    # ordinary queue items, which keep choosing these values in code.
+    particles: Optional[int] = Field(default=None, ge=1)
+    generations_per_batch: Optional[int] = Field(default=None, ge=1)
+    inactive: Optional[int] = Field(default=None, ge=0)
+    seed: Optional[int] = None
+    max_history_splits: Optional[int] = Field(default=None, ge=1)
+    max_generation_tracks: Optional[int] = Field(default=None, ge=0)
+    ww_archive: Optional[str] = None
 
 
 class AppSliceRunConfig(BaseModel):

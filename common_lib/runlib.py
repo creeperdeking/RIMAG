@@ -7,7 +7,7 @@ import openmc.deplete
 from typing import Any, List, Dict, Literal, Optional
 from common_lib.fast_ddd import require_fast_ddd_engine, run_fast_ddd
 from common_lib.materials import MonitoredNuclide
-from common_lib.run_history import remember_transport
+from common_lib.run_history import TransportReplay, archived_weight_window, remember_transport
 from common_lib.simlib import (
     WW_FILE,
     add_xe135_to_geometry,
@@ -77,6 +77,7 @@ def start_program(
     ww_autorefine_pass: int = 0,
     ww_verify_at_coverage: float | None = None,
     ww_required_sha256: str | None = None,
+    transport_replay: TransportReplay | None = None,
 ):
     ### Calculate core characteristics
 
@@ -89,7 +90,13 @@ def start_program(
         weight_windows = "no"
     if ww_autorefine_id and (particle_type != "neutron" or not photovoltaic_cells):
         raise SystemExit("Autorefine needs neutron transport and at least one InGaAs cell.")
-    meta = read_ww_meta() if weight_windows != "no" else {}
+    ww_path = Path(WW_FILE)
+    meta_file = None
+    if transport_replay is not None and transport_replay.ww_archive and weight_windows == "use":
+        ww_path = archived_weight_window(transport_replay.ww_archive)
+        meta_file = ww_path.with_name("weight_windows_meta.json")
+        print(f"Weight windows: loading the archived map {ww_path}")
+    meta = read_ww_meta(meta_file) if weight_windows != "no" else {}
     provenance = None
     use_surface_checkpoints = False
     if weight_windows != "no":
@@ -98,7 +105,7 @@ def start_program(
         )
         provenance = {"transport_fingerprint": fingerprint}
         saved_fingerprint = meta.get("transport_fingerprint")
-        window_hash = sha256_file(WW_FILE) if Path(WW_FILE).is_file() else None
+        window_hash = sha256_file(ww_path) if ww_path.is_file() else None
         same_map = window_hash is not None and window_hash == meta.get("ww_sha256")
         compatible = same_map and saved_fingerprint == fingerprint
         if weight_windows == "refine" and (
@@ -212,6 +219,8 @@ def start_program(
             ww_mesh_cm=ww_mesh_cm,
             ww_energy_groups=ww_energy_groups,
             material_frame=material_frame,
+            ww_path=ww_path,
+            transport_replay=transport_replay,
         )
         remember_transport(settings)
         generated_map_id, refine_scores = run_weight_window_pass(
@@ -262,6 +271,8 @@ def start_program(
         ww_energy_groups=ww_energy_groups,
         transport_photons=run_mode == "keff_gamma_dose",
         material_frame=material_frame,
+        ww_path=ww_path,
+        transport_replay=transport_replay,
     )
     if use_surface_checkpoints:
         settings.weight_window_checkpoints = {"collision": True, "surface": True}
@@ -342,6 +353,7 @@ def start_program(
             gamma_E_MeV=emitter_gamma_energy_MeV,
             deterministic=deterministic,
             batches=batches,
+            transport_replay=transport_replay,
         )
         remember_transport(settings)
         run_sim_with_tallies(

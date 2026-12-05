@@ -7,7 +7,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from common_lib.run_history import remember_transport
+from common_lib.run_history import (
+    TransportReplay,
+    apply_transport_replay,
+    archived_weight_window,
+    remember_transport,
+)
 
 HISTORY_ID = "6dce9567-f2e6-4dfc-ae71-fe53aa02f463"
 
@@ -55,6 +60,43 @@ class RunHistoryTest(unittest.TestCase):
         self.assertEqual(copied.read_bytes(), b"map-bytes")
         self.assertEqual(stored[1]["weight_windows"]["sha256"], hashlib.sha256(b"map-bytes").hexdigest())
         self.assertTrue((self.work / "history" / HISTORY_ID / "weight_windows_meta.json").is_file())
+
+    def test_an_archived_map_must_stay_inside_history(self):
+        with self.assertRaises(SystemExit):
+            archived_weight_window("../weight_windows.h5")
+        with self.assertRaises(SystemExit):
+            archived_weight_window("/tmp/weight_windows.h5")
+        relative = f"history/{HISTORY_ID}/weight_windows.h5"
+        with self.assertRaises(SystemExit):
+            archived_weight_window(relative)
+        directory = self.work / "history" / HISTORY_ID
+        directory.mkdir(parents=True)
+        (directory / "weight_windows.h5").write_bytes(b"map")
+        self.assertEqual(archived_weight_window(relative), Path(relative))
+
+    def test_replay_replaces_the_recorded_settings(self):
+        settings = SimpleNamespace(
+            particles=1,
+            generations_per_batch=1,
+            inactive=0,
+            seed=1,
+            max_history_splits=1,
+            max_generation_tracks=1,
+        )
+        apply_transport_replay(
+            settings,
+            TransportReplay(
+                particles=10000,
+                generations_per_batch=10,
+                inactive=10,
+                seed=42,
+                max_history_splits=250,
+                max_generation_tracks=2_000_000,
+            ),
+        )
+        self.assertEqual(settings.particles, 10000)
+        self.assertEqual(settings.seed, 42)
+        self.assertEqual(settings.max_history_splits, 250)
 
     def test_a_history_id_with_a_path_is_ignored(self):
         os.environ["RIMAG_HISTORY_ID"] = "../escape"
