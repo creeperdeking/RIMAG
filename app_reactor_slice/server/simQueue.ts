@@ -73,6 +73,21 @@ export type QueueItem = {
   refinePassesDone?: number;
   /** Map approved by the preceding autorefine item for this DDD run. */
   requiredWwSha256?: string;
+  /** Settings each OpenMC launch of this item actually used. */
+  transport?: RunTransport[];
+  /** Weight-window map a keff launch loaded, relative to the run directory. */
+  weightWindowFile?: string | null;
+  weightWindowSha256?: string | null;
+};
+
+export type RunTransport = {
+  particles: number | null;
+  generationsPerBatch: number | null;
+  inactive: number | null;
+  seed: number | null;
+  maxHistorySplits: number | null;
+  maxGenerationTracks: number | null;
+  weightWindows: { file: string; sha256: string; meta?: string } | null;
 };
 
 export type SimQueueState = {
@@ -334,6 +349,21 @@ export function setRefinePassesDone(id: string, count: number): void {
   const item = state.items.find((entry) => entry.id === id);
   if (!item) return;
   item.refinePassesDone = count;
+  saveQueue(state);
+}
+
+export function setRunTransport(
+  id: string,
+  transport: RunTransport[],
+  weightWindowFile: string | null,
+  weightWindowSha256: string | null,
+): void {
+  const state = loadQueue();
+  const item = state.items.find((entry) => entry.id === id);
+  if (!item) return;
+  item.transport = transport;
+  item.weightWindowFile = weightWindowFile;
+  item.weightWindowSha256 = weightWindowSha256;
   saveQueue(state);
 }
 

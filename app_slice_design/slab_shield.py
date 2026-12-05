@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 import openmc
 
+from common_lib.run_history import remember_transport
+
 # NIEL(E) from scripts/srniel_GaAs_E722-19_compact.txt. E in MeV, NIEL in MeV cm2/g.
 _NIEL_E_MEV = np.array(
     [
@@ -146,6 +148,7 @@ def run_slab_shield(materials: dict, layers: list, particles: int, batches: int,
         )
     ]
 
+    remember_transport(model.settings)
     out = Path("slab_fast")
     out.mkdir(parents=True, exist_ok=True)
     statepoint = model.run(threads=max(1, int(threads)), cwd=out)

@@ -1,0 +1,66 @@
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from common_lib.run_history import remember_transport
+
+HISTORY_ID = "6dce9567-f2e6-4dfc-ae71-fe53aa02f463"
+
+
+class RunHistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {}, clear=False))
+        os.environ.pop("RIMAG_HISTORY_ID", None)
+        self._cwd = os.getcwd()
+        os.chdir(self.work)
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+
+    def test_without_a_history_id_nothing_is_written(self):
+        remember_transport(SimpleNamespace(particles=10, generations_per_batch=2, inactive=1, seed=3, max_history_splits=4, max_generation_tracks=5))
+        self.assertFalse((self.work / "history").exists())
+
+    def test_settings_are_appended_and_a_keff_map_is_copied(self):
+        os.environ["RIMAG_HISTORY_ID"] = HISTORY_ID
+        windows = self.work / "weight_windows.h5"
+        windows.write_bytes(b"map-bytes")
+        (self.work / "weight_windows_meta.json").write_text('{"ww_sha256":"x"}\n', encoding="utf-8")
+        settings = SimpleNamespace(
+            particles=10000,
+            generations_per_batch=10,
+            inactive=10,
+            seed=1796400651,
+            max_history_splits=250,
+            max_generation_tracks=2_000_000,
+        )
+        remember_transport(settings)
+        remember_transport(settings, archive_weight_windows=True)
+        stored = json.loads((self.work / "history" / HISTORY_ID / "transport.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(stored), 2)
+        self.assertIsNone(stored[0]["weight_windows"])
+        self.assertEqual(stored[1]["particles"], 10000)
+        self.assertEqual(stored[1]["generations_per_batch"], 10)
+        self.assertEqual(stored[1]["inactive"], 10)
+        self.assertEqual(stored[1]["seed"], 1796400651)
+        self.assertEqual(stored[1]["max_history_splits"], 250)
+        self.assertEqual(stored[1]["max_generation_tracks"], 2_000_000)
+        copied = self.work / "history" / HISTORY_ID / "weight_windows.h5"
+        self.assertEqual(copied.read_bytes(), b"map-bytes")
+        self.assertEqual(stored[1]["weight_windows"]["sha256"], hashlib.sha256(b"map-bytes").hexdigest())
+        self.assertTrue((self.work / "history" / HISTORY_ID / "weight_windows_meta.json").is_file())
+
+    def test_a_history_id_with_a_path_is_ignored(self):
+        os.environ["RIMAG_HISTORY_ID"] = "../escape"
+        remember_transport(SimpleNamespace(particles=1, seed=2))
+        self.assertFalse((self.work / "history").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

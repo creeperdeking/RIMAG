@@ -23,6 +23,7 @@ import {
   type IngaasScoreScale,
 } from "./dddResult";
 import { parseDepletionLine } from "./depletionResult";
+import { readRunHistory } from "./runHistory";
 import {
   appendQueued,
   beginRunning,
@@ -37,6 +38,7 @@ import {
   rememberContainer,
   removeQueued,
   setRefinePassesDone,
+  setRunTransport,
   showLiveContainer,
   reorderQueued,
   saveQueue,
@@ -1247,6 +1249,18 @@ function weightWindowsWrittenDuringPass(): boolean {
   }
 }
 
+function attachRecordedHistory(itemId: string | null) {
+  if (!itemId) return;
+  try {
+    const history = readRunHistory(RUN_DIR, itemId);
+    if (!history) return;
+    setRunTransport(itemId, history.transport, history.weightWindowFile, history.weightWindowSha256);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    emit(`[runner] Could not store this run's transport history: ${message}`);
+  }
+}
+
 function onJobEnded(code: number, endedGen?: number) {
   // A Vite reload drops this module. Record the exit first so the new module
   // can continue the same autorefine instead of starting another one.
@@ -1273,6 +1287,7 @@ function onJobEnded(code: number, endedGen?: number) {
   const stopped = job.suppressQueueAdvance;
   job.suppressQueueAdvance = false;
   const itemId = job.currentId;
+  attachRecordedHistory(itemId);
   const item = itemId ? getQueueItem(itemId) : null;
 
   // Exit 137 = SIGKILL. A refine that already wrote weight windows during THIS pass
@@ -1635,6 +1650,8 @@ function launchDockerJob(
     "--rm",
     "-e",
     `RIMAG_THREADS=${threads}`,
+    "-e",
+    `RIMAG_HISTORY_ID=${item.id}`,
     "rimag",
     "python",
     "simulation_app_slice.py",

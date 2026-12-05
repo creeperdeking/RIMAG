@@ -17,6 +17,7 @@ from scipy.stats import t as student_t
 
 from common_lib.simlib import run_sim, ww_energy_bounds
 from common_lib.tallies import _print_ddd_dose, _write_ddd_resultsim
+from common_lib.run_history import remember_transport
 from common_lib.ww_verification import (
     make_verification_tallies,
     read_trial_scores,
@@ -118,6 +119,7 @@ def _make_fission_bank(directory, geometry, materials, origins, rotations, seed)
     }
     settings.statepoint = {"batches": [settings.batches]}
     settings.output = {"summary": False, "tallies": False}
+    remember_transport(settings)
     with _run_directory(directory):
         diagnostics = _run_transport(geometry, settings, materials)
         if not _transport_complete(diagnostics):
@@ -201,6 +203,7 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
     settings.sourcepoint = {"write": False}
     settings.output = {"summary": False, "tallies": False}
     settings.statepoint = {"batches": list(range(1, batches + 1))}
+    remember_transport(settings)
     edges = ww_energy_bounds(10)
     tallies = make_verification_tallies(cells, edges)
     with _run_directory(directory):

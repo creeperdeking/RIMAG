@@ -7,6 +7,7 @@ import openmc.deplete
 from typing import Any, List, Dict, Literal, Optional
 from common_lib.fast_ddd import require_fast_ddd_engine, run_fast_ddd
 from common_lib.materials import MonitoredNuclide
+from common_lib.run_history import remember_transport
 from common_lib.simlib import (
     WW_FILE,
     add_xe135_to_geometry,
@@ -212,6 +213,7 @@ def start_program(
             ww_energy_groups=ww_energy_groups,
             material_frame=material_frame,
         )
+        remember_transport(settings)
         generated_map_id, refine_scores = run_weight_window_pass(
             geometry, settings, materials_dict,
             photovoltaic_cells=photovoltaic_cells if ww_autorefine_id else (),
@@ -264,6 +266,13 @@ def start_program(
     if use_surface_checkpoints:
         settings.weight_window_checkpoints = {"collision": True, "surface": True}
         print("Weight windows: applying verified collision and surface checkpoints.")
+
+    # The photon-source mode replaces these settings before it transports.
+    if run_mode not in ("render", "keff_emitter_gamma_source"):
+        remember_transport(
+            settings,
+            archive_weight_windows=weight_windows == "use",
+        )
 
     ### Run simulation
 
@@ -334,6 +343,7 @@ def start_program(
             deterministic=deterministic,
             batches=batches,
         )
+        remember_transport(settings)
         run_sim_with_tallies(
             geometry=geometry,
             settings=settings,
