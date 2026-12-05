@@ -24,6 +24,7 @@ import {
 } from "./dddResult";
 import { parseDepletionLine } from "./depletionResult";
 import { readRunHistory } from "./runHistory";
+import { archiveReferencedByFavorite } from "./runFavorites";
 import {
   appendQueued,
   beginRunning,
@@ -36,6 +37,7 @@ import {
   readQueuePaused,
   reconcileAfterRestart,
   rememberContainer,
+  removeFinished,
   removeQueued,
   setRefinePassesDone,
   setRunTransport,
@@ -57,6 +59,7 @@ const RUN_LOG_DIR = path.join(RUN_DIR, "logs");
 const PARAMS_FILE = "app_slice_run.json";
 /** Queue ids are UUIDs. Refuse anything that could escape the log directory. */
 const RUN_LOG_ID = /^[A-Za-z0-9-]{1,80}$/;
+const HISTORY_DIR_ID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 /** Identifies this loaded module. A Vite reload starts a new one; stale sweeps must stop. */
 const RUNNER_EPOCH_FILE = path.join(RUN_DIR, "runner.epoch");
 const PASS_EXIT_FILE = path.join(RUN_DIR, "pass_exit.json");
@@ -1798,6 +1801,47 @@ export function removeQueuedSimulation(id: string): SimQueueState {
     throw new RimagRunnerError(error instanceof Error ? error.message : String(error));
   }
   emit(`[runner] Removed queued run ${id.slice(0, 8)}`);
+  emitQueue();
+  return queueSnapshot();
+}
+
+function discardFinishedFiles(id: string): void {
+  const log = runLogFile(id);
+  if (log) {
+    try {
+      fs.rmSync(log, { force: true });
+    } catch {
+      // The row is already gone. A leftover log can be removed later.
+    }
+  }
+  if (!HISTORY_DIR_ID.test(id)) return;
+  const archive = `history/${id}/weight_windows.h5`;
+  if (archiveReferencedByFavorite(path.resolve(APP_ROOT, "save"), archive)) return;
+  const root = path.resolve(RUN_DIR, "history");
+  const directory = path.resolve(root, id);
+  if (path.dirname(directory) !== root) return;
+  try {
+    fs.rmSync(directory, { recursive: true, force: true });
+  } catch {
+    // Same as the log: the history row is the part the queue shows.
+  }
+}
+
+/** Remove a queued run, or a finished run and the log and archive that belong to it. */
+export function deleteSimulation(id: string): SimQueueState {
+  const item = getQueueItem(id);
+  if (!item) return queueSnapshot();
+  if (item.status === "queued") return removeQueuedSimulation(id);
+  if (item.status === "running") {
+    throw new RimagRunnerError("A running simulation cannot be deleted.");
+  }
+  try {
+    removeFinished(id);
+  } catch (error: unknown) {
+    throw new RimagRunnerError(error instanceof Error ? error.message : String(error));
+  }
+  discardFinishedFiles(id);
+  emit(`[runner] Removed finished run ${id.slice(0, 8)}`);
   emitQueue();
   return queueSnapshot();
 }

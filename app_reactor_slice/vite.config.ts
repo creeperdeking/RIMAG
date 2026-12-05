@@ -19,7 +19,7 @@ import {
   isSimulationRunning,
   readQueueItem,
   readRunLog,
-  removeQueuedSimulation,
+  deleteSimulation,
   reorderQueuedSimulations,
   RimagRunnerError,
   setQueuePaused,
@@ -377,7 +377,7 @@ function simulationApi(): Plugin {
       }
       if (req.method === "DELETE") {
         try {
-          const queue = removeQueuedSimulation(id);
+          const queue = deleteSimulation(id);
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(queue));
         } catch (error: unknown) {

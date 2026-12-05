@@ -39,6 +39,21 @@ export type RunFavoriteSummary = {
   label: string;
 };
 
+/** True when some account's favorite re-run still needs this archived map. */
+export function archiveReferencedByFavorite(saveDirectory: string, archive: string): boolean {
+  const root = path.resolve(saveDirectory, "users");
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return false;
+  }
+  return names.some((name) => {
+    if (!USERNAME.test(name)) return false;
+    return readAll(saveDirectory, name).some((favorite) => favorite.weightWindowFile === archive);
+  });
+}
+
 export function summarizeFavorite(favorite: RunFavorite): RunFavoriteSummary {
   return {
     id: favorite.id,

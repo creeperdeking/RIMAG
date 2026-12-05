@@ -295,6 +295,21 @@ export function removeQueued(id: string): boolean {
   return true;
 }
 
+const FINISHED_STATUS = new Set<QueueItemStatus>(["done", "failed", "cancelled"]);
+
+/** Drop one finished row from the visible history. Running and queued rows stay. */
+export function removeFinished(id: string): boolean {
+  const state = loadQueue();
+  const index = state.items.findIndex((entry) => entry.id === id);
+  if (index < 0) return false;
+  const status = state.items[index].status;
+  if (status === "running") throw new Error("A running simulation cannot be deleted.");
+  if (!FINISHED_STATUS.has(status)) throw new Error("Only finished runs can be deleted from the history.");
+  state.items.splice(index, 1);
+  saveQueue(state);
+  return true;
+}
+
 export function updateQueuedPayload(id: string, payload: unknown): QueueItem {
   const state = loadQueue();
   const item = state.items.find((entry) => entry.id === id);

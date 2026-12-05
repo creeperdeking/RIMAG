@@ -241,6 +241,7 @@ export const simulations = {
     "Autorefine failed (exit {code}) · InGaAs mesh coverage {coverage}",
     "Échec du raffinement automatique (code de sortie {code}) · Couverture du maillage InGaAs de {coverage}. File en pause.",
   ],
+  "simulation.deleteHistory": ["Delete {run} from the history", "Supprimer {run} de l’historique"],
   "simulation.remove": ["Remove {run}", "Supprimer {run}"],
   "simulation.removeFailed": ["Remove failed ({status})", "La suppression a échoué ({status})."],
   "simulation.reorderFailed": ["Reorder failed ({status})", "La réorganisation a échoué ({status})."],

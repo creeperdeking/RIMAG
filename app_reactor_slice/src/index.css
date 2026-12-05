@@ -746,9 +746,16 @@ button.simulation-run-list-item {
 
 .simulation-run-list-item.is-running,
 .simulation-run-list-item.is-past {
-  grid-template-columns: minmax(0, 1fr) auto;
   padding: 0;
   gap: 0;
+}
+
+.simulation-run-list-item.is-running {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.simulation-run-list-item.is-past {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .simulation-run-list-item.is-running .simulation-run-list-main,

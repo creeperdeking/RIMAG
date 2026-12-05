@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { payloadForRerun, toggleFavorite, type RunFavorite } from "./runFavorites.ts";
+import { archiveReferencedByFavorite, payloadForRerun, toggleFavorite, type RunFavorite } from "./runFavorites.ts";
 import type { QueueItem } from "./simQueue.ts";
 
 const ID = "6dce9567-f2e6-4dfc-ae71-fe53aa02f463";
@@ -58,6 +58,21 @@ test("a starred keff keeps its setup, seed, and archived map", () => {
   const again = toggleFavorite(save, "laurentgros", item(), run);
   assert.equal(again.starred, false);
   assert.equal(again.favorites.length, 0);
+});
+
+test("a favorite keeps its archived map from being treated as unused", () => {
+  const save = fs.mkdtempSync(path.join(os.tmpdir(), "rimag-fav-"));
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), "rimag-run-"));
+  const archive = `history/${ID}/weight_windows.h5`;
+  fs.mkdirSync(path.join(run, "history", ID), { recursive: true });
+  fs.writeFileSync(path.join(run, "history", ID, "weight_windows.h5"), "map");
+  assert.equal(archiveReferencedByFavorite(save, archive), false);
+  toggleFavorite(save, "laurentgros", item({
+    weightWindowFile: archive,
+    weightWindowSha256: "abc",
+  }), run);
+  assert.equal(archiveReferencedByFavorite(save, archive), true);
+  assert.equal(archiveReferencedByFavorite(save, `history/${ID}/other.h5`), false);
 });
 
 test("several launches are not pinned to one seed", () => {
