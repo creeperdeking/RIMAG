@@ -992,7 +992,8 @@ function resultsimRecord(item: QueueItem): Record<string, unknown> | null {
   const stat = fs.statSync(file);
   const started = item.startedAt ? Date.parse(item.startedAt) : NaN;
   const finished = item.finishedAt ? Date.parse(item.finishedAt) : Date.now();
-  if (Number.isFinite(started) && stat.mtimeMs < started - 5000) return null;
+  const fastDdd = runModeFromPayload(item.payload) === "fast_ddd";
+  if (Number.isFinite(started) && stat.mtimeMs < started - (fastDdd ? 0 : 5000)) return null;
   if (Number.isFinite(finished) && stat.mtimeMs > finished + 120_000) return null;
   let parsed: unknown;
   try {
@@ -1002,7 +1003,7 @@ function resultsimRecord(item: QueueItem): Record<string, unknown> | null {
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
-  if ((record.kind === "fast_ddd") !== (runModeFromPayload(item.payload) === "fast_ddd")) return null;
+  if ((record.kind === "fast_ddd") !== fastDdd) return null;
   const batches = simulationRecordFromPayload(item.payload).n_batches;
   if (typeof batches === "number" && record.n_batches !== batches) return null;
   return record;

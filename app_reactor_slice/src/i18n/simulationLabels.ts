@@ -107,6 +107,12 @@ export function localizeFastDddLog(text: string, t: Translate, locale?: string):
     if (stage === "source" || stage === "tally") {
       return prefix + t(stage === "source" ? "simulation.fastDddSource" : "simulation.fastDddTally", { trial: id });
     }
+    if (stage === "check" || stage === "extend") {
+      const format = new Intl.NumberFormat(locale);
+      return prefix + t(stage === "check" ? "simulation.fastDddCheck" : "simulation.fastDddExtend", {
+        target: format.format(Number(id)), limit: format.format(Number(first)),
+      });
+    }
     if (stage === "sheet") {
       const error = third === "unknown" ? "—" : new Intl.NumberFormat(locale, {
         style: "percent", maximumFractionDigits: 1,

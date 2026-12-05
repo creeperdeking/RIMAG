@@ -73,7 +73,7 @@ export const RUN_MODES = [
 ] as const;
 export type RunMode = (typeof RUN_MODES)[number];
 export const FAST_DDD_MIN_BATCHES = 20;
-export const FAST_DDD_INITIAL_BATCHES = 160;
+export const FAST_DDD_INITIAL_BATCHES = 480;
 
 export const PARTICLE_TYPES = ["neutron", "photon"] as const;
 export type ParticleType = (typeof PARTICLE_TYPES)[number];

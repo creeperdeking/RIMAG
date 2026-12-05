@@ -7,6 +7,7 @@ import secrets
 import shutil
 import tempfile
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
@@ -30,6 +31,15 @@ FORWARD_COSINE = 0.35
 COLLISION_RATE_RATIO = 0.18
 MAX_COMBINED_RELATIVE_ERROR = 0.20
 BIAS_ENV = "RIMAG_DDD_FLIGHT_BIAS"
+TRANSPORT_COUNTERS = ("periodic_losses", "other_lost_particle_warnings", "discarded_generations")
+
+
+@dataclass(frozen=True)
+class DoseBatchGroup:
+    scores: np.ndarray
+    flux: np.ndarray
+    spectrum: np.ndarray
+    transport: dict
 
 
 def require_fast_ddd_engine(batches, cells):
@@ -72,9 +82,7 @@ def _run_directory(directory):
 
 
 def _transport_complete(diagnostics):
-    return not any(diagnostics[key] for key in (
-        "periodic_losses", "other_lost_particle_warnings", "discarded_generations",
-    ))
+    return not any(diagnostics[key] for key in TRANSPORT_COUNTERS)
 
 
 def _run_transport(geometry, settings, materials, tallies=None):
@@ -207,7 +215,22 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
             raise SystemExit("[fast-ddd] error engine")
         samples, flux, spectrum = read_trial_scores(settings, cells, len(edges) - 1)
     shutil.rmtree(directory)
-    return summarize_trial(cells, samples, flux, spectrum, diagnostics, seed, False), samples
+    return DoseBatchGroup(samples, flux, spectrum, diagnostics)
+
+
+def _batch_targets(limit):
+    return sorted({min(limit, max(80, limit // divisor)) for divisor in (4, 2, 1)})
+
+
+def _summarize_batch_groups(cells, groups, initial_seed):
+    samples = np.concatenate([group.scores for group in groups])
+    counts = [len(group.scores) for group in groups]
+    flux = np.average([group.flux for group in groups], axis=0, weights=counts)
+    spectrum = np.average([group.spectrum for group in groups], axis=0, weights=counts)
+    diagnostics = {
+        key: sum(group.transport[key] for group in groups) for key in TRANSPORT_COUNTERS
+    }
+    return summarize_trial(cells, samples, flux, spectrum, diagnostics, initial_seed, False), samples
 
 
 def _dose_check(trials, samples):
@@ -247,51 +270,70 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
     geometry.export_to_xml()
     openmc.Materials(materials.values()).export_to_xml()
 
+    targets = _batch_targets(batches)
     seeds = (
-        (70309, 70457, 70607, 70771) if deterministic
-        else secrets.SystemRandom().sample(range(1, 2**31), 4)
+        (70309, 70457, 70607, 70771, 70943, 71103, 71263, 71453) if deterministic
+        else secrets.SystemRandom().sample(range(1, 2**31), 2 + 2 * len(targets))
     )
-    trials, samples, keffs = [], [], []
+    groups = [[], []]
+    keffs = []
     previous_bias = os.environ.pop(BIAS_ENV, None)
     try:
         with tempfile.TemporaryDirectory(prefix="rimag-fast-ddd-") as temporary:
             work = Path(temporary)
+            sources = [work / f"guided-{index}.h5" for index in range(2)]
             for index in range(2):
                 print(f"[fast-ddd] source {index + 1}", flush=True)
                 sites, attrs, keff = _make_fission_bank(
                     work / "bank", geometry, materials, origins, rotations, seeds[index],
                 )
                 keffs.append(keff)
-                source = work / "guided.h5"
-                _write_guided_source(source, sites, attrs, origins, rotations, moderator, seeds[index])
-                print(f"[fast-ddd] tally {index + 1}", flush=True)
-                trial, scores = _run_dose_trial(
-                    work / "tally", geometry, materials, cells, bias_ids, source, batches, seeds[index + 2],
+                _write_guided_source(
+                    sources[index], sites, attrs, origins, rotations, moderator, seeds[index],
                 )
-                trials.append(trial)
-                samples.append(scores)
-                for sheet in trial["sheets"]:
-                    error = sheet["relative_error"]
-                    error_text = "unknown" if error is None else f"{100 * error:.1f}"
-                    print(f"[fast-ddd] sheet {sheet['cell_id']} {sheet['scoring_batches']} {batches} {error_text}")
+
+            completed = 0
+            for stage, target in enumerate(targets):
+                print(f"[fast-ddd] {'extend' if completed else 'check'} {target} {batches}", flush=True)
+                trials, samples = [], []
+                for index in range(2):
+                    print(f"[fast-ddd] tally {index + 1}", flush=True)
+                    group = _run_dose_trial(
+                        work / "tally", geometry, materials, cells, bias_ids, sources[index],
+                        target - completed, seeds[2 + 2 * stage + index],
+                    )
+                    groups[index].append(group)
+                    trial, scores = _summarize_batch_groups(cells, groups[index], seeds[index + 2])
+                    trials.append(trial)
+                    samples.append(scores)
+                    for sheet in trial["sheets"]:
+                        error = sheet["relative_error"]
+                        error_text = "unknown" if error is None else f"{100 * error:.1f}"
+                        print(f"[fast-ddd] sheet {sheet['cell_id']} {sheet['scoring_batches']} {target} {error_text}")
+                completed = target
+                samples = np.asarray(samples)
+                unresolved = _dose_check(trials, samples)
+                if unresolved in (None, "transport"):
+                    break
     finally:
         if previous_bias is not None:
             os.environ[BIAS_ENV] = previous_bias
 
     keff = sum(keffs) / len(keffs)
     print(f"k-effective (Combined) = {keff.nominal_value:.6f} +/- {keff.std_dev:.6f}")
-    samples = np.asarray(samples)
-    unresolved = _dose_check(trials, samples)
     total_scores = samples.sum(axis=2)
     mean = float(total_scores.mean())
-    variances = total_scores.var(axis=1, ddof=1) / batches
+    variances = total_scores.var(axis=1, ddof=1) / completed
     se = float(np.sqrt(variances.sum()) / 2)
     ci_pct = 0.0 if mean > 0 else float("nan")
     if mean > 0 and variances.sum() > 0:
-        dof = (batches - 1) * variances.sum() ** 2 / np.sum(variances ** 2)
-        ci_pct = 100 * student_t.ppf(0.975, dof) * se / mean
+        dof = (completed - 1) * variances.sum() ** 2 / np.sum(variances ** 2)
+        # Account for the planned precision checks before stopping early.
+        ci_pct = 100 * student_t.ppf(1 - 0.025 / len(targets), dof) * se / mean
     dose = mean * source_strength * dose_time / sum(cell.volume for cell in cells)
     if unresolved:
         print(f"[fast-ddd] unresolved {unresolved}")
     _print_ddd_dose(dose, dose_time / (365 * 86400), ci_pct, bool(unresolved))
-    _write_ddd_resultsim(dose, ci_pct, batches, unresolved=bool(unresolved), kind="fast_ddd")
+    _write_ddd_resultsim(
+        dose, ci_pct, batches, unresolved=bool(unresolved), kind="fast_ddd", completed_batches=completed,
+    )

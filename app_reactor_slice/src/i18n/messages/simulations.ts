@@ -72,21 +72,29 @@ export const simulations = {
     "Two independent trials build their own fission sources and give fast paths through the shield more samples. Corrected statistical weights preserve the contributions of all neutron energies. The trials check the dose on every InGaAs sheet in one queue job.",
     "Deux essais indépendants construisent chacun leur source de fission et échantillonnent davantage les trajectoires rapides à travers le blindage. Les poids statistiques corrigés préservent les contributions à toutes les énergies. Une seule tâche vérifie la dose dans chaque couche d’InGaAs.",
   ],
-  "simulation.fastDddBatches": ["Batches per dose trial", "Lots par essai de dose"],
+  "simulation.fastDddBatches": ["Maximum batches per dose trial", "Nombre maximal de lots par essai de dose"],
   "simulation.fastDddBatchHelp": [
-    "Each of the two trials uses this many batches. The combined relative standard error must be at most 20% for each sheet. Increase the batch count if scores are too noisy.",
-    "Chacun des deux essais utilise ce nombre de lots. L’erreur-type relative combinée doit être d’au plus 20 % pour chaque couche. Augmentez le nombre de lots si les scores sont trop bruités.",
+    "The two trials add batches in stages up to this limit. They stop once both sheets pass the checks, which require a combined relative standard error of at most 20% per sheet.",
+    "Les deux essais ajoutent des lots par étapes jusqu’à cette limite. Ils s’arrêtent lorsque les deux couches satisfont aux critères, dont une erreur-type relative combinée d’au plus 20 % par couche.",
   ],
-  "simulation.fastDddTrialBatches": ["{count} batches per trial", "{count} lots par essai"],
+  "simulation.fastDddTrialBatches": ["up to {count} batches per trial", "jusqu’à {count} lots par essai"],
   "simulation.fastDddSource": ["Trial {trial}/2 · sampling the fission source", "Essai {trial}/2 · échantillonnage de la source de fission"],
   "simulation.fastDddTally": ["Trial {trial}/2 · scoring neutron displacement damage", "Essai {trial}/2 · calcul du dommage neutronique par déplacement"],
+  "simulation.fastDddCheck": [
+    "First dose check at {target} batches per trial · limit {limit}",
+    "Première vérification de la dose à {target} lots par essai · limite de {limit}",
+  ],
+  "simulation.fastDddExtend": [
+    "Dose still unresolved · extending each trial to {target} batches of {limit} allowed",
+    "Dose encore non résolue · prolongation de chaque essai à {target} lots sur une limite de {limit}",
+  ],
   "simulation.fastDddSheet": [
     "InGaAs cell {cell} · {scoring}/{batches} batches scored · relative standard error {error}",
     "Cellule d’InGaAs {cell} · scores dans {scoring}/{batches} lots · erreur-type relative {error}",
   ],
   "simulation.fastDddPrecision": [
-    "The InGaAs dose needs more independent scores or better statistical precision. You can try more batches.",
-    "La dose dans l’InGaAs exige davantage de scores indépendants ou une meilleure précision statistique. Vous pouvez augmenter le nombre de lots.",
+    "The batch limit was reached before the InGaAs dose passed its precision checks.",
+    "La limite de lots a été atteinte avant que la dose dans l’InGaAs satisfasse aux critères de précision.",
   ],
   "simulation.fastDddAgreement": [
     "The two dose trials disagree beyond their statistical uncertainties.",
