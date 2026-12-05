@@ -1,5 +1,6 @@
 export const simulations = {
   "modes.depletion": ["fuel depletion", "Épuisement du combustible"],
+  "modes.fastDdd": ["InGaAs DDD (fast neutrons)", "DDD de l’InGaAs (neutrons rapides)"],
   "modes.gammaDose": ["InGaAs gamma dose", "Dose gamma dans l’InGaAs"],
   "modes.gammaSource": ["emitter gamma (fixed source)", "Source gamma de l’émetteur (source fixe)"],
   "modes.keff": ["keff", "keff"],
@@ -67,6 +68,46 @@ export const simulations = {
   ],
   "simulation.dddResult": ["InGaAs DDD {dose} MeV/g{duration}{interval}", "DDD de l’InGaAs de {dose} MeV/g{duration}{interval}"],
   "simulation.dddUnresolved": ["InGaAs DDD unresolved", "DDD de l’InGaAs non résolue"],
+  "simulation.fastDddHelp": [
+    "Two independent trials build their own fission sources and give fast paths through the shield more samples. Corrected statistical weights preserve the contributions of all neutron energies. The trials check the dose on every InGaAs sheet in one queue job.",
+    "Deux essais indépendants construisent chacun leur source de fission et échantillonnent davantage les trajectoires rapides à travers le blindage. Les poids statistiques corrigés préservent les contributions à toutes les énergies. Une seule tâche vérifie la dose dans chaque couche d’InGaAs.",
+  ],
+  "simulation.fastDddBatches": ["Batches per dose trial", "Lots par essai de dose"],
+  "simulation.fastDddBatchHelp": [
+    "Each of the two trials uses this many batches. The combined relative standard error must be at most 20% for each sheet. Increase the batch count if scores are too noisy.",
+    "Chacun des deux essais utilise ce nombre de lots. L’erreur-type relative combinée doit être d’au plus 20 % pour chaque couche. Augmentez le nombre de lots si les scores sont trop bruités.",
+  ],
+  "simulation.fastDddTrialBatches": ["{count} batches per trial", "{count} lots par essai"],
+  "simulation.fastDddSource": ["Trial {trial}/2 · sampling the fission source", "Essai {trial}/2 · échantillonnage de la source de fission"],
+  "simulation.fastDddTally": ["Trial {trial}/2 · scoring neutron displacement damage", "Essai {trial}/2 · calcul du dommage neutronique par déplacement"],
+  "simulation.fastDddSheet": [
+    "InGaAs cell {cell} · {scoring}/{batches} batches scored · relative standard error {error}",
+    "Cellule d’InGaAs {cell} · scores dans {scoring}/{batches} lots · erreur-type relative {error}",
+  ],
+  "simulation.fastDddPrecision": [
+    "The InGaAs dose needs more independent scores or better statistical precision. You can try more batches.",
+    "La dose dans l’InGaAs exige davantage de scores indépendants ou une meilleure précision statistique. Vous pouvez augmenter le nombre de lots.",
+  ],
+  "simulation.fastDddAgreement": [
+    "The two dose trials disagree beyond their statistical uncertainties.",
+    "L’écart entre les deux essais de dose dépasse leurs incertitudes statistiques.",
+  ],
+  "simulation.fastDddTransport": [
+    "The InGaAs dose is unresolved because neutron transport was incomplete.",
+    "La dose dans l’InGaAs reste non résolue, car le transport des neutrons était incomplet.",
+  ],
+  "simulation.fastDddErrorBatches": ["Use at least {min} batches per dose trial.", "Utilisez au moins {min} lots par essai de dose."],
+  "simulation.fastDddErrorEngine": [
+    "This run needs the OpenMC image built with fast-neutron sampling.",
+    "Ce calcul nécessite une image OpenMC intégrant l’échantillonnage des neutrons rapides.",
+  ],
+  "simulation.fastDddErrorCells": ["This run needs at least one InGaAs cell.", "Ce calcul nécessite au moins une cellule d’InGaAs."],
+  "simulation.fastDddErrorVolume": ["OpenMC could not determine the volume of every InGaAs cell.", "OpenMC n’a pas pu déterminer le volume de toutes les cellules d’InGaAs."],
+  "simulation.fastDddErrorColumns": ["This run needs a reactor column.", "Ce calcul nécessite une colonne de réacteur."],
+  "simulation.fastDddErrorShield": ["This run needs a fuel or shield region for fast-neutron sampling.", "Ce calcul nécessite une région de combustible ou de blindage pour échantillonner les neutrons rapides."],
+  "simulation.fastDddErrorBankTransport": ["OpenMC lost tracks while generating the fission source.", "OpenMC a perdu des trajectoires pendant la génération de la source de fission."],
+  "simulation.fastDddErrorBankFiles": ["OpenMC did not save all requested fission source banks.", "OpenMC n’a pas enregistré toutes les banques de sources de fission demandées."],
+  "simulation.fastDddErrorBankWeights": ["The fission source bank contains invalid weights.", "La banque de sources de fission contient des poids non valides."],
   "simulation.depletionAbove": ["keff stayed at or above 1 through {duration}", "keff supérieur ou égal à 1 pendant {duration}"],
   "simulation.depletionBelow": ["keff below 1 after {duration}", "keff inférieur à 1 après {duration}"],
   "simulation.depletionHelp": [

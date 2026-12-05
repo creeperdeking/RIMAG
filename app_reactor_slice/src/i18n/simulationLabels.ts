@@ -4,6 +4,7 @@ import type { MessageKey, Translate } from "./catalog";
 
 const modeKeys: Record<RunMode, MessageKey> = {
   keff: "modes.keff",
+  fast_ddd: "modes.fastDdd",
   keff_notallies: "modes.keffNoTallies",
   render: "modes.render",
   depletion: "modes.depletion",
@@ -56,13 +57,14 @@ function readNumber(value: unknown): number | null {
 
 /** Compose the label from the stored inputs, including for runs saved before localization. */
 export function queueLabel(item: { label: string; payload?: unknown }, translation: Translation): string {
-  if (translation.language === "en") return item.label;
   const { t, formatNumber, formatPowerMw } = translation;
   const payload = record(item.payload);
   const sim = record(payload?.simulation) ?? payload;
   if (!sim || typeof sim.run_mode !== "string") return item.label;
+  const fastDdd = sim.run_mode === "fast_ddd";
+  if (translation.language === "en" && !fastDdd) return item.label;
   const bits = [simulationMode(sim.run_mode, t)];
-  if (typeof sim.weight_windows === "string" && sim.weight_windows && sim.weight_windows !== "no") {
+  if (!fastDdd && typeof sim.weight_windows === "string" && sim.weight_windows && sim.weight_windows !== "no") {
     bits.push(t("simulation.wwCountLabel", { mode: weightWindowMode(sim.weight_windows, t) }));
   }
   const batches = readNumber(sim.n_batches);
@@ -70,7 +72,7 @@ export function queueLabel(item: { label: string; payload?: unknown }, translati
   const overrideMw = readNumber(sim.thermal_power_mw);
   const periodW = readNumber(record(payload?.setup)?.period_thermal_w);
   if (batches != null) {
-    bits.push(t(batches === 1 ? "simulation.singleBatch" : "simulation.batchCount", {
+    bits.push(t(fastDdd ? "simulation.fastDddTrialBatches" : batches === 1 ? "simulation.singleBatch" : "simulation.batchCount", {
       count: formatNumber(batches, { fractionDigits: 0 }),
     }));
   }
@@ -83,8 +85,43 @@ export function queueLabel(item: { label: string; payload?: unknown }, translati
   return bits.join(" · ");
 }
 
+const fastDddMessages: Readonly<Record<string, MessageKey>> = {
+  "error batches": "simulation.fastDddErrorBatches",
+  "error engine": "simulation.fastDddErrorEngine",
+  "error cells": "simulation.fastDddErrorCells",
+  "error volume": "simulation.fastDddErrorVolume",
+  "error columns": "simulation.fastDddErrorColumns",
+  "error shield": "simulation.fastDddErrorShield",
+  "error bankTransport": "simulation.fastDddErrorBankTransport",
+  "error bankFiles": "simulation.fastDddErrorBankFiles",
+  "error bankWeights": "simulation.fastDddErrorBankWeights",
+  "unresolved precision": "simulation.fastDddPrecision",
+  "unresolved agreement": "simulation.fastDddAgreement",
+  "unresolved transport": "simulation.fastDddTransport",
+};
+
+export function localizeFastDddLog(text: string, t: Translate, locale?: string): string {
+  if (!text.includes("[fast-ddd]")) return text;
+  return text.replace(/^([^\n]*?)\[fast-ddd\] ([^\r\n]+)$/gm, (line, prefix: string, body: string) => {
+    const [stage, id, first, second, third] = body.trim().split(/\s+/);
+    if (stage === "source" || stage === "tally") {
+      return prefix + t(stage === "source" ? "simulation.fastDddSource" : "simulation.fastDddTally", { trial: id });
+    }
+    if (stage === "sheet") {
+      const error = third === "unknown" ? "—" : new Intl.NumberFormat(locale, {
+        style: "percent", maximumFractionDigits: 1,
+      }).format(Number(third) / 100);
+      return prefix + t("simulation.fastDddSheet", { cell: id, scoring: first, batches: second, error });
+    }
+    const key = `${stage} ${id}`;
+    if (Object.hasOwn(fastDddMessages, key)) return prefix + t(fastDddMessages[key], { min: first });
+    return line;
+  });
+}
+
 /** Localize app-generated summaries. Preserve diagnostic text emitted by OpenMC. */
 export function simulationSummary(summary: string, t: Translate): string {
+  if (summary.startsWith("[fast-ddd]")) return localizeFastDddLog(summary, t);
   if (summary === "Stopped by user") return t("simulation.stoppedByUser");
   if (summary === "Autorefine did not save a map for this pass. Queue paused.") {
     return t("simulation.mapMissingSummary");

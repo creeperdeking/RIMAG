@@ -1,10 +1,12 @@
 import { useTranslation } from "../i18n/LanguageProvider";
 import type { MessageKey } from "../i18n/catalog";
 import { materialLabel } from "../i18n/materialLabels";
-import { simulationMode, simulationStatus, simulationSummary, weightWindowMode } from "../i18n/simulationLabels";
+import { localizeFastDddLog, simulationMode, simulationStatus, simulationSummary, weightWindowMode } from "../i18n/simulationLabels";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import {
+  FAST_DDD_INITIAL_BATCHES,
+  FAST_DDD_MIN_BATCHES,
   NSM_MATERIALS,
   PARTICLE_TYPES,
   RUN_MODES,
@@ -148,11 +150,24 @@ function queueSimulationFromRaw(
   raw: QueuedSimulationInput,
 ): QueuedSimulation {
   const base = normalizeSimulation(raw);
+  if (base.run_mode === "fast_ddd") return fastDddSimulation(base, FAST_DDD_MIN_BATCHES);
   const ww = typeof raw.weight_windows === "string" ? raw.weight_windows : base.weight_windows;
   const weight_windows = (WEIGHT_WINDOWS_RUN as readonly string[]).includes(ww)
     ? (ww as WeightWindowsRun)
     : "no";
   return { ...base, weight_windows };
+}
+
+function fastDddSimulation(base: SimulationParams | QueuedSimulation, minimum: number): QueuedSimulation {
+  return {
+    ...base,
+    run_mode: "fast_ddd",
+    n_batches: Math.max(minimum, base.n_batches),
+    particle_type: "neutron",
+    weight_windows: "no",
+    survival_biasing: false,
+    ddd_tallies_only: true,
+  };
 }
 
 function formatSci(value: number, language: string): string {
@@ -256,7 +271,7 @@ type RunLogFile = {
 };
 
 function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [log, setLog] = useState<RunLogFile | null>(null);
 
   useEffect(() => {
@@ -300,7 +315,11 @@ function SavedRunLog({ itemId, live }: { itemId: string; live: boolean }) {
                 <div className="small text-secondary mb-1">{t("simulation.fileTail")}</div>
               )}
               <pre className="simulation-output small mb-0" style={{ maxHeight: 280, overflow: "auto" }}>
-                {log.text ? <span lang="en">{log.text}</span> : t("simulation.emptyLog")}
+                {log.text
+                  ? log.text.includes("[fast-ddd]")
+                    ? localizeFastDddLog(log.text, t, locale)
+                    : <span lang="en">{log.text}</span>
+                  : t("simulation.emptyLog")}
               </pre>
             </>
           )}
@@ -523,6 +542,8 @@ const RunQueueModal: React.FC<Props> = ({
   const columnPowerFactor = simColumns / geometryColumnCount;
 
   const fieldDisabled = readOnly || saving;
+  const fastDdd = draft.run_mode === "fast_ddd";
+  const minimumBatches = fastDdd ? FAST_DDD_MIN_BATCHES : 1;
   const hasSavedResult =
     result?.keff != null ||
     result?.gammaKGy != null ||
@@ -714,7 +735,11 @@ const RunQueueModal: React.FC<Props> = ({
             size="sm"
             value={draft.run_mode}
             disabled={fieldDisabled}
-            onChange={(event) => setField("run_mode", event.target.value as RunMode)}
+            onChange={(event) => {
+              const mode = event.target.value as RunMode;
+              if (mode === "fast_ddd") setDraft((prev) => fastDddSimulation(prev, FAST_DDD_INITIAL_BATCHES));
+              else setField("run_mode", mode);
+            }}
           >
             {RUN_MODES.filter(
               (modeOption) =>
@@ -727,6 +752,7 @@ const RunQueueModal: React.FC<Props> = ({
             ))}
           </Form.Select>
         </Form.Group>
+        {fastDdd && <p className="small text-secondary mb-3">{t("simulation.fastDddHelp")}</p>}
         {draft.run_mode === "keff_gamma_dose" && (
           <p className="small text-secondary mb-3">
             {t("simulation.coupledGammaHelp")}
@@ -739,15 +765,19 @@ const RunQueueModal: React.FC<Props> = ({
         )}
 
         <Form.Group className="simulation-field">
-          <Form.Label className="small mb-0 simulation-field-label">{t("simulation.batches")}</Form.Label>
+          {fastDdd ? (
+            <FieldLabel info={t("simulation.fastDddBatchHelp")}>{t("simulation.fastDddBatches")}</FieldLabel>
+          ) : (
+            <Form.Label className="small mb-0 simulation-field-label">{t("simulation.batches")}</Form.Label>
+          )}
           <Form.Control
             size="sm"
             type="number"
-            min={1}
+            min={minimumBatches}
             step={1}
             value={draft.n_batches}
             disabled={fieldDisabled}
-            onChange={(event) => setField("n_batches", Math.max(1, Math.round(Number(event.target.value) || 1)))}
+            onChange={(event) => setField("n_batches", Math.max(minimumBatches, Math.round(Number(event.target.value))))}
           />
         </Form.Group>
 
@@ -859,7 +889,7 @@ const RunQueueModal: React.FC<Props> = ({
           <Form.Select
             size="sm"
             value={draft.particle_type}
-            disabled={fieldDisabled || draft.run_mode === "keff_gamma_dose"}
+            disabled={fieldDisabled || fastDdd || draft.run_mode === "keff_gamma_dose"}
             onChange={(event) => setField("particle_type", event.target.value as ParticleType)}
           >
             {PARTICLE_TYPES.map((type) => (
@@ -870,7 +900,7 @@ const RunQueueModal: React.FC<Props> = ({
           </Form.Select>
         </Form.Group>
 
-        <div className="border rounded p-2 mb-3 bg-light-subtle">
+        <div className="border rounded p-2 mb-3 bg-light-subtle" hidden={fastDdd}>
           <FieldLabel
             className="small mb-1 fw-semibold"
             info={
@@ -1003,7 +1033,7 @@ const RunQueueModal: React.FC<Props> = ({
           className="small mb-3"
           label={t("simulation.survival")}
           checked={draft.survival_biasing}
-          disabled={fieldDisabled}
+          disabled={fieldDisabled || fastDdd}
           onChange={(event) => setField("survival_biasing", event.target.checked)}
         />
 
@@ -1084,7 +1114,7 @@ const RunQueueModal: React.FC<Props> = ({
             </span>
           }
           checked={draft.ddd_tallies_only}
-          disabled={fieldDisabled}
+          disabled={fieldDisabled || fastDdd}
           onChange={(event) => setField("ddd_tallies_only", event.target.checked)}
         />
       </Modal.Body>

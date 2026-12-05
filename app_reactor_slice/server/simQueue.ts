@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { formatPowerMw } from "../shared/powerDisplay";
+import { translator } from "../src/i18n/catalog";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, "..");
@@ -116,22 +117,27 @@ export function labelFromPayload(payload: unknown): string {
       ? (root.simulation as Record<string, unknown>)
       : root;
   const mode = String(simulation.run_mode ?? "keff");
+  const t = translator("en");
   const modeLabel =
-    mode === "keff_gamma_dose"
-      ? "InGaAs gamma dose"
-      : mode === "slab"
-        ? "fast slab"
-        : mode === "depletion"
-          ? "fuel depletion"
-          : mode;
+    mode === "fast_ddd"
+      ? t("modes.fastDdd")
+      : mode === "keff_gamma_dose"
+        ? "InGaAs gamma dose"
+        : mode === "slab"
+          ? "fast slab"
+          : mode === "depletion"
+            ? "fuel depletion"
+            : mode;
   const ww = String(simulation.weight_windows ?? "no");
   const batches = simulation.n_batches;
   const pitch = simulation.conical_pitch;
   const bits = [modeLabel];
-  if (ww && ww !== "no") {
+  if (mode !== "fast_ddd" && ww && ww !== "no") {
     bits.push(`ww=${ww}`);
   }
-  if (typeof batches === "number" && Number.isFinite(batches)) bits.push(`${batches} batches`);
+  if (typeof batches === "number" && Number.isFinite(batches)) {
+    bits.push(t(mode === "fast_ddd" ? "simulation.fastDddTrialBatches" : "simulation.batchCount", { count: batches }));
+  }
   if (typeof pitch === "number" && Number.isFinite(pitch)) bits.push(`${pitch}°`);
   const setup =
     root.setup && typeof root.setup === "object" && !Array.isArray(root.setup)

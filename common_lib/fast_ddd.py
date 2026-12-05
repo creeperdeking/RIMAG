@@ -1,0 +1,297 @@
+"""Sample rare forward neutron paths for the sheet-resolved InGaAs dose."""
+
+import ctypes
+import math
+import os
+import secrets
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+import h5py
+import numpy as np
+import openmc
+from scipy.stats import t as student_t
+
+from common_lib.simlib import run_sim, ww_energy_bounds
+from common_lib.tallies import _print_ddd_dose, _write_ddd_resultsim
+from common_lib.ww_verification import (
+    make_verification_tallies,
+    read_trial_scores,
+    summarize_trial,
+    trials_agree,
+)
+
+MIN_BATCHES = 20
+HISTORIES_PER_BATCH = 4500
+FAST_ENERGY_EV = 100_000
+FORWARD_COSINE = 0.35
+COLLISION_RATE_RATIO = 0.18
+MAX_COMBINED_RELATIVE_ERROR = 0.20
+BIAS_ENV = "RIMAG_DDD_FLIGHT_BIAS"
+
+
+def require_fast_ddd_engine(batches, cells):
+    if batches < MIN_BATCHES:
+        raise SystemExit(f"[fast-ddd] error batches {MIN_BATCHES}")
+    if not cells:
+        raise SystemExit("[fast-ddd] error cells")
+    try:
+        engine = ctypes.CDLL("libopenmc.so")
+        version = engine.rimag_ddd_flight_bias_version()
+    except (OSError, AttributeError):
+        version = 0
+    if version != 1:
+        raise SystemExit("[fast-ddd] error engine")
+
+
+def _column_frames(geometry):
+    tables = [
+        (cell.translation, cell.rotation_matrix if cell.rotation is not None else np.eye(3))
+        for cell in geometry.root_universe.cells.values()
+        if cell.name.startswith("column_") and cell.fill_type == "universe"
+    ]
+    if not tables:
+        raise SystemExit("[fast-ddd] error columns")
+    origins, rotations = zip(*tables, strict=True)
+    return np.asarray(origins), np.asarray(rotations)
+
+
+@contextmanager
+def _run_directory(directory):
+    directory.mkdir()
+    current = Path.cwd()
+    if (current / "simsettings.json").is_file():
+        shutil.copyfile(current / "simsettings.json", directory / "simsettings.json")
+    try:
+        os.chdir(directory)
+        yield
+    finally:
+        os.chdir(current)
+
+
+def _transport_complete(diagnostics):
+    return not any(diagnostics[key] for key in (
+        "periodic_losses", "other_lost_particle_warnings", "discarded_generations",
+    ))
+
+
+def _run_transport(geometry, settings, materials, tallies=None):
+    settings.max_write_lost_particles = 1
+    diagnostics = run_sim(geometry, settings, materials, tallies, quiet=True)
+    if any(Path.cwd().glob("particle_*.h5")):
+        # OpenMC writes this file for a lost track even if the warning wraps
+        # across lines or uses different wording.
+        diagnostics["other_lost_particle_warnings"] = max(
+            1, diagnostics["other_lost_particle_warnings"],
+        )
+    return diagnostics
+
+
+def _make_fission_bank(directory, geometry, materials, origins, rotations, seed):
+    settings = openmc.Settings()
+    # The origin lies in column zero's fuel. Seed the matching point in every
+    # column, including when few histories can move from one column to another.
+    local_fuel_point = rotations[0] @ -origins[0]
+    settings.source = [
+        openmc.IndependentSource(space=openmc.stats.Point(origin + rotation.T @ local_fuel_point))
+        for origin, rotation in zip(origins, rotations, strict=True)
+    ]
+    settings.inactive = 100
+    settings.batches = settings.inactive + 64
+    settings.particles = 2000
+    settings.generations_per_batch = 1
+    settings.seed = seed
+    settings.sourcepoint = {
+        "batches": list(range(settings.inactive + 1, settings.batches + 1)),
+        "write": True,
+        "separate": True,
+    }
+    settings.statepoint = {"batches": [settings.batches]}
+    settings.output = {"summary": False, "tallies": False}
+    with _run_directory(directory):
+        diagnostics = _run_transport(geometry, settings, materials)
+        if not _transport_complete(diagnostics):
+            raise SystemExit("[fast-ddd] error bankTransport")
+        banks = sorted(Path.cwd().glob("source.*.h5"))
+        if len(banks) != len(settings.sourcepoint["batches"]):
+            raise SystemExit("[fast-ddd] error bankFiles")
+        sites = []
+        for bank in banks:
+            with h5py.File(bank, "r") as source:
+                attrs = dict(source.attrs)
+                sites.append(source["source_bank"][()])
+        with openmc.StatePoint(f"statepoint.{settings.batches}.h5", autolink=False) as sp:
+            keff = sp.keff
+    shutil.rmtree(directory)
+    return np.concatenate(sites), attrs, keff
+
+
+def _source_proposal(sites, physical, origins, rotations, moderator):
+    r = np.column_stack([sites["r"][axis] for axis in "xyz"])
+    u = np.column_stack([sites["u"][axis] for axis in "xyz"])
+    offset = r[:, None, :] - origins[None, :, :]
+    nearest = np.argmin(np.sum(offset[:, :, :2] ** 2, axis=2), axis=1)
+    local_y = rotations[nearest, 1, :]
+    distance = np.sum(offset[np.arange(len(sites)), nearest] * local_y, axis=1)
+    mu = -np.sum(u * local_y, axis=1)
+    fast = (sites["E"] >= FAST_ENERGY_EV) & (mu >= FORWARD_COSINE) & (physical > 0)
+    if not np.any(fast):
+        return physical
+
+    broad = physical[fast] / physical[fast].sum()
+    proposal = 0.20 * physical
+    if moderator is None:
+        proposal[fast] += 0.80 * broad
+        return proposal
+
+    # The approximate optical depth guides the source draw only. The physical
+    # transport uses the exact geometry and cross sections with p/q weights.
+    library = openmc.data.DataLibrary.from_xml()
+    energies = sites["E"][fast]
+    sigma = np.zeros(len(energies))
+    temperature = moderator.temperature or 293.6
+    for name, density in moderator.get_nuclide_atom_densities().items():
+        path = library.get_by_material(name, "neutron")["path"]
+        neutron = openmc.data.IncidentNeutron.from_hdf5(path)
+        nearest_temperature = min(neutron.temperatures, key=lambda x: abs(float(x[:-1]) - temperature))
+        sigma += density * neutron[1].xs[nearest_temperature](energies)
+    depth = sigma * np.maximum(distance[fast], 1.0) / mu[fast]
+    optical = broad * np.exp(-0.65 * (depth - depth.min()))
+    proposal[fast] += 0.30 * broad + 0.50 * optical / optical.sum()
+    return proposal
+
+
+def _write_guided_source(path, sites, attrs, origins, rotations, moderator, seed):
+    weights = sites["wgt"]
+    if not np.all(np.isfinite(weights)) or np.any(weights < 0) or weights.sum() <= 0:
+        raise SystemExit("[fast-ddd] error bankWeights")
+    physical = weights / weights.sum()
+    proposal = _source_proposal(sites, physical, origins, rotations, moderator)
+    cumulative = np.cumsum(proposal)
+    cumulative[-1] = 1.0
+    count = 4 * len(sites)
+    rng = np.random.default_rng(seed)
+    draws = (np.arange(count) + rng.random(count)) / count
+    indices = np.searchsorted(cumulative, draws, side="right")
+    selected = sites[indices].copy()
+    selected["wgt"] = physical[indices] / proposal[indices]
+    with h5py.File(path, "w") as source:
+        source.attrs.update(attrs)
+        source.create_dataset("source_bank", data=selected)
+
+
+def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, batches, seed):
+    settings = openmc.Settings()
+    settings.run_mode = "fixed source"
+    settings.create_fission_neutrons = False
+    settings.source = openmc.FileSource(source)
+    settings.batches = batches
+    settings.particles = HISTORIES_PER_BATCH
+    settings.seed = seed
+    settings.sourcepoint = {"write": False}
+    settings.output = {"summary": False, "tallies": False}
+    settings.statepoint = {"batches": list(range(1, batches + 1))}
+    edges = ww_energy_bounds(10)
+    tallies = make_verification_tallies(cells, edges)
+    with _run_directory(directory):
+        os.environ[BIAS_ENV] = " ".join(map(str, (
+            COLLISION_RATE_RATIO, FAST_ENERGY_EV, FORWARD_COSINE, *bias_ids,
+        )))
+        try:
+            diagnostics = _run_transport(geometry, settings, materials, tallies)
+        finally:
+            del os.environ[BIAS_ENV]
+        if not diagnostics["ddd_flight_bias_active"]:
+            raise SystemExit("[fast-ddd] error engine")
+        samples, flux, spectrum = read_trial_scores(settings, cells, len(edges) - 1)
+    shutil.rmtree(directory)
+    return summarize_trial(cells, samples, flux, spectrum, diagnostics, seed, False), samples
+
+
+def _dose_check(trials, samples):
+    if not all(_transport_complete(trial["transport"]) for trial in trials):
+        return "transport"
+    if not all(trial["passed"] for trial in trials):
+        return "precision"
+    if not trials_agree(*trials):
+        return "agreement"
+    trial_means = samples.mean(axis=1)
+    combined_mean = trial_means.mean(axis=0)
+    combined_se = np.sqrt(np.sum(samples.var(axis=1, ddof=1), axis=0) / samples.shape[1]) / 2
+    # A few huge scores can give an unstable apparent dose even when both
+    # replicas have positive means. Check each sheet before combining them.
+    if (
+        not np.all(combined_se <= MAX_COMBINED_RELATIVE_ERROR * combined_mean)
+        or np.any(np.count_nonzero(samples > 0, axis=1) < samples.shape[1] / 2)
+        or np.any(samples.max(axis=1) > 0.25 * samples.sum(axis=1))
+    ):
+        return "precision"
+    return None
+
+
+def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength, dose_time, deterministic):
+    if any(not cell.volume or not math.isfinite(cell.volume) or cell.volume < 0 for cell in cells):
+        raise SystemExit("[fast-ddd] error volume")
+    origins, rotations = _column_frames(geometry)
+    bias_ids = [
+        cell.id for cell in geometry.get_all_cells().values()
+        if cell.fill_type == "material" and cell.name.startswith((
+            "fuel_", "reflector_", "shield_moderator_", "shield_absorber_",
+            "hole_moderator", "hole_shield_moderator", "hole_absorber", "hole_reflector",
+        ))
+    ]
+    if not bias_ids:
+        raise SystemExit("[fast-ddd] error shield")
+    geometry.export_to_xml()
+    openmc.Materials(materials.values()).export_to_xml()
+
+    seeds = (
+        (70309, 70457, 70607, 70771) if deterministic
+        else secrets.SystemRandom().sample(range(1, 2**31), 4)
+    )
+    trials, samples, keffs = [], [], []
+    previous_bias = os.environ.pop(BIAS_ENV, None)
+    try:
+        with tempfile.TemporaryDirectory(prefix="rimag-fast-ddd-") as temporary:
+            work = Path(temporary)
+            for index in range(2):
+                print(f"[fast-ddd] source {index + 1}", flush=True)
+                sites, attrs, keff = _make_fission_bank(
+                    work / "bank", geometry, materials, origins, rotations, seeds[index],
+                )
+                keffs.append(keff)
+                source = work / "guided.h5"
+                _write_guided_source(source, sites, attrs, origins, rotations, moderator, seeds[index])
+                print(f"[fast-ddd] tally {index + 1}", flush=True)
+                trial, scores = _run_dose_trial(
+                    work / "tally", geometry, materials, cells, bias_ids, source, batches, seeds[index + 2],
+                )
+                trials.append(trial)
+                samples.append(scores)
+                for sheet in trial["sheets"]:
+                    error = sheet["relative_error"]
+                    error_text = "unknown" if error is None else f"{100 * error:.1f}"
+                    print(f"[fast-ddd] sheet {sheet['cell_id']} {sheet['scoring_batches']} {batches} {error_text}")
+    finally:
+        if previous_bias is not None:
+            os.environ[BIAS_ENV] = previous_bias
+
+    keff = sum(keffs) / len(keffs)
+    print(f"k-effective (Combined) = {keff.nominal_value:.6f} +/- {keff.std_dev:.6f}")
+    samples = np.asarray(samples)
+    unresolved = _dose_check(trials, samples)
+    total_scores = samples.sum(axis=2)
+    mean = float(total_scores.mean())
+    variances = total_scores.var(axis=1, ddof=1) / batches
+    se = float(np.sqrt(variances.sum()) / 2)
+    ci_pct = 0.0 if mean > 0 else float("nan")
+    if mean > 0 and variances.sum() > 0:
+        dof = (batches - 1) * variances.sum() ** 2 / np.sum(variances ** 2)
+        ci_pct = 100 * student_t.ppf(0.975, dof) * se / mean
+    dose = mean * source_strength * dose_time / sum(cell.volume for cell in cells)
+    if unresolved:
+        print(f"[fast-ddd] unresolved {unresolved}")
+    _print_ddd_dose(dose, dose_time / (365 * 86400), ci_pct, bool(unresolved))
+    _write_ddd_resultsim(dose, ci_pct, batches, unresolved=bool(unresolved), kind="fast_ddd")

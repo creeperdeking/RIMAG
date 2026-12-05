@@ -131,6 +131,27 @@ def summarize_trial(cells, batch_scores, flux, spectrum, diagnostics, seed, surf
     }
 
 
+def read_trial_scores(settings, cells, energy_groups):
+    previous = np.zeros(len(cells))
+    samples = []
+    padding = len(str(settings.batches))
+    inactive = settings.inactive or 0
+    for batch in range(inactive + 1, settings.batches + 1):
+        with openmc.StatePoint(f"statepoint.{batch:0{padding}d}.h5", autolink=False) as sp:
+            tally = sp.get_tally(name="photovoltaic_ddd")
+            if tally.num_realizations != batch - inactive:
+                raise RuntimeError(f"Missing NIEL tally realizations at batch {batch}.")
+            total = tally.sum.ravel()
+            samples.append(total - previous)
+            previous = total
+            if batch == settings.batches:
+                flux = sp.get_tally(name="ingaas_neutron_flux").mean.ravel()
+                spectrum = sp.get_tally(name="ingaas_neutron_spectrum").mean.reshape(
+                    len(cells), energy_groups
+                )
+    return np.asarray(samples), flux, spectrum
+
+
 def run_trial(geometry, materials, cells, bounds, frame, mesh_cm, energy_groups,
               batches, surface, seed):
     # Resolve the saved map and production settings before entering the private
@@ -166,25 +187,10 @@ def run_trial(geometry, materials, cells, bounds, frame, mesh_cm, energy_groups,
             diagnostics = run_sim(
                 geometry, settings, materials, tallies, quiet=True, split_diagnostics=True
             )
-            previous = np.zeros(len(cells))
-            samples = []
-            padding = len(str(settings.batches))
-            for batch in active_batches:
-                with openmc.StatePoint(f"statepoint.{batch:0{padding}d}.h5", autolink=False) as sp:
-                    tally = sp.get_tally(name="photovoltaic_ddd")
-                    if tally.num_realizations != batch - settings.inactive:
-                        raise RuntimeError(f"Missing NIEL tally realizations at batch {batch}.")
-                    total = tally.sum.ravel()
-                    samples.append(total - previous)
-                    previous = total
-                    if batch == settings.batches:
-                        flux = sp.get_tally(name="ingaas_neutron_flux").mean.ravel()
-                        spectrum = sp.get_tally(name="ingaas_neutron_spectrum").mean.reshape(
-                            len(cells), energy_groups
-                        )
+            samples, flux, spectrum = read_trial_scores(settings, cells, energy_groups)
         finally:
             os.chdir(original_directory)
-    return summarize_trial(cells, np.asarray(samples), flux, spectrum, diagnostics, seed, surface)
+    return summarize_trial(cells, samples, flux, spectrum, diagnostics, seed, surface)
 
 
 def trials_agree(first, second):

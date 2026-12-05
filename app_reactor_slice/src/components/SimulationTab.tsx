@@ -1,6 +1,6 @@
 import { useTranslation } from "../i18n/LanguageProvider";
 import type { MessageKey } from "../i18n/catalog";
-import { queueLabel, simulationStatus } from "../i18n/simulationLabels";
+import { localizeFastDddLog, queueLabel, simulationStatus } from "../i18n/simulationLabels";
 import React, {
   forwardRef,
   memo,
@@ -292,7 +292,7 @@ const LiveLog = memo(
         const { lines, dropped } = bufferRef.current;
         if (lines.length === 0) return "";
         const note = dropped > 0 ? t("simulation.logClipboardTail", { count: dropped.toLocaleString(locale) }) + "\n" : "";
-        return note + lines.join("\n");
+        return note + localizeFastDddLog(lines.join("\n"), t, locale);
       },
     }), [locale, t]);
 
@@ -328,7 +328,11 @@ const LiveLog = memo(
           </div>
         )}
         <pre ref={nodeRef} className="simulation-output mb-0" onScroll={noteScroll}>
-          {view.text ? <span lang="en">{view.text}</span> : t("simulation.logPlaceholder")}
+          {view.text
+            ? view.text.includes("[fast-ddd]")
+              ? localizeFastDddLog(view.text, t, locale)
+              : <span lang="en">{view.text}</span>
+            : t("simulation.logPlaceholder")}
         </pre>
       </>
     );

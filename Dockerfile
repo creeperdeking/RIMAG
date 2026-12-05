@@ -56,6 +56,10 @@ RUN git apply /tmp/openmc-ww-split-diagnostics.patch
 COPY docker/openmc-surface-split-restart.patch /tmp/openmc-surface-split-restart.patch
 RUN git apply /tmp/openmc-surface-split-restart.patch
 
+# Weighted fast-neutron flight sampling for the dedicated InGaAs dose run.
+COPY docker/openmc-ddd-flight-bias.patch /tmp/openmc-ddd-flight-bias.patch
+RUN git apply /tmp/openmc-ddd-flight-bias.patch
+
 # Default is every core. Pass OPENMC_BUILD_JOBS to keep a live simulation's cores.
 ARG OPENMC_BUILD_JOBS
 RUN mkdir build && cd build \

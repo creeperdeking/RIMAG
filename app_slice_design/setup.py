@@ -54,6 +54,7 @@ class SlabLayerSpec(BaseModel):
 class AppSliceSimulationParams(BaseModel):
     run_mode: Literal[
         "keff",
+        "fast_ddd",
         "keff_notallies",
         "render",
         "depletion",

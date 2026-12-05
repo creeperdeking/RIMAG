@@ -50,6 +50,11 @@ def main(argv: list[str] | None = None) -> None:
     config = load_app_slice_run_config(args[0])
     sim = config.simulation
     setup = config.setup
+    if sim.run_mode == "fast_ddd":
+        sim.weight_windows = "no"
+        sim.particle_type = "neutron"
+        sim.survival_biasing = False
+        sim.ddd_tallies_only = True
 
     print("--------------------------------")
     print("App-slice simulation parameters:")

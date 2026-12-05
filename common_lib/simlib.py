@@ -138,6 +138,7 @@ class _OpenMCProgressReporter:
         r"(?:\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)"
         r"\s+\+/-\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))?"
     )
+    _FIXED_BATCH_RE = re.compile(r"^\s*Simulating batch (\d+)\s*$")
     # Inactive batches skip tallies and usually finish ~2× faster than active ones.
     _INACTIVE_SPEEDUP = 2.0
 
@@ -167,6 +168,7 @@ class _OpenMCProgressReporter:
             "discarded_generations": 0,
             "peak_secondary_tracks": 0,
             "split_limit_samples": [],
+            "ddd_flight_bias_active": False,
         }
 
     def _step_weight(self, step: int) -> float:
@@ -201,9 +203,20 @@ class _OpenMCProgressReporter:
             self.diagnostics["split_limit_samples"].append(line.strip())
         if "indexes cone layers" in line:
             self._output.write(line + "\n")
+        if "RIMAG DDD fast-flight bias active." in line:
+            self.diagnostics["ddd_flight_bias_active"] = True
+            return
 
-        if "K EIGENVALUE SIMULATION" in line:
+        if "K EIGENVALUE SIMULATION" in line or "FIXED SOURCE TRANSPORT SIMULATION" in line:
             self._active = True
+            return
+
+        fixed_batch = self._FIXED_BATCH_RE.match(line)
+        if fixed_batch and self.total_batches:
+            self._current_step = (int(fixed_batch.group(1)) - 1) * self.generations_per_batch
+            self._active = True
+            if self._current_step:
+                self._render()
             return
 
         match = self._BATCH_GEN_RE.match(line)
@@ -291,7 +304,7 @@ class _OpenMCProgressReporter:
         )
         self._output.flush()
 
-    def finish(self) -> None:
+    def finish(self, completed: bool = False) -> None:
         if self._lost_bc_warnings:
             self._output.write(
                 f"[OpenMC] periodic-BC lost-particle warnings: "
@@ -300,6 +313,8 @@ class _OpenMCProgressReporter:
             )
             self._output.flush()
         if self._active:
+            if completed and self.total_steps:
+                self._current_step = self.total_steps
             if self.total_steps and self._current_step > 0:
                 self._render()
             elif self.total_steps is None:
@@ -341,7 +356,7 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False,
         run_options.update(cwd=cwd, path_input=Path.cwd())
     if quiet:
         total_batches = getattr(settings, "batches", None)
-        generations_per_batch = getattr(settings, "generations_per_batch", 10)
+        generations_per_batch = settings.generations_per_batch or 1
         inactive_batches = getattr(settings, "inactive", 0) or 0
         reporter = _OpenMCProgressReporter(
             total_batches, generations_per_batch, inactive_batches=inactive_batches
@@ -351,6 +366,7 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False,
         old_stderr = sys.stderr
         sys.stdout = progress_stream
         sys.stderr = progress_stream
+        completed = False
         try:
             split_diagnostics_env = "RIMAG_WW_SPLIT_DIAGNOSTICS"
             previous = os.environ.get(split_diagnostics_env)
@@ -358,6 +374,7 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False,
                 os.environ[split_diagnostics_env] = "1"
             try:
                 openmc.run(**run_options)
+                completed = True
             finally:
                 if split_diagnostics:
                     if previous is None:
@@ -370,7 +387,7 @@ def run_sim(geometry, settings, materials_dict, tallies=None, quiet=False,
         finally:
             sys.stdout = old_stdout
             sys.stderr = old_stderr
-            reporter.finish()
+            reporter.finish(completed)
         return reporter.diagnostics
     else:
         openmc.run(**run_options)

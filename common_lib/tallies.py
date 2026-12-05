@@ -676,6 +676,7 @@ def _write_ddd_resultsim(
     batches: int,
     pmax: Optional[dict] = None,
     unresolved: bool = False,
+    kind: str | None = None,
 ) -> None:
     ddd_ci95p = (
         yearly_ddd_photovoltaic_ci95_pct / 100
@@ -684,6 +685,8 @@ def _write_ddd_resultsim(
     )
     with open("resultsim.json", "w") as f:
         f.write("{\n")
+        if kind is not None:
+            f.write(f'  "kind": {json.dumps(kind)},\n')
         f.write(f'  "ddd": [{yearly_ddd_photovoltaic:.4e}],\n')
         f.write(f'  "ddd_unresolved": {json.dumps(unresolved)},\n')
         if ddd_ci95p is None:

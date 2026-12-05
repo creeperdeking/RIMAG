@@ -5,6 +5,7 @@ from pathlib import Path
 import openmc
 import openmc.deplete
 from typing import Any, List, Dict, Literal, Optional
+from common_lib.fast_ddd import require_fast_ddd_engine, run_fast_ddd
 from common_lib.materials import MonitoredNuclide
 from common_lib.simlib import (
     WW_FILE,
@@ -32,6 +33,7 @@ from common_lib.ww_verification import (
 
 type RunMode = Literal[
     "keff",
+    "fast_ddd",
     "keff_notallies",
     "render",
     "depletion",
@@ -81,6 +83,9 @@ def start_program(
         return list(tracked_cells.get(role, []))
 
     photovoltaic_cells = cells_for(material_choice.photovoltaic)
+    if run_mode == "fast_ddd":
+        require_fast_ddd_engine(batches, photovoltaic_cells)
+        weight_windows = "no"
     if ww_autorefine_id and (particle_type != "neutron" or not photovoltaic_cells):
         raise SystemExit("Autorefine needs neutron transport and at least one InGaAs cell.")
     meta = read_ww_meta() if weight_windows != "no" else {}
@@ -178,6 +183,16 @@ def start_program(
 
     if print_characteristics:
         print_core_characteristics(core_characteristics)
+
+    if run_mode == "fast_ddd":
+        cells_by_name = {cell.name: cell for cell in geometry.get_all_cells().values()}
+        guide_cell = cells_by_name.get("hole_shield_moderator") or cells_by_name.get("hole_moderator")
+        moderator = guide_cell.fill if guide_cell else materials_dict[material_choice.neutron_shield_moderator]
+        run_fast_ddd(
+            geometry, materials_dict, photovoltaic_cells, moderator, int(batches),
+            calculate_source_strength(core_characteristics.core_power), dose_time, deterministic,
+        )
+        return
 
     if bounding_box is None:
         raise ValueError("bounding_box is required")

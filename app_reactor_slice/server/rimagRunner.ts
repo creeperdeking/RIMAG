@@ -853,7 +853,8 @@ function simulationRecordFromPayload(payload: unknown): Record<string, unknown> 
 }
 
 function wwModeFromPayload(payload: unknown): string {
-  return String(simulationRecordFromPayload(payload).weight_windows ?? "no");
+  const simulation = simulationRecordFromPayload(payload);
+  return simulation.run_mode === "fast_ddd" ? "no" : String(simulation.weight_windows ?? "no");
 }
 
 function isAutoRefinePayload(payload: unknown): boolean {
@@ -863,7 +864,14 @@ function isAutoRefinePayload(payload: unknown): boolean {
 function payloadForRunner(payload: unknown, item: QueueItem): unknown {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
   const overrides: Record<string, unknown> = {};
-  if (isAutoRefinePayload(payload)) {
+  if (runModeFromPayload(payload) === "fast_ddd") {
+    Object.assign(overrides, {
+      weight_windows: "no",
+      particle_type: "neutron",
+      survival_biasing: false,
+      ddd_tallies_only: true,
+    });
+  } else if (isAutoRefinePayload(payload)) {
     const pass = job.autoRefinePass + 1;
     const coverage = weightWindowsStatus().ingaasReachFraction ?? 0;
     const verify = pass === 1 || pass % AUTOREFINE_VERIFY_INTERVAL === 0 || coverage < AUTOREFINE_TARGET;
@@ -915,6 +923,7 @@ function gammaFromLogs(): Pick<QueueItemResult, "gammaKGy" | "gammaCi95Pct" | "g
 
 function payloadCarriesPhotonDose(payload: unknown): boolean {
   const simulation = simulationRecordFromPayload(payload);
+  if (simulation.run_mode === "fast_ddd") return false;
   return simulation.run_mode === "keff_gamma_dose" || simulation.particle_type === "photon";
 }
 
@@ -993,6 +1002,7 @@ function resultsimRecord(item: QueueItem): Record<string, unknown> | null {
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
+  if ((record.kind === "fast_ddd") !== (runModeFromPayload(item.payload) === "fast_ddd")) return null;
   const batches = simulationRecordFromPayload(item.payload).n_batches;
   if (typeof batches === "number" && record.n_batches !== batches) return null;
   return record;
@@ -1121,6 +1131,13 @@ function resultFromLogs(): QueueItemResult {
         summary = line.replace(/^\[[^\]]+\]\s*/, "").trim();
         break;
       }
+    }
+  }
+  for (let i = job.lastLines.length - 1; i >= 0; i -= 1) {
+    const match = job.lastLines[i].line.match(/\[fast-ddd\] (?:error|unresolved) .+$/);
+    if (match) {
+      summary = match[0];
+      break;
     }
   }
   return { summary, keff, keffUncertainty };
