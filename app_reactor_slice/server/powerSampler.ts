@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -99,7 +98,6 @@ type SamplerState = {
   cpuWatts: number | null;
   cpuDetail: string | null;
   gpus: GpuReading[];
-  gpuDetail: string | null;
   cpuTicks: CpuTicks[] | null;
   processors: ProcessorUsage[];
   /** Mean busy share across logical processors for the latest interval. */
@@ -137,7 +135,6 @@ function state(): SamplerState {
       cpuWatts: null,
       cpuDetail: null,
       gpus: [],
-      gpuDetail: null,
       cpuTicks: null,
       processors: [],
       cpuPercent: null,
@@ -466,39 +463,6 @@ function readProcessor(now: number): void {
   current.cpuDetail = null;
 }
 
-function readGpus(): Promise<void> {
-  return new Promise((resolve) => {
-    execFile(
-      "nvidia-smi",
-      ["--query-gpu=name,power.draw", "--format=csv,noheader,nounits"],
-      { timeout: 4000 },
-      (error, stdout) => {
-        const current = state();
-        if (error) {
-          current.gpus = [];
-          current.gpuDetail = "No graphics-card power reading.";
-          resolve();
-          return;
-        }
-        const rows: GpuReading[] = [];
-        for (const line of stdout.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          const comma = trimmed.lastIndexOf(",");
-          if (comma < 0) continue;
-          const name = trimmed.slice(0, comma).trim().replace(/^NVIDIA\s+/i, "");
-          const raw = trimmed.slice(comma + 1).trim();
-          const watts = Number(raw);
-          rows.push({ name: name || "Graphics card", watts: Number.isFinite(watts) ? watts : null });
-        }
-        current.gpus = rows;
-        current.gpuDetail = rows.length ? null : "No graphics card reported.";
-        resolve();
-      },
-    );
-  });
-}
-
 function backfillOther(current: SamplerState): void {
   const today = localDate(Date.now());
   const day = current.days.find((item) => item.date === today);
@@ -542,7 +506,7 @@ async function sample(): Promise<void> {
   try {
     readProcessor(now);
     readHostUsage();
-    await readGpus();
+    // nvidia-smi loads the NVIDIA kernel module. Leave the card unread.
     remember(now);
   } finally {
     current.sampling = false;
@@ -570,25 +534,15 @@ export function powerSnapshot(): PowerSnapshot {
       detail: current.cpuDetail,
     },
   ];
-  if (current.gpus.length === 0) {
+  current.gpus.forEach((gpu, index) => {
     components.push({
-      id: "gpu-0",
-      label: "Graphics card",
-      watts: null,
-      available: false,
-      detail: current.gpuDetail,
+      id: `gpu-${index}`,
+      label: gpu.name,
+      watts: atWall(gpu.watts),
+      available: gpu.watts != null,
+      detail: gpu.watts == null ? "This card did not report a power draw." : null,
     });
-  } else {
-    current.gpus.forEach((gpu, index) => {
-      components.push({
-        id: `gpu-${index}`,
-        label: gpu.name,
-        watts: atWall(gpu.watts),
-        available: gpu.watts != null,
-        detail: gpu.watts == null ? "This card did not report a power draw." : null,
-      });
-    });
-  }
+  });
   components.push({
     id: OTHER_ID,
     label: "Other",
