@@ -217,6 +217,11 @@ export const simulations = {
   ],
   "simulation.pausedSuffix": [" · paused", " · en pause"],
   "simulation.pitch": ["Conical pitch (°)", "Inclinaison conique (°)"],
+  "simulation.solidAbsorber": ["Solid shield absorber", "Absorbant du blindage plein"],
+  "simulation.solidAbsorberHelp": [
+    "On, the absorber sector is one plate of absorber through the disk. Off, that sector is built from its own layers and the disk, like the other sectors.",
+    "Activé, le secteur de l’absorbant est une plaque d’absorbant sur toute l’épaisseur du disque. Désactivé, ce secteur est construit avec ses propres couches et le disque, comme les autres secteurs.",
+  ],
   "simulation.pitchHelp": [
     "Layer bounds become cones about the disk axis (0° = flat disks). Increasing the conical pitch increases simulation time significantly.",
     "Les limites des couches forment des cônes autour de l’axe du disque. À 0°, les disques sont plats. Une inclinaison plus forte augmente nettement le temps de calcul.",

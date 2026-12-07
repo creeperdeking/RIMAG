@@ -884,6 +884,21 @@ const RunQueueModal: React.FC<Props> = ({
           />
         </Form.Group>
 
+        <Form.Check
+          type="switch"
+          id="queue-solid-shield-absorber"
+          className="small mb-3"
+          label={
+            <span className="d-inline-flex align-items-center gap-1">
+              {t("simulation.solidAbsorber")}
+              <InfoTip text={t("simulation.solidAbsorberHelp")} />
+            </span>
+          }
+          checked={draft.solid_shield_absorber}
+          disabled={fieldDisabled}
+          onChange={(event) => setField("solid_shield_absorber", event.target.checked)}
+        />
+
         <Form.Group className="simulation-field">
           <Form.Label className="small mb-0 simulation-field-label">{t("simulation.particle")}</Form.Label>
           <Form.Select

@@ -135,6 +135,8 @@ export type SimulationParams = {
   nsm_material: NsmMaterial;
   nsm_thickness: number;
   conical_pitch: number;
+  /** Absorber sector is one plate through the disk. Off, it uses its layers and the disk. */
+  solid_shield_absorber: boolean;
   particle_type: ParticleType;
   weight_windows: WeightWindows;
   survival_biasing: boolean;
@@ -161,6 +163,7 @@ export const DEFAULT_SIMULATION_PARAMS: SimulationParams = {
   nsm_material: "Graphite",
   nsm_thickness: 25,
   conical_pitch: 15,
+  solid_shield_absorber: true,
   particle_type: "neutron",
   weight_windows: "no",
   survival_biasing: false,
@@ -238,6 +241,10 @@ export function normalizeSimulation(raw: unknown): SimulationParams {
     nsm_material: pickEnum(source.nsm_material, NSM_MATERIALS, DEFAULT_SIMULATION_PARAMS.nsm_material),
     nsm_thickness: Number.isFinite(nsmThickness) && nsmThickness >= 0 ? nsmThickness : DEFAULT_SIMULATION_PARAMS.nsm_thickness,
     conical_pitch: Number.isFinite(conicalPitch) && conicalPitch >= 0 ? conicalPitch : DEFAULT_SIMULATION_PARAMS.conical_pitch,
+    solid_shield_absorber: pickBoolean(
+      source.solid_shield_absorber,
+      DEFAULT_SIMULATION_PARAMS.solid_shield_absorber,
+    ),
     particle_type: pickEnum(source.particle_type, PARTICLE_TYPES, DEFAULT_SIMULATION_PARAMS.particle_type),
     weight_windows: weightWindows,
     survival_biasing: pickBoolean(source.survival_biasing, DEFAULT_SIMULATION_PARAMS.survival_biasing),

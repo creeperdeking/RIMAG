@@ -68,6 +68,10 @@ class AppSliceSimulationParams(BaseModel):
     nsm_material: str = "Graphite"
     nsm_thickness: float = 25.0
     conical_pitch: float = 15.0
+    # The absorber sector is one plate through the disk. Off, that sector is
+    # stacked from its own layers and the disk, like the other sectors.
+    # Older queue items omit this and keep the solid plate they were built with.
+    solid_shield_absorber: bool = True
     particle_type: Literal["neutron", "photon"] = "neutron"
     weight_windows: Literal["no", "use", "generate", "seed", "refine"] = "no"
     survival_biasing: bool = False

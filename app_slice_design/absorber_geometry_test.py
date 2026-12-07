@@ -112,6 +112,40 @@ class AbsorberGeometryTest(unittest.TestCase):
         expected = area * pitch_cm * _z_scaling(15)
         self.assertLess(abs(absorber[0].volume - expected) / expected, 1e-9)
 
+    def test_layered_absorber_keeps_the_disk_like_the_other_sectors(self):
+        setup = _setup(0.1)
+        setup.layers["disk"] = [LayerRow(name="Void", cm=0.2), LayerRow(name="Graphite", cm=0.8)]
+        setup.layers["shield_absorber"] = [LayerRow(name="Boron Carbide", cm=1.0)]
+        choice = material_choice_from_setup(setup, "Graphite")
+        materials, _, choice = make_materials(
+            9.7,
+            choice,
+            borated_water_moderator_boron_ppm=0.0,
+            moderator_density=1.0,
+            gadolinium_oxide_in_fuel_proportion=0.0,
+        )
+        config = AppSliceRunConfig(
+            setup=setup,
+            simulation=AppSliceSimulationParams(
+                conical_pitch=15, n_batches=1, n_threads=1, solid_shield_absorber=False,
+            ),
+        )
+        geom = make_app_slice_geometry(config, materials, choice)
+        cells = _cells(geom.universe)
+        absorber = [cell for cell in cells if cell.name.startswith("shield_absorber_")]
+        reflector = [cell for cell in cells if cell.name.startswith("reflector_")]
+        self.assertEqual(len(absorber), len(reflector))
+        self.assertEqual(
+            [cell.fill.name for cell in absorber],
+            [choice.neutron_absorber, choice.void, choice.emitter],
+        )
+        layout = geom.layout
+        spans = _zone_phi_spans(layout)["shield_absorber"]
+        area = _sector_area_cm2(spans, layout.r_inner * 100.0, layout.r_outer * 100.0)
+        plate = next(cell for cell in absorber if cell.fill.name == choice.neutron_absorber)
+        expected = area * 1.0 * _z_scaling(15)
+        self.assertLess(abs(plate.volume - expected) / expected, 1e-9)
+
     def test_zero_thickness_omits_absorber_cells(self):
         setup = _setup(0.0)
         choice = material_choice_from_setup(setup, "Graphite")

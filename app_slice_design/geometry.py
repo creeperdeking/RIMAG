@@ -553,6 +553,7 @@ def _one_disk_universe(
     open_period: bool = False,
     shared_chord: bool = False,
     inner_shield_fill: Optional[str] = None,
+    solid_shield_absorber: bool = True,
 ) -> Tuple[openmc.Universe, Dict[str, List[openmc.Cell]], List[openmc.Cell]]:
     tracked: Dict[str, List[openmc.Cell]] = defaultdict(list)
     cells: List[openmc.Cell] = []
@@ -584,7 +585,7 @@ def _one_disk_universe(
             cells,
             conical_pitch_deg,
             open_period,
-            solid_through_disk=zone_id == "shield_absorber",
+            solid_through_disk=zone_id == "shield_absorber" and solid_shield_absorber,
         )
 
     _build_hole_cells(
@@ -770,11 +771,15 @@ def make_app_slice_geometry(
         )
 
     pitch_cm = shared_stack_thickness_cm(setup)
+    solid_shield = bool(config.simulation.solid_shield_absorber)
     if setup.absorber > 1e-12:
-        print(
-            "Shield absorber: solid wall over the full pitch "
-            "(void and disc in that sector replaced by the absorber)."
-        )
+        if solid_shield:
+            print(
+                "Shield absorber: solid wall over the full pitch "
+                "(void and disc in that sector replaced by the absorber)."
+            )
+        else:
+            print("Shield absorber: sector layers and disk, like the other sectors.")
     fuel_thickness_cm, photovoltaic_thickness_cm = fuel_and_tpv_thickness_cm(setup)
     # The calculator offers one disk or the triangular cluster. Two disks are not a choice.
     raw_columns = int(round(float(setup.columns)))
@@ -810,6 +815,7 @@ def make_app_slice_geometry(
         open_period=False,
         shared_chord=shared_chord,
         inner_shield_fill=inner_shield_fill,
+        solid_shield_absorber=solid_shield,
     )
     n_layers, start_index = _transport_layer_count(
         period_cm, r_out_cm, conical_pitch_deg
