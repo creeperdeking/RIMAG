@@ -14,6 +14,7 @@ from common_lib.ingaas_pmax import (
     model_ingaas_atoms,
     pmax_from_damage,
     remaining_pmax,
+    replica_mean_and_se,
 )
 
 
@@ -38,6 +39,13 @@ class IngaasPmaxTest(unittest.TestCase):
         self.assertGreater(report["fast_remaining"], report["remaining"])
         self.assertGreater(report["truncated_remaining"], report["remaining"])
         self.assertGreater(report["fast_remaining"], report["truncated_remaining"])
+
+    def test_replica_mean_matches_the_fast_ddd_dose_error(self):
+        mean, error = replica_mean_and_se([[1.0, 3.0], [2.0, 6.0]])
+        self.assertAlmostEqual(mean, 3.0)
+        # Each replica mean has variance (sample variance) / 2, then the two
+        # means are averaged: sqrt(1 + 4) / 2.
+        self.assertAlmostEqual(error, math.sqrt(5.0) / 2.0)
 
     def test_larger_reference_cross_section_lowers_the_equivalent_fluence(self):
         self.assertGreater(K_FAST, K_TRUNCATED)

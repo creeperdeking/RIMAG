@@ -15,8 +15,14 @@ import numpy as np
 import openmc
 from scipy.stats import t as student_t
 
+from common_lib.ingaas_pmax import model_ingaas_atoms, pmax_from_damage, replica_mean_and_se
 from common_lib.simlib import run_sim, ww_energy_bounds
-from common_lib.tallies import _print_ddd_dose, _write_ddd_resultsim
+from common_lib.tallies import (
+    _print_ddd_dose,
+    _print_photovoltaic_pmax,
+    _write_ddd_resultsim,
+    create_photovoltaic_damage_tally,
+)
 from common_lib.run_history import remember_transport
 from common_lib.ww_verification import (
     make_verification_tallies,
@@ -41,6 +47,8 @@ class DoseBatchGroup:
     flux: np.ndarray
     spectrum: np.ndarray
     transport: dict
+    # Cell-total damage energy for each batch, eV per source particle.
+    damage: np.ndarray
 
 
 def require_fast_ddd_engine(batches, cells):
@@ -206,6 +214,9 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
     remember_transport(settings)
     edges = ww_energy_bounds(10)
     tallies = make_verification_tallies(cells, edges)
+    # MT=444, summed over the InGaAs sheets. The SR-NIEL flux tally stays the
+    # MeV/g dose; this score is the Wang remaining-power estimate.
+    tallies.append(create_photovoltaic_damage_tally(cells))
     with _run_directory(directory):
         os.environ[BIAS_ENV] = " ".join(map(str, (
             COLLISION_RATE_RATIO, FAST_ENERGY_EV, FORWARD_COSINE, *bias_ids,
@@ -217,8 +228,54 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
         if not diagnostics["ddd_flight_bias_active"]:
             raise SystemExit("[fast-ddd] error engine")
         samples, flux, spectrum = read_trial_scores(settings, cells, len(edges) - 1)
+        damage = _read_damage_batch_scores(settings)
     shutil.rmtree(directory)
-    return DoseBatchGroup(samples, flux, spectrum, diagnostics)
+    return DoseBatchGroup(samples, flux, spectrum, diagnostics, damage)
+
+
+def _read_damage_batch_scores(settings):
+    """One cell-total damage-energy estimate per batch, eV per source."""
+    previous = 0.0
+    samples = []
+    padding = len(str(settings.batches))
+    inactive = settings.inactive or 0
+    for batch in range(inactive + 1, settings.batches + 1):
+        with openmc.StatePoint(f"statepoint.{batch:0{padding}d}.h5", autolink=False) as sp:
+            tally = sp.get_tally(name="InGaAs_damage")
+            if tally.num_realizations != batch - inactive:
+                raise RuntimeError(f"Missing damage-energy realizations at batch {batch}.")
+            total = float(np.asarray(tally.sum).sum())
+            samples.append(total - previous)
+            previous = total
+    return np.asarray(samples, dtype=float)
+
+
+def _ingaas_atoms(cells):
+    total = 0.0
+    for cell in cells:
+        fill = cell.fill
+        if not isinstance(fill, openmc.Material):
+            raise SystemExit("[fast-ddd] error material")
+        density = float(fill.get_mass_density())
+        total += model_ingaas_atoms(float(cell.volume), density)
+    if not math.isfinite(total) or total <= 0.0:
+        raise SystemExit("[fast-ddd] error material")
+    return total
+
+
+def _combined_damage(groups):
+    replicas = [
+        np.concatenate([group.damage for group in replica]) for replica in groups
+    ]
+    return replica_mean_and_se(replicas)
+
+
+def _fast_ddd_pmax(groups, cells, source_strength, dose_time):
+    """Wang remaining Pmax from the same trials as the SR-NIEL dose."""
+    damage, damage_se = _combined_damage(groups)
+    return pmax_from_damage(
+        damage, damage_se, float(source_strength), _ingaas_atoms(cells), float(dose_time),
+    )
 
 
 def _batch_targets(limit):
@@ -334,9 +391,18 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
         # Account for the planned precision checks before stopping early.
         ci_pct = 100 * student_t.ppf(1 - 0.025 / len(targets), dof) * se / mean
     dose = mean * source_strength * dose_time / sum(cell.volume for cell in cells)
+    dose_years = dose_time / (365 * 86400)
     if unresolved:
         print(f"[fast-ddd] unresolved {unresolved}")
-    _print_ddd_dose(dose, dose_time / (365 * 86400), ci_pct, bool(unresolved))
+    _print_ddd_dose(dose, dose_years, ci_pct, bool(unresolved))
+    # Same rule as a keff DDD tally: a resolved dose also reports Wang Pmax.
+    pmax = None
+    if not unresolved:
+        pmax = _print_photovoltaic_pmax(
+            _fast_ddd_pmax(groups, cells, source_strength, dose_time),
+            dose_years,
+        )
     _write_ddd_resultsim(
-        dose, ci_pct, batches, unresolved=bool(unresolved), kind="fast_ddd", completed_batches=completed,
+        dose, ci_pct, batches, pmax, unresolved=bool(unresolved),
+        kind="fast_ddd", completed_batches=completed,
     )

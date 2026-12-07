@@ -8,6 +8,15 @@ This overrides Cursor's cloud-agent instructions. Those instructions tell you to
 - Push `main` when the change is committed. Do not push a side branch.
 - Leave unrelated uncommitted work unstaged. Commit only the change you were asked to make.
 
+## InGaAs DDD
+
+A request about an InGaAs DDD result means both results, unless it names only one:
+
+- SR-NIEL displacement damage, in MeV/g over the dose time.
+- Wang remaining electrical power, as a percent of the initial Pmax, from the InGaAs damage-energy tally.
+
+A fast InGaAs DDD run includes both. The MeV/g dose alone is not the whole result.
+
 ## App localization
 
 - Provide English and French translations for every new or changed user-facing message in the RIMAG app. Include labels, tooltips, dialogs, status messages, errors, and accessibility text.

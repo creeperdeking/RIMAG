@@ -37,6 +37,29 @@ def model_ingaas_atoms(volume_cm3: float, density_g_cm3: float) -> float:
     return 2.0 * density_g_cm3 * volume_cm3 * NA / MODEL_INGAAS_M_G_MOL
 
 
+def replica_mean_and_se(replicas) -> tuple[float, float]:
+    """Mean and standard error of batch samples averaged across replicas.
+
+    Each replica is one row of batch estimates. The error is the fast-DDD
+    dose error: the variance of each replica mean, then those means averaged.
+    """
+    rows = [[float(value) for value in row] for row in replicas]
+    if len(rows) < 2 or any(len(row) < 2 for row in rows):
+        raise ValueError("need at least two replicas of two or more batches")
+    if len({len(row) for row in rows}) != 1:
+        raise ValueError("replicas must contain the same number of batches")
+    n_replicas = len(rows)
+    n_batches = len(rows[0])
+    mean = sum(value for row in rows for value in row) / (n_replicas * n_batches)
+    variances = []
+    for row in rows:
+        row_mean = sum(row) / n_batches
+        variances.append(
+            sum((value - row_mean) ** 2 for value in row) / (n_batches - 1) / n_batches
+        )
+    return mean, math.sqrt(sum(variances)) / n_replicas
+
+
 def remaining_pmax(fluence_m2: float) -> float:
     if not math.isfinite(fluence_m2) or fluence_m2 < 0.0:
         return float("nan")
