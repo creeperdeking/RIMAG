@@ -105,6 +105,10 @@ type Props = {
     simulation: QueuedSimulation,
     columns: SimulationColumnCount,
   ) => void;
+  /** Shown when this view was opened from a favorite. Null hides the name field. */
+  favoriteName?: string | null;
+  onFavoriteName?: (name: string) => void;
+  onRerun?: () => void;
 };
 
 const WW_OPTION_LABELS: Record<WeightWindowsRun, MessageKey> = {
@@ -502,17 +506,22 @@ const RunQueueModal: React.FC<Props> = ({
   error = null,
   onHide,
   onSubmit,
+  favoriteName = null,
+  onFavoriteName,
+  onRerun,
 }) => {
   const { rich, t, locale, language, formatNumber, formatPowerMw } = useTranslation();
   const readOnly = mode === "view";
   const [draft, setDraft] = useState(() => queueSimulationFromRaw(initialSimulation));
   const [simColumns, setSimColumns] = useState<SimulationColumnCount>(initialColumns);
+  const [nameDraft, setNameDraft] = useState(favoriteName ?? "");
 
   useEffect(() => {
     if (!show) return;
     setDraft(queueSimulationFromRaw(initialSimulation));
     setSimColumns(initialColumns);
-  }, [show, initialSimulation, initialColumns, mode]);
+    setNameDraft(favoriteName ?? "");
+  }, [show, initialSimulation, initialColumns, mode, favoriteName]);
 
   const setRunColumns = (next: SimulationColumnCount) => {
     setDraft((prev) => {
@@ -558,6 +567,19 @@ const RunQueueModal: React.FC<Props> = ({
         <Modal.Title className="h5 mb-0">{title}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
+        {onFavoriteName && (
+          <Form.Control
+            size="sm"
+            className="simulation-favorite-name mb-3"
+            aria-label={t("simulation.favoriteNickname")}
+            value={nameDraft}
+            onChange={(event) => setNameDraft(event.target.value)}
+            onBlur={() => onFavoriteName(nameDraft)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+            }}
+          />
+        )}
         <p className="small text-secondary mb-3">
           {draft.run_mode === "slab"
             ? t("simulation.slabInfo")
@@ -1137,6 +1159,11 @@ const RunQueueModal: React.FC<Props> = ({
         <Button variant="outline-secondary" onClick={onHide} disabled={saving}>
           {t(readOnly ? "common.close" : "common.cancel")}
         </Button>
+        {onRerun && (
+          <Button variant="primary" onClick={onRerun} disabled={saving}>
+            {t("simulation.rerun")}
+          </Button>
+        )}
         {!readOnly && onSubmit && (
           <Button
             variant="primary"

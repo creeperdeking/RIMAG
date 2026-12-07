@@ -824,8 +824,13 @@ button.simulation-run-list-item {
   cursor: pointer;
 }
 
-.simulation-run-list-remove:hover {
+.simulation-run-list-remove:hover:not(:disabled) {
   color: #dc3545;
+}
+
+.simulation-run-list-remove:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .simulation-run-star {
@@ -843,9 +848,43 @@ button.simulation-run-list-item {
   color: #d97706;
 }
 
-.simulation-favorite + .simulation-favorite {
-  border-top: 1px solid #e9ecef;
-  padding-top: 0.75rem;
+.simulation-favorites-modal .modal-body {
+  padding-top: 0.85rem;
+}
+
+.simulation-favorites-modal .simulation-run-list-items {
+  max-height: min(24rem, 60vh);
+  overflow: auto;
+}
+
+.simulation-favorites-modal .simulation-run-list-title {
+  white-space: normal;
+}
+
+.simulation-favorite-sim {
+  color: #6c757d;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.simulation-favorite-name.form-control {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 600;
+  padding-left: 0.2rem;
+  padding-right: 0.2rem;
+}
+
+.simulation-favorite-name.form-control:hover {
+  border-color: #dee2e6;
+  background: #f8f9fa;
+}
+
+.simulation-favorite-name.form-control:focus {
+  border-color: #86b7fe;
+  background: #fff;
 }
 
 .simulation-run-list-index {

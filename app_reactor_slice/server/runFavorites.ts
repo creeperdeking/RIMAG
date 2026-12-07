@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { QueueItem, RunTransport } from "./simQueue";
+import type { QueueItem, QueueItemResult, QueueItemStatus, RunTransport } from "./simQueue";
 
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const ARCHIVE =
@@ -26,6 +26,11 @@ export type RunFavorite = {
   createdAt: string;
   label: string;
   payload: unknown;
+  status?: QueueItemStatus | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  exitCode?: number | null;
+  result?: QueueItemResult | null;
   transport: RunTransport[];
   weightWindowFile: string | null;
   weightWindowSha256: string | null;
@@ -37,6 +42,12 @@ export type RunFavoriteSummary = {
   nickname: string;
   createdAt: string;
   label: string;
+  payload: unknown;
+  status: QueueItemStatus | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  exitCode: number | null;
+  result: QueueItemResult | null;
 };
 
 /** True when some account's favorite re-run still needs this archived map. */
@@ -61,6 +72,12 @@ export function summarizeFavorite(favorite: RunFavorite): RunFavoriteSummary {
     nickname: favorite.nickname,
     createdAt: favorite.createdAt,
     label: favorite.label,
+    payload: favorite.payload,
+    status: favorite.status ?? null,
+    startedAt: favorite.startedAt ?? null,
+    finishedAt: favorite.finishedAt ?? null,
+    exitCode: favorite.exitCode ?? null,
+    result: favorite.result ?? null,
   };
 }
 
@@ -113,6 +130,21 @@ function storedArchive(runDir: string, file: string | null | undefined): string 
   return fs.existsSync(full) ? file : null;
 }
 
+function rememberedRun(source: QueueItem): Pick<
+  RunFavorite,
+  "label" | "payload" | "status" | "startedAt" | "finishedAt" | "exitCode" | "result"
+> {
+  return {
+    label: source.label,
+    payload: source.payload ?? null,
+    status: source.status,
+    startedAt: source.startedAt ?? null,
+    finishedAt: source.finishedAt ?? null,
+    exitCode: source.exitCode ?? null,
+    result: source.result ?? null,
+  };
+}
+
 function absorb(favorite: RunFavorite, source: QueueItem | null, runDir: string): RunFavorite {
   if (!source || source.id !== favorite.sourceRunId) return favorite;
   const transport =
@@ -121,14 +153,24 @@ function absorb(favorite: RunFavorite, source: QueueItem | null, runDir: string)
       : favorite.transport;
   const weightWindowFile = storedArchive(runDir, source.weightWindowFile) ?? favorite.weightWindowFile;
   const weightWindowSha256 = source.weightWindowSha256 ?? favorite.weightWindowSha256;
+  const remembered = rememberedRun(source);
+  const sameRun =
+    favorite.label === remembered.label &&
+    favorite.status === remembered.status &&
+    (favorite.startedAt ?? null) === remembered.startedAt &&
+    (favorite.finishedAt ?? null) === remembered.finishedAt &&
+    (favorite.exitCode ?? null) === remembered.exitCode &&
+    JSON.stringify(favorite.payload) === JSON.stringify(remembered.payload) &&
+    JSON.stringify(favorite.result ?? null) === JSON.stringify(remembered.result);
   if (
+    sameRun &&
     JSON.stringify(transport) === JSON.stringify(favorite.transport) &&
     weightWindowFile === favorite.weightWindowFile &&
     weightWindowSha256 === favorite.weightWindowSha256
   ) {
     return favorite;
   }
-  return { ...favorite, transport, weightWindowFile, weightWindowSha256 };
+  return { ...favorite, ...remembered, transport, weightWindowFile, weightWindowSha256 };
 }
 
 export function listFavorites(
@@ -174,6 +216,11 @@ export function toggleFavorite(
     createdAt: new Date().toISOString(),
     label: item.label,
     payload: structuredClone(item.payload),
+    status: item.status,
+    startedAt: item.startedAt ?? null,
+    finishedAt: item.finishedAt ?? null,
+    exitCode: item.exitCode ?? null,
+    result: item.result ? structuredClone(item.result) : null,
     transport: Array.isArray(item.transport) ? structuredClone(item.transport) : [],
     weightWindowFile: storedArchive(runDir, item.weightWindowFile),
     weightWindowSha256: item.weightWindowSha256 ?? null,

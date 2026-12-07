@@ -11,7 +11,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, Button, Col, Form, Modal, ProgressBar, Row } from "react-bootstrap";
+import { Alert, Button, Col, Modal, ProgressBar, Row } from "react-bootstrap";
 import { WEIGHT_WINDOWS, type WeightWindows } from "../constants";
 import { appendLiveLog, createLiveLogBuffer, MAX_LIVE_LOG_LINES, type LiveLogBuffer } from "../liveLog";
 import {
@@ -160,6 +160,8 @@ type QueueModalState = {
   statusLabel?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  /** Set when this view was opened from a favorite, so it can be renamed or re-run. */
+  favoriteId?: string | null;
 };
 
 type KeffLive = {
@@ -400,17 +402,25 @@ type FavoriteRun = {
   nickname: string;
   createdAt: string;
   label: string;
+  payload?: unknown;
+  status?: QueueItemStatus | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  exitCode?: number | null;
+  result?: QueueItemResult | null;
 };
 
 function BinButton({
   label,
   onClick,
+  disabled = false,
 }: {
   label: string;
   onClick: (event: React.MouseEvent) => void;
+  disabled?: boolean;
 }) {
   return (
-    <button type="button" className="simulation-run-list-remove" aria-label={label} onClick={onClick}>
+    <button type="button" className="simulation-run-list-remove" aria-label={label} disabled={disabled} onClick={onClick}>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
         <path
           fill="currentColor"
@@ -467,9 +477,9 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   const [copied, setCopied] = useState(false);
   const [favorites, setFavorites] = useState<FavoriteRun[]>([]);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
-  const [favoriteDrafts, setFavoriteDrafts] = useState<Record<string, string>>({});
   const [favoritesError, setFavoritesError] = useState<string | null>(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [returnToFavorites, setReturnToFavorites] = useState(false);
   const logRef = useRef<LiveLogHandle>(null);
   const hasOutputRef = useRef(false);
   const keffRef = useRef<KeffLive>(EMPTY_KEFF);
@@ -937,7 +947,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     const data = (await response.json()) as { favorites?: FavoriteRun[] };
     if (!data.favorites) return;
     setFavorites(data.favorites);
-    setFavoriteDrafts(Object.fromEntries(data.favorites.map((favorite) => [favorite.id, favorite.nickname])));
   };
 
   const openFavorites = () => {
@@ -965,6 +974,39 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const openFavorite = (favorite: FavoriteRun) => {
+    const source = queue.items.find((item) => item.id === favorite.sourceRunId) ?? null;
+    const payload = source?.payload ?? favorite.payload;
+    const simulationRaw =
+      payload && typeof payload === "object" && !Array.isArray(payload) && "simulation" in payload
+        ? (payload as { simulation?: unknown }).simulation
+        : null;
+    if (!simulationRaw || typeof simulationRaw !== "object" || Array.isArray(simulationRaw)) {
+      setFavoritesError(t("simulation.favoriteNoSetup"));
+      return;
+    }
+    const asItem = {
+      id: source?.id ?? favorite.sourceRunId,
+      payload,
+    } as QueueItem;
+    setFavoritesError(null);
+    setFavoritesOpen(false);
+    setReturnToFavorites(true);
+    setQueueModal({
+      mode: "view",
+      title: "simulation.pastRun",
+      itemId: source ? source.id : null,
+      columns: columnsOfItem(asItem),
+      simulation: simulationRaw as QueuedSimulationInput,
+      result: source?.result ?? favorite.result ?? null,
+      exitCode: source?.exitCode ?? favorite.exitCode ?? null,
+      statusLabel: source?.status ?? favorite.status ?? null,
+      startedAt: source?.startedAt ?? favorite.startedAt ?? null,
+      finishedAt: source?.finishedAt ?? favorite.finishedAt ?? null,
+      favoriteId: favorite.id,
+    });
   };
 
   const saveNickname = async (favorite: FavoriteRun, nickname: string) => {
@@ -1012,6 +1054,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         return;
       }
       if (data.queue) setQueue(data.queue);
+      setReturnToFavorites(false);
       setFavoritesOpen(false);
     } catch (err: unknown) {
       setFavoritesError(err instanceof Error ? err.message : String(err));
@@ -1324,7 +1367,12 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         onAppend={(simulation) => void appendFast(simulation)}
       />
 
-      <Modal show={favoritesOpen} onHide={() => { if (!favoriteBusy) setFavoritesOpen(false); }} centered>
+      <Modal
+        show={favoritesOpen}
+        onHide={() => { if (!favoriteBusy) setFavoritesOpen(false); }}
+        centered
+        contentClassName="simulation-favorites-modal"
+      >
         <Modal.Header closeButton>
           <Modal.Title className="h5">{t("simulation.favoritesMenu")}</Modal.Title>
         </Modal.Header>
@@ -1333,43 +1381,52 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
           {favorites.length === 0 ? (
             <p className="text-secondary mb-0">{t("simulation.favoritesEmpty")}</p>
           ) : (
-            <ul className="list-unstyled mb-0">
-              {favorites.map((favorite) => (
-                <li key={favorite.id} className="simulation-favorite">
-                  <Form.Label className="small mb-1" htmlFor={`favorite-${favorite.id}`}>
-                    {t("simulation.favoriteNickname")}
-                  </Form.Label>
-                  <Form.Control
-                    id={`favorite-${favorite.id}`}
-                    size="sm"
-                    value={favoriteDrafts[favorite.id] ?? favorite.nickname}
-                    placeholder={favorite.label}
-                    onChange={(event) => {
-                      const nickname = event.target.value;
-                      setFavoriteDrafts((current) => ({ ...current, [favorite.id]: nickname }));
-                    }}
-                    onBlur={(event) => void saveNickname(favorite, event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-                    }}
-                  />
-                  <div className="small text-secondary mt-1">{favorite.label}</div>
-                  <div className="d-flex flex-wrap gap-2 mt-2">
-                    <Button size="sm" disabled={favoriteBusy} onClick={() => void rerunFavorite(favorite.id)}>
-                      {t("simulation.rerun")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline-secondary"
-                      disabled={favoriteBusy}
-                      onClick={() => void removeFavorite(favorite.id)}
-                    >
-                      {t("simulation.unfavorite")}
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <ol className="simulation-run-list-items list-unstyled mb-0">
+              {favorites.map((favorite) => {
+                const source = queue.items.find((item) => item.id === favorite.sourceRunId);
+                const simName = queueLabel(
+                  { label: favorite.label, payload: source?.payload ?? favorite.payload },
+                  translation,
+                );
+                const nickname = favorite.nickname.trim();
+                const title = nickname || simName;
+                const status = source?.status ?? favorite.status ?? null;
+                return (
+                  <li key={favorite.id}>
+                    <div className="simulation-run-list-item is-past">
+                      <button
+                        type="button"
+                        className="simulation-run-list-main"
+                        onClick={() => openFavorite(favorite)}
+                      >
+                        <span className="simulation-run-list-index font-monospace">·</span>
+                        <span className="simulation-run-list-label">
+                          <span className="simulation-run-list-title">{title}</span>
+                          {nickname && nickname !== simName.trim() && (
+                            <span className="simulation-favorite-sim">{simName}</span>
+                          )}
+                        </span>
+                        {status && (
+                          <span className={`simulation-run-list-status status-${status}`}>
+                            {simulationStatus(status, t)}
+                          </span>
+                        )}
+                      </button>
+                      <StarButton
+                        active
+                        label={t("simulation.unfavoriteRun")}
+                        onClick={() => void removeFavorite(favorite.id)}
+                      />
+                      <BinButton
+                        label={t("simulation.unfavorite")}
+                        disabled={favoriteBusy}
+                        onClick={() => void removeFavorite(favorite.id)}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </Modal.Body>
       </Modal>
@@ -1392,10 +1449,36 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
           itemId={queueModal.itemId}
           saving={queueModalSaving}
           error={queueModalError}
+          favoriteName={
+            queueModal.favoriteId
+              ? favorites.find((favorite) => favorite.id === queueModal.favoriteId)?.nickname ?? ""
+              : null
+          }
+          onFavoriteName={
+            queueModal.favoriteId
+              ? (name) => {
+                  const favorite = favorites.find((entry) => entry.id === queueModal.favoriteId);
+                  if (favorite) void saveNickname(favorite, name);
+                }
+              : undefined
+          }
+          onRerun={
+            queueModal.favoriteId
+              ? () => {
+                  const id = queueModal.favoriteId;
+                  setReturnToFavorites(false);
+                  setQueueModal(null);
+                  if (id) void rerunFavorite(id);
+                }
+              : undefined
+          }
           onHide={() => {
             if (queueModalSaving) return;
+            const back = returnToFavorites;
+            setReturnToFavorites(false);
             setQueueModal(null);
             setQueueModalError(null);
+            if (back) setFavoritesOpen(true);
           }}
           onSubmit={(simulation, columns) => void onQueueModalSubmit(simulation, columns)}
         />

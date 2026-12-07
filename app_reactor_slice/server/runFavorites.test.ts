@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { archiveReferencedByFavorite, payloadForRerun, toggleFavorite, type RunFavorite } from "./runFavorites.ts";
+import { archiveReferencedByFavorite, listFavorites, payloadForRerun, toggleFavorite, type RunFavorite } from "./runFavorites.ts";
 import type { QueueItem } from "./simQueue.ts";
 
 const ID = "6dce9567-f2e6-4dfc-ae71-fe53aa02f463";
@@ -94,4 +94,18 @@ test("several launches are not pinned to one seed", () => {
   assert.equal(payload.simulation.seed, undefined);
   assert.equal(payload.simulation.n_batches, 26);
   assert.equal(payload.simulation.weight_windows, "refine");
+});
+
+test("a favorite keeps the finished result after the history row is gone", () => {
+  const save = fs.mkdtempSync(path.join(os.tmpdir(), "rimag-fav-"));
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), "rimag-run-"));
+  const finished = item({
+    finishedAt: "2026-12-05T16:32:08.000Z",
+    result: { keff: 1.01234, keffUncertainty: 0.0002 },
+  });
+  toggleFavorite(save, "laurentgros", finished, run);
+  const kept = listFavorites(save, "laurentgros", () => null, run);
+  assert.equal(kept[0]?.status, "done");
+  assert.equal(kept[0]?.finishedAt, "2026-12-05T16:32:08.000Z");
+  assert.equal(kept[0]?.result?.keff, 1.01234);
 });
