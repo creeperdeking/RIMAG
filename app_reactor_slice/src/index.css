@@ -848,16 +848,12 @@ button.simulation-run-list-item {
   color: #d97706;
 }
 
-.simulation-favorites-modal .modal-body {
-  padding-top: 0.85rem;
-}
-
-.simulation-favorites-modal .simulation-run-list-items {
-  max-height: min(24rem, 60vh);
+.simulation-favorites-card .simulation-run-list-items {
+  max-height: min(18rem, 40vh);
   overflow: auto;
 }
 
-.simulation-favorites-modal .simulation-run-list-title {
+.simulation-favorites-card .simulation-run-list-title {
   white-space: normal;
 }
 

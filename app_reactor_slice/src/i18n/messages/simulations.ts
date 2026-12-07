@@ -138,7 +138,6 @@ export const simulations = {
     "No favorite runs yet. Star a run in the queue.",
     "Aucun calcul favori. Marquez un calcul d’une étoile dans la file.",
   ],
-  "simulation.favoritesMenu": ["Favorite runs", "Calculs favoris"],
   "simulation.rerun": ["Re-run", "Relancer"],
   "simulation.rerunFailed": ["Could not queue this favorite ({status})", "Impossible de remettre ce favori dans la file ({status})."],
   "simulation.unfavorite": ["Remove from favorites", "Retirer des favoris"],

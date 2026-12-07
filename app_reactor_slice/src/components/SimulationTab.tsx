@@ -11,7 +11,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, Button, Col, Modal, ProgressBar, Row } from "react-bootstrap";
+import { Alert, Button, Col, ProgressBar, Row } from "react-bootstrap";
 import { WEIGHT_WINDOWS, type WeightWindows } from "../constants";
 import { appendLiveLog, createLiveLogBuffer, MAX_LIVE_LOG_LINES, type LiveLogBuffer } from "../liveLog";
 import {
@@ -476,10 +476,8 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
   const [dragQueuedId, setDragQueuedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [favorites, setFavorites] = useState<FavoriteRun[]>([]);
-  const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [favoritesError, setFavoritesError] = useState<string | null>(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
-  const [returnToFavorites, setReturnToFavorites] = useState(false);
   const logRef = useRef<LiveLogHandle>(null);
   const hasOutputRef = useRef(false);
   const keffRef = useRef<KeffLive>(EMPTY_KEFF);
@@ -941,20 +939,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
 
   const starredIds = new Set(favorites.map((favorite) => favorite.sourceRunId));
 
-  const refreshFavorites = async () => {
-    const response = await fetch("/api/simulation/favorites");
-    if (!response.ok) return;
-    const data = (await response.json()) as { favorites?: FavoriteRun[] };
-    if (!data.favorites) return;
-    setFavorites(data.favorites);
-  };
-
-  const openFavorites = () => {
-    setFavoritesError(null);
-    setFavoritesOpen(true);
-    void refreshFavorites().catch(() => undefined);
-  };
-
   const toggleStar = async (sourceRunId: string) => {
     setFavoritesError(null);
     try {
@@ -992,8 +976,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       payload,
     } as QueueItem;
     setFavoritesError(null);
-    setFavoritesOpen(false);
-    setReturnToFavorites(true);
     setQueueModal({
       mode: "view",
       title: "simulation.pastRun",
@@ -1054,8 +1036,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         return;
       }
       if (data.queue) setQueue(data.queue);
-      setReturnToFavorites(false);
-      setFavoritesOpen(false);
+      setQueueModal(null);
     } catch (err: unknown) {
       setFavoritesError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1095,8 +1076,8 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
 
   return (
     <Row className="g-3 simulation-tab">
-      <Col lg={4}>
-        <div className="border rounded p-3 bg-white h-100 d-flex flex-column simulation-queue-card">
+      <Col lg={4} className="d-flex flex-column gap-3">
+        <div className="border rounded p-3 bg-white d-flex flex-column simulation-queue-card">
           <div className="d-flex justify-content-between align-items-baseline mb-2">
             <h2 className="h6 mb-0">{t("simulation.queue")}</h2>
             <span className="small text-secondary">
@@ -1225,10 +1206,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             </div>
           )}
           <div className="d-flex flex-wrap gap-2 mt-auto pt-2">
-            <Button variant="outline-secondary" size="sm" onClick={openFavorites}>
-              ★ {t("simulation.favorites")}
-              {favorites.length > 0 ? ` (${favorites.length})` : ""}
-            </Button>
             <Button variant="primary" size="sm" onClick={openAppendModal}>
               {t("simulation.append")}
             </Button>
@@ -1267,6 +1244,60 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             <Alert variant="danger" className="py-2 px-3 small mt-3 mb-0">
               {error}
             </Alert>
+          )}
+        </div>
+        <div className="border rounded p-3 bg-white simulation-favorites-card">
+          <h2 className="h6 mb-2">{t("simulation.favorites")}</h2>
+          {favoritesError && <Alert variant="danger" className="py-2 px-3 small">{favoritesError}</Alert>}
+          {favorites.length === 0 ? (
+            <p className="small text-secondary mb-0">{t("simulation.favoritesEmpty")}</p>
+          ) : (
+            <ol className="simulation-run-list-items list-unstyled mb-0">
+              {favorites.map((favorite) => {
+                const source = queue.items.find((item) => item.id === favorite.sourceRunId);
+                const simName = queueLabel(
+                  { label: favorite.label, payload: source?.payload ?? favorite.payload },
+                  translation,
+                );
+                const nickname = favorite.nickname.trim();
+                const title = nickname || simName;
+                const status = source?.status ?? favorite.status ?? null;
+                return (
+                  <li key={favorite.id}>
+                    <div className="simulation-run-list-item is-past">
+                      <button
+                        type="button"
+                        className="simulation-run-list-main"
+                        onClick={() => openFavorite(favorite)}
+                      >
+                        <span className="simulation-run-list-index font-monospace">·</span>
+                        <span className="simulation-run-list-label">
+                          <span className="simulation-run-list-title">{title}</span>
+                          {nickname && nickname !== simName.trim() && (
+                            <span className="simulation-favorite-sim">{simName}</span>
+                          )}
+                        </span>
+                        {status && (
+                          <span className={`simulation-run-list-status status-${status}`}>
+                            {simulationStatus(status, t)}
+                          </span>
+                        )}
+                      </button>
+                      <StarButton
+                        active
+                        label={t("simulation.unfavoriteRun")}
+                        onClick={() => void removeFavorite(favorite.id)}
+                      />
+                      <BinButton
+                        label={t("simulation.unfavorite")}
+                        disabled={favoriteBusy}
+                        onClick={() => void removeFavorite(favorite.id)}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </div>
       </Col>
@@ -1367,70 +1398,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
         onAppend={(simulation) => void appendFast(simulation)}
       />
 
-      <Modal
-        show={favoritesOpen}
-        onHide={() => { if (!favoriteBusy) setFavoritesOpen(false); }}
-        centered
-        contentClassName="simulation-favorites-modal"
-      >
-        <Modal.Header closeButton>
-          <Modal.Title className="h5">{t("simulation.favoritesMenu")}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {favoritesError && <Alert variant="danger">{favoritesError}</Alert>}
-          {favorites.length === 0 ? (
-            <p className="text-secondary mb-0">{t("simulation.favoritesEmpty")}</p>
-          ) : (
-            <ol className="simulation-run-list-items list-unstyled mb-0">
-              {favorites.map((favorite) => {
-                const source = queue.items.find((item) => item.id === favorite.sourceRunId);
-                const simName = queueLabel(
-                  { label: favorite.label, payload: source?.payload ?? favorite.payload },
-                  translation,
-                );
-                const nickname = favorite.nickname.trim();
-                const title = nickname || simName;
-                const status = source?.status ?? favorite.status ?? null;
-                return (
-                  <li key={favorite.id}>
-                    <div className="simulation-run-list-item is-past">
-                      <button
-                        type="button"
-                        className="simulation-run-list-main"
-                        onClick={() => openFavorite(favorite)}
-                      >
-                        <span className="simulation-run-list-index font-monospace">·</span>
-                        <span className="simulation-run-list-label">
-                          <span className="simulation-run-list-title">{title}</span>
-                          {nickname && nickname !== simName.trim() && (
-                            <span className="simulation-favorite-sim">{simName}</span>
-                          )}
-                        </span>
-                        {status && (
-                          <span className={`simulation-run-list-status status-${status}`}>
-                            {simulationStatus(status, t)}
-                          </span>
-                        )}
-                      </button>
-                      <StarButton
-                        active
-                        label={t("simulation.unfavoriteRun")}
-                        onClick={() => void removeFavorite(favorite.id)}
-                      />
-                      <BinButton
-                        label={t("simulation.unfavorite")}
-                        disabled={favoriteBusy}
-                        onClick={() => void removeFavorite(favorite.id)}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </Modal.Body>
-      </Modal>
-
       {queueModal && (
         <RunQueueModal
           show
@@ -1466,7 +1433,6 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             queueModal.favoriteId
               ? () => {
                   const id = queueModal.favoriteId;
-                  setReturnToFavorites(false);
                   setQueueModal(null);
                   if (id) void rerunFavorite(id);
                 }
@@ -1474,11 +1440,8 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
           }
           onHide={() => {
             if (queueModalSaving) return;
-            const back = returnToFavorites;
-            setReturnToFavorites(false);
             setQueueModal(null);
             setQueueModalError(null);
-            if (back) setFavoritesOpen(true);
           }}
           onSubmit={(simulation, columns) => void onQueueModalSubmit(simulation, columns)}
         />
