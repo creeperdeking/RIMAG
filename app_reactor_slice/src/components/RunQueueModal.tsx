@@ -25,6 +25,7 @@ import {
   type SimulationParams,
 } from "../configurations";
 import { FieldLabel, InfoTip } from "./SimulationFieldLabel";
+import RunGeometryPreview from "./RunGeometryPreview";
 
 export type QueueModalMode = "append" | "edit" | "view";
 export type QueuedSimulation = Omit<SimulationParams, "weight_windows"> & { weight_windows: WeightWindowsRun };
@@ -109,6 +110,8 @@ type Props = {
   favoriteName?: string | null;
   onFavoriteName?: (name: string) => void;
   onRerun?: () => void;
+  /** Geometry stored with this run. Null hides the drawing. */
+  geometrySetup?: unknown;
 };
 
 const WW_OPTION_LABELS: Record<WeightWindowsRun, MessageKey> = {
@@ -509,6 +512,7 @@ const RunQueueModal: React.FC<Props> = ({
   favoriteName = null,
   onFavoriteName,
   onRerun,
+  geometrySetup = null,
 }) => {
   const { rich, t, locale, language, formatNumber, formatPowerMw } = useTranslation();
   const readOnly = mode === "view";
@@ -1154,6 +1158,7 @@ const RunQueueModal: React.FC<Props> = ({
           disabled={fieldDisabled || fastDdd}
           onChange={(event) => setField("ddd_tallies_only", event.target.checked)}
         />
+        {geometrySetup != null && <RunGeometryPreview setup={geometrySetup} columns={simColumns} />}
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline-secondary" onClick={onHide} disabled={saving}>

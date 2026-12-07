@@ -61,6 +61,8 @@ export const simulations = {
   ],
   "simulation.coveredCellCount": [" ({reached}/{total} mesh cells)", " ({reached}/{total} mailles)"],
   "simulation.currentGeometry": ["current calculator geometry", "géométrie actuelle du calculateur"],
+  "simulation.storedGeometry": ["Geometry used for this run", "Géométrie utilisée pour ce calcul"],
+  "simulation.storedGeometryMissing": ["This run has no saved geometry.", "Ce calcul n’a pas de géométrie enregistrée."],
   "simulation.dddOnly": ["Photovoltaic DDD tallies only", "Calculer uniquement la DDD photovoltaïque"],
   "simulation.dddOnlyHelp": [
     "When on, keff keeps the SR-NIEL flux tally and the InGaAs damage-energy tally (keff itself still comes from the eigenvalue solve). The damage-energy tally is the Wang Pmax result shown next to the DDD. DDD is reported as unresolved if the InGaAs scores are missing or transport is incomplete. Turn off for heating, tritium, C-14, IFP, and the rest.",

@@ -162,7 +162,15 @@ type QueueModalState = {
   finishedAt?: string | null;
   /** Set when this view was opened from a favorite, so it can be renamed or re-run. */
   favoriteId?: string | null;
+  /** Calculator setup stored with the run, or the one an append will store. */
+  geometrySetup?: unknown;
 };
+
+function setupOfPayload(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const setup = (payload as { setup?: unknown }).setup;
+  return setup ?? null;
+}
 
 type KeffLive = {
   value: number | null;
@@ -745,6 +753,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       itemId: null,
       columns,
       simulation: { ...seeded, thermal_power_mw: thermal, ww_mesh_cm: meshCm },
+      geometrySetup: setup,
     });
   };
 
@@ -773,6 +782,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       statusLabel: full.status,
       startedAt: full.startedAt,
       finishedAt: full.finishedAt,
+      geometrySetup: setupOfPayload(full.payload),
     });
   };
 
@@ -988,6 +998,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
       startedAt: source?.startedAt ?? favorite.startedAt ?? null,
       finishedAt: source?.finishedAt ?? favorite.finishedAt ?? null,
       favoriteId: favorite.id,
+      geometrySetup: setupOfPayload(payload),
     });
   };
 
@@ -1444,6 +1455,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
             setQueueModalError(null);
           }}
           onSubmit={(simulation, columns) => void onQueueModalSubmit(simulation, columns)}
+          geometrySetup={queueModal.geometrySetup ?? null}
         />
       )}
     </Row>
