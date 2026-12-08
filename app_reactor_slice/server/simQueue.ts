@@ -205,57 +205,61 @@ function applyRunNumbers(state: SimQueueState): boolean {
 
 /** Record the run number beside the run's history, when that directory exists. */
 export function writeRunNumberFile(id: string, number: number, create: boolean): void {
-  if (!HISTORY_DIR_ID.test(id) || positiveRunNumber(number) == null) return;
-  const root = path.resolve(RUN_DIR, "history");
-  const directory = path.resolve(root, id);
-  if (path.dirname(directory) !== root) return;
-  if (!create && !fs.existsSync(directory)) return;
-  fs.mkdirSync(directory, { recursive: true });
-  const file = path.join(directory, "run.json");
-  const body = `${JSON.stringify({ number }, null, 2)}\n`;
   try {
-    if (fs.readFileSync(file, "utf8") === body) return;
+    if (!HISTORY_DIR_ID.test(id) || positiveRunNumber(number) == null) return;
+    const root = path.resolve(RUN_DIR, "history");
+    const directory = path.resolve(root, id);
+    if (path.dirname(directory) !== root) return;
+    if (!create && !fs.existsSync(directory)) return;
+    fs.mkdirSync(directory, { recursive: true });
+    const file = path.join(directory, "run.json");
+    const body = `${JSON.stringify({ number }, null, 2)}\n`;
+    try {
+      if (fs.readFileSync(file, "utf8") === body) return;
+    } catch {
+      // Written below.
+    }
+    fs.writeFileSync(file, body);
   } catch {
-    // Written below.
+    // The history directory can belong to the container. The queue file still has the number.
   }
-  fs.writeFileSync(file, body);
 }
 
 export function loadQueue(): SimQueueState {
+  if (!fs.existsSync(QUEUE_FILE)) {
+    return { items: [], nextNumber: readSequence() };
+  }
+  let parsed: unknown;
   try {
-    if (!fs.existsSync(QUEUE_FILE)) {
-      const nextNumber = readSequence();
-      return { items: [], nextNumber };
-    }
-    const parsed = JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { items: [], nextNumber: readSequence() };
-    }
-    const record = parsed as { items?: unknown; nextNumber?: unknown };
-    const items = Array.isArray(record.items) ? record.items : [];
-    const state: SimQueueState = {
-      items: items.filter(
-        (item): item is QueueItem =>
-          !!item &&
-          typeof item === "object" &&
-          typeof (item as QueueItem).id === "string" &&
-          typeof (item as QueueItem).status === "string",
-      ).map((item) =>
-        typeof item.label === "string" && item.label.includes("MWₜₕ")
-          ? { ...item, label: item.label.replaceAll("MWₜₕ", "MWth") }
-          : item,
-      ),
-      nextNumber: Math.max(positiveRunNumber(record.nextNumber) ?? 1, readSequence()),
-    };
-    const storedNext = positiveRunNumber(record.nextNumber);
-    if (applyRunNumbers(state) || state.nextNumber !== storedNext) {
-      for (const item of state.items) writeRunNumberFile(item.id, item.number, false);
-      saveQueue(state);
-    }
-    return state;
+    parsed = JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")) as unknown;
   } catch {
     return { items: [], nextNumber: readSequence() };
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { items: [], nextNumber: readSequence() };
+  }
+  const record = parsed as { items?: unknown; nextNumber?: unknown };
+  const items = Array.isArray(record.items) ? record.items : [];
+  const state: SimQueueState = {
+    items: items.filter(
+      (item): item is QueueItem =>
+        !!item &&
+        typeof item === "object" &&
+        typeof (item as QueueItem).id === "string" &&
+        typeof (item as QueueItem).status === "string",
+    ).map((item) =>
+      typeof item.label === "string" && item.label.includes("MWₜₕ")
+        ? { ...item, label: item.label.replaceAll("MWₜₕ", "MWth") }
+        : item,
+    ),
+    nextNumber: Math.max(positiveRunNumber(record.nextNumber) ?? 1, readSequence()),
+  };
+  const storedNext = positiveRunNumber(record.nextNumber);
+  if (applyRunNumbers(state) || state.nextNumber !== storedNext) {
+    for (const item of state.items) writeRunNumberFile(item.id, item.number, false);
+    saveQueue(state);
+  }
+  return state;
 }
 
 function trimHistory(state: SimQueueState) {
@@ -538,7 +542,7 @@ export function ensureRunningPlaceholder(payload: unknown | null, containerAlive
   const item = createQueueItem(payload ?? {}, "running", takeNumber(state));
   writeRunNumberFile(item.id, item.number, true);
   item.label = payload ? labelFromPayload(payload) : "reattached run";
-  state.items = [...finished.slice(-20), item, ...queued];
+  state.items = [...finished, item, ...queued];
   saveQueue(state);
   return loadQueue();
 }
