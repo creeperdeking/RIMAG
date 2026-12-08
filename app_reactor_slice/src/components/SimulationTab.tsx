@@ -134,6 +134,7 @@ function thermalForOneColumn(
 
 type QueueItem = {
   id: string;
+  number?: number;
   status: QueueItemStatus;
   label: string;
   createdAt: string;
@@ -416,6 +417,7 @@ type FavoriteRun = {
   finishedAt?: string | null;
   exitCode?: number | null;
   result?: QueueItemResult | null;
+  number?: number | null;
 };
 
 function BinButton({
@@ -441,6 +443,10 @@ function BinButton({
       </svg>
     </button>
   );
+}
+
+function runNumberLabel(number: number | null | undefined): string {
+  return typeof number === "number" && Number.isInteger(number) && number > 0 ? String(number) : "·";
 }
 
 function StarButton({
@@ -1111,7 +1117,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                     onClick={() => void openQueueItem(item)}
                   >
                     <span className="simulation-run-list-index font-monospace">
-                      {String(index + 1).padStart(2, "0")}
+                      {runNumberLabel(item.number)}
                     </span>
                     <span className="simulation-run-list-label">{queueLabel(item, translation)}</span>
                     <span className={`simulation-run-list-status status-${item.status}`}>
@@ -1148,7 +1154,7 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                     onClick={() => void openQueueItem(item)}
                   >
                     <span className="simulation-run-list-index font-monospace">
-                      {String(runningItems.length + index + 1).padStart(2, "0")}
+                      {runNumberLabel(item.number)}
                     </span>
                     <span className="simulation-run-list-label">{queueLabel(item, translation)}</span>
                     <span className={`simulation-run-list-status status-${item.status}`}>
@@ -1189,7 +1195,9 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                           className="simulation-run-list-main"
                           onClick={() => void openQueueItem(item)}
                         >
-                          <span className="simulation-run-list-index font-monospace">·</span>
+                          <span className="simulation-run-list-index font-monospace">
+                            {runNumberLabel(item.number)}
+                          </span>
                           <span className="simulation-run-list-label">
                             <span className="simulation-run-list-title">{queueLabel(item, translation)}</span>
                             {ended && (
@@ -1281,7 +1289,9 @@ const SimulationTab: React.FC<Props> = ({ params, onChange, setup, defaultTherma
                         className="simulation-run-list-main"
                         onClick={() => openFavorite(favorite)}
                       >
-                        <span className="simulation-run-list-index font-monospace">·</span>
+                        <span className="simulation-run-list-index font-monospace">
+                          {runNumberLabel(source?.number ?? favorite.number)}
+                        </span>
                         <span className="simulation-run-list-label">
                           <span className="simulation-run-list-title">{title}</span>
                           {nickname && nickname !== simName.trim() && (

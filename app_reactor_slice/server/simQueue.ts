@@ -4,12 +4,17 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { formatPowerMw } from "../shared/powerDisplay";
 import { translator } from "../src/i18n/catalog";
+import { assignRunNumbers, positiveRunNumber } from "./runNumbers";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, "..");
 const REPO_ROOT = path.resolve(APP_ROOT, "..");
 const RUN_DIR = path.resolve(REPO_ROOT, "runs", "default");
 const QUEUE_FILE = path.join(RUN_DIR, "sim_queue.json");
+/** Survives history trimming, so a deleted run's number is never given out again. */
+const SEQUENCE_FILE = path.join(RUN_DIR, "run_sequence.txt");
+const HISTORY_DIR_ID =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const MAX_HISTORY = 100;
 
 export type QueueItemStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -59,6 +64,8 @@ export type QueueItemResult = {
 
 export type QueueItem = {
   id: string;
+  /** Permanent run number. Assigned once and never reused. */
+  number: number;
   status: QueueItemStatus;
   label: string;
   createdAt: string;
@@ -92,6 +99,8 @@ export type RunTransport = {
 
 export type SimQueueState = {
   items: QueueItem[];
+  /** The next run number to hand out. Never decreases. */
+  nextNumber: number;
 };
 
 const PAUSE_FILE = path.join(RUN_DIR, "queue.paused");
@@ -168,14 +177,63 @@ export function labelFromPayload(payload: unknown): string {
   return bits.join(" · ");
 }
 
+function readSequence(): number {
+  try {
+    return positiveRunNumber(Number(fs.readFileSync(SEQUENCE_FILE, "utf8").trim())) ?? 1;
+  } catch {
+    return 1;
+  }
+}
+
+function writeSequence(next: number): void {
+  const stored = Math.max(readSequence(), next);
+  fs.mkdirSync(RUN_DIR, { recursive: true });
+  const body = `${stored}\n`;
+  try {
+    if (fs.readFileSync(SEQUENCE_FILE, "utf8") === body) return;
+  } catch {
+    // The file is created below.
+  }
+  fs.writeFileSync(SEQUENCE_FILE, body);
+}
+
+function applyRunNumbers(state: SimQueueState): boolean {
+  const assigned = assignRunNumbers(state.items, state.nextNumber);
+  state.nextNumber = assigned.nextNumber;
+  return assigned.changed;
+}
+
+/** Record the run number beside the run's history, when that directory exists. */
+export function writeRunNumberFile(id: string, number: number, create: boolean): void {
+  if (!HISTORY_DIR_ID.test(id) || positiveRunNumber(number) == null) return;
+  const root = path.resolve(RUN_DIR, "history");
+  const directory = path.resolve(root, id);
+  if (path.dirname(directory) !== root) return;
+  if (!create && !fs.existsSync(directory)) return;
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, "run.json");
+  const body = `${JSON.stringify({ number }, null, 2)}\n`;
+  try {
+    if (fs.readFileSync(file, "utf8") === body) return;
+  } catch {
+    // Written below.
+  }
+  fs.writeFileSync(file, body);
+}
+
 export function loadQueue(): SimQueueState {
   try {
-    if (!fs.existsSync(QUEUE_FILE)) return { items: [] };
+    if (!fs.existsSync(QUEUE_FILE)) {
+      const nextNumber = readSequence();
+      return { items: [], nextNumber };
+    }
     const parsed = JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { items: [] };
-    const items = (parsed as { items?: unknown }).items;
-    if (!Array.isArray(items)) return { items: [] };
-    return {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { items: [], nextNumber: readSequence() };
+    }
+    const record = parsed as { items?: unknown; nextNumber?: unknown };
+    const items = Array.isArray(record.items) ? record.items : [];
+    const state: SimQueueState = {
       items: items.filter(
         (item): item is QueueItem =>
           !!item &&
@@ -187,9 +245,16 @@ export function loadQueue(): SimQueueState {
           ? { ...item, label: item.label.replaceAll("MWₜₕ", "MWth") }
           : item,
       ),
+      nextNumber: Math.max(positiveRunNumber(record.nextNumber) ?? 1, readSequence()),
     };
+    const storedNext = positiveRunNumber(record.nextNumber);
+    if (applyRunNumbers(state) || state.nextNumber !== storedNext) {
+      for (const item of state.items) writeRunNumberFile(item.id, item.number, false);
+      saveQueue(state);
+    }
+    return state;
   } catch {
-    return { items: [] };
+    return { items: [], nextNumber: readSequence() };
   }
 }
 
@@ -205,7 +270,9 @@ function trimHistory(state: SimQueueState) {
 
 export function saveQueue(state: SimQueueState) {
   trimHistory(state);
+  applyRunNumbers(state);
   fs.mkdirSync(RUN_DIR, { recursive: true });
+  writeSequence(state.nextNumber);
   fs.writeFileSync(QUEUE_FILE, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 }
 
@@ -213,10 +280,21 @@ export function queueSnapshot(): SimQueueState {
   return loadQueue();
 }
 
-export function createQueueItem(payload: unknown, status: QueueItemStatus = "queued"): QueueItem {
+function takeNumber(state: SimQueueState): number {
+  const number = state.nextNumber;
+  state.nextNumber += 1;
+  return number;
+}
+
+export function createQueueItem(
+  payload: unknown,
+  status: QueueItemStatus,
+  number: number,
+): QueueItem {
   const createdAt = nowIso();
   return {
     id: randomUUID(),
+    number,
     status,
     label: labelFromPayload(payload),
     createdAt,
@@ -230,7 +308,8 @@ export function createQueueItem(payload: unknown, status: QueueItemStatus = "que
 
 export function appendQueued(payload: unknown): QueueItem {
   const state = loadQueue();
-  const item = createQueueItem(payload, "queued");
+  const item = createQueueItem(payload, "queued", takeNumber(state));
+  writeRunNumberFile(item.id, item.number, true);
   state.items.push(item);
   saveQueue(state);
   return item;
@@ -239,7 +318,8 @@ export function appendQueued(payload: unknown): QueueItem {
 /** Insert a new running item (Start now). Keeps existing queued items after it. */
 export function beginRunning(payload: unknown): QueueItem {
   const state = loadQueue();
-  const item = createQueueItem(payload, "running");
+  const item = createQueueItem(payload, "running", takeNumber(state));
+  writeRunNumberFile(item.id, item.number, true);
   const queued = state.items.filter((entry) => entry.status === "queued");
   const finished = state.items.filter((entry) => entry.status !== "queued" && entry.status !== "running");
   // Drop stale "running" rows from a crashed server; keep history + remaining queue.
@@ -290,9 +370,28 @@ export function removeQueued(id: string): boolean {
   if (state.items[index].status !== "queued") {
     throw new Error("Only queued runs can be removed.");
   }
+  const removed = state.items[index];
   state.items.splice(index, 1);
   saveQueue(state);
+  removeUnusedNumberFile(removed.id);
   return true;
+}
+
+/** A queued run that never started only has its number file. Drop that directory. */
+function removeUnusedNumberFile(id: string): void {
+  if (!HISTORY_DIR_ID.test(id)) return;
+  const root = path.resolve(RUN_DIR, "history");
+  const directory = path.resolve(root, id);
+  if (path.dirname(directory) !== root || !fs.existsSync(directory)) return;
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(directory);
+  } catch {
+    return;
+  }
+  if (names.length === 1 && names[0] === "run.json") {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 const FINISHED_STATUS = new Set<QueueItemStatus>(["done", "failed", "cancelled"]);
@@ -436,8 +535,10 @@ export function ensureRunningPlaceholder(payload: unknown | null, containerAlive
       entry.status === "done" || entry.status === "failed" || entry.status === "cancelled",
   );
   const queued = state.items.filter((entry) => entry.status === "queued");
-  const item = createQueueItem(payload ?? {}, "running");
+  const item = createQueueItem(payload ?? {}, "running", takeNumber(state));
+  writeRunNumberFile(item.id, item.number, true);
   item.label = payload ? labelFromPayload(payload) : "reattached run";
-  saveQueue({ items: [...finished.slice(-20), item, ...queued] });
+  state.items = [...finished.slice(-20), item, ...queued];
+  saveQueue(state);
   return loadQueue();
 }

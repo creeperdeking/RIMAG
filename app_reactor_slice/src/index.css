@@ -765,7 +765,7 @@ button.simulation-run-list-item {
 
 .simulation-run-list-main {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 0.65rem;
   align-items: center;
   width: 100%;
@@ -884,8 +884,11 @@ button.simulation-run-list-item {
 }
 
 .simulation-run-list-index {
+  min-width: 1.6rem;
   color: #6c757d;
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .simulation-run-list-label {

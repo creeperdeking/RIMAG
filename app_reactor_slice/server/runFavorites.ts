@@ -31,6 +31,7 @@ export type RunFavorite = {
   finishedAt?: string | null;
   exitCode?: number | null;
   result?: QueueItemResult | null;
+  number?: number | null;
   transport: RunTransport[];
   weightWindowFile: string | null;
   weightWindowSha256: string | null;
@@ -48,6 +49,7 @@ export type RunFavoriteSummary = {
   finishedAt: string | null;
   exitCode: number | null;
   result: QueueItemResult | null;
+  number: number | null;
 };
 
 /** True when some account's favorite re-run still needs this archived map. */
@@ -78,6 +80,7 @@ export function summarizeFavorite(favorite: RunFavorite): RunFavoriteSummary {
     finishedAt: favorite.finishedAt ?? null,
     exitCode: favorite.exitCode ?? null,
     result: favorite.result ?? null,
+    number: favorite.number ?? null,
   };
 }
 
@@ -132,7 +135,7 @@ function storedArchive(runDir: string, file: string | null | undefined): string 
 
 function rememberedRun(source: QueueItem): Pick<
   RunFavorite,
-  "label" | "payload" | "status" | "startedAt" | "finishedAt" | "exitCode" | "result"
+  "label" | "payload" | "status" | "startedAt" | "finishedAt" | "exitCode" | "result" | "number"
 > {
   return {
     label: source.label,
@@ -142,6 +145,7 @@ function rememberedRun(source: QueueItem): Pick<
     finishedAt: source.finishedAt ?? null,
     exitCode: source.exitCode ?? null,
     result: source.result ?? null,
+    number: source.number ?? null,
   };
 }
 
@@ -161,7 +165,8 @@ function absorb(favorite: RunFavorite, source: QueueItem | null, runDir: string)
     (favorite.finishedAt ?? null) === remembered.finishedAt &&
     (favorite.exitCode ?? null) === remembered.exitCode &&
     JSON.stringify(favorite.payload) === JSON.stringify(remembered.payload) &&
-    JSON.stringify(favorite.result ?? null) === JSON.stringify(remembered.result);
+    JSON.stringify(favorite.result ?? null) === JSON.stringify(remembered.result) &&
+    (favorite.number ?? null) === remembered.number;
   if (
     sameRun &&
     JSON.stringify(transport) === JSON.stringify(favorite.transport) &&
@@ -221,6 +226,7 @@ export function toggleFavorite(
     finishedAt: item.finishedAt ?? null,
     exitCode: item.exitCode ?? null,
     result: item.result ? structuredClone(item.result) : null,
+    number: item.number ?? null,
     transport: Array.isArray(item.transport) ? structuredClone(item.transport) : [],
     weightWindowFile: storedArchive(runDir, item.weightWindowFile),
     weightWindowSha256: item.weightWindowSha256 ?? null,

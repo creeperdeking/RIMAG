@@ -1788,7 +1788,7 @@ export function appendSimulation(payload: unknown): QueueItem {
     }
   }
   const item = appendQueued(payload);
-  emit(`[runner] Appended to queue: ${item.label} (${item.id.slice(0, 8)})`);
+  emit(`[runner] Appended to queue: #${item.number} ${item.label}`);
   emitQueue();
   if (!job.running) maybeStartNextFromQueue();
   return item;

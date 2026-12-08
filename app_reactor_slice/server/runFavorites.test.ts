@@ -11,6 +11,7 @@ const ID = "6dce9567-f2e6-4dfc-ae71-fe53aa02f463";
 function item(extra: Partial<QueueItem> = {}): QueueItem {
   return {
     id: ID,
+    number: 4,
     status: "done",
     label: "keff · 200 batches",
     createdAt: "2026-12-05T00:00:00.000Z",
