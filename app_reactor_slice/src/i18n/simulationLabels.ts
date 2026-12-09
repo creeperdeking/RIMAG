@@ -95,6 +95,7 @@ const fastDddMessages: Readonly<Record<string, MessageKey>> = {
   "error bankTransport": "simulation.fastDddErrorBankTransport",
   "error bankFiles": "simulation.fastDddErrorBankFiles",
   "error bankWeights": "simulation.fastDddErrorBankWeights",
+  "detectorGuide": "simulation.fastDddDetectorGuide",
   "unresolved precision": "simulation.fastDddPrecision",
   "unresolved trialPrecision": "simulation.fastDddTrialPrecision",
   "unresolved batchConcentration": "simulation.fastDddBatchConcentration",
@@ -131,7 +132,7 @@ export function localizeFastDddLog(text: string, t: Translate, locale?: string):
         : t("simulation.fastDddWangQuality", { error: percent(id), share: percent(first) }));
     }
     if (stage === "archiveUnavailable") return prefix + t("simulation.fastDddArchiveUnavailable");
-    const key = `${stage} ${id}`;
+    const key = id ? `${stage} ${id}` : stage;
     if (Object.hasOwn(fastDddMessages, key)) return prefix + t(fastDddMessages[key], { min: first });
     return line;
   });

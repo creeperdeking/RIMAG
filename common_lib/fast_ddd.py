@@ -57,6 +57,7 @@ class DoseBatchGroup:
     transport: dict
     # Cell-total damage energy for each batch, eV per source particle.
     damage: np.ndarray
+    birth_scores: np.ndarray | None = None
 
 
 def require_fast_ddd_engine(batches, cells):
@@ -189,12 +190,54 @@ def _source_proposal(sites, physical, origins, rotations, moderator):
     return proposal
 
 
-def _write_guided_source(path, sites, attrs, origins, rotations, moderator, seed):
+def _source_birth_mesh(banks):
+    # A coarse grid pools the signal across nearby fission sites. Use the same
+    # grid for both banks so the learned scores can be combined.
+    lower = [min(sites["r"][axis].min() for sites, _ in banks) - 1.0 for axis in "xyz"]
+    upper = [max(sites["r"][axis].max() for sites, _ in banks) + 1.0 for axis in "xyz"]
+    mesh = openmc.RegularMesh()
+    mesh.dimension = (7, 7, 1)
+    mesh.lower_left = lower
+    mesh.upper_right = upper
+    return mesh
+
+
+def _learn_birth_response(groups):
+    measured = np.asarray([group.birth_scores for group in groups])
+    totals = measured.sum(axis=2)
+    available = np.isfinite(measured).all(axis=2) & (totals > 0)
+    if not available.any(axis=0).all():
+        return None
+    # Give SR-NIEL and Wang equal influence even though their units differ.
+    by_response = [
+        (measured[valid, response] / totals[valid, response][:, None]).mean(axis=0)
+        for response, valid in enumerate(available.T)
+    ]
+    return np.mean(by_response, axis=0)
+
+
+def _reweight_by_birth_region(sites, proposal, mesh, response):
+    positions = np.column_stack([sites["r"][axis] for axis in "xyz"])
+    lower, upper = np.asarray([mesh.lower_left, mesh.upper_right])
+    fractions = (positions - lower) / (upper - lower)
+    indices = np.floor(fractions * mesh.dimension).astype(int)
+    bins = np.ravel_multi_index(indices.T, mesh.dimension, order="F")
+    mass = np.bincount(bins, weights=proposal, minlength=response.size)
+    boost = np.sqrt(np.divide(response, mass, out=np.zeros_like(response), where=mass > 0))
+    guided = proposal * np.clip(boost[bins], 0.5, 3.0)
+    # Retain half of the original proposal and limit the boost from a noisy
+    # leading score. The source weight below always uses the new probability.
+    return 0.5 * proposal + 0.5 * guided / guided.sum()
+
+
+def _write_guided_source(path, sites, attrs, origins, rotations, moderator, seed, *, birth_guide=None):
     weights = sites["wgt"]
     if not np.all(np.isfinite(weights)) or np.any(weights < 0) or weights.sum() <= 0:
         raise SystemExit("[fast-ddd] error bankWeights")
     physical = weights / weights.sum()
     proposal = _source_proposal(sites, physical, origins, rotations, moderator)
+    if birth_guide is not None:
+        proposal = _reweight_by_birth_region(sites, proposal, *birth_guide)
     cumulative = np.cumsum(proposal)
     cumulative[-1] = 1.0
     count = 4 * len(sites)
@@ -208,7 +251,7 @@ def _write_guided_source(path, sites, attrs, origins, rotations, moderator, seed
         source.create_dataset("source_bank", data=selected)
 
 
-def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, batches, seed):
+def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, batches, seed, *, birth_mesh=None):
     settings = openmc.Settings()
     settings.run_mode = "fixed source"
     settings.create_fission_neutrons = False
@@ -225,6 +268,16 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
     # MT=444, summed over the InGaAs sheets. The SR-NIEL flux tally stays the
     # MeV/g dose; this score is the Wang remaining-power estimate.
     tallies.append(create_photovoltaic_damage_tally(cells))
+    birth_tallies = []
+    if birth_mesh is not None:
+        birth_filter = openmc.MeshBornFilter(birth_mesh)
+        for name in ("photovoltaic_ddd", "InGaAs_damage"):
+            detector = next(tally for tally in tallies if tally.name == name)
+            tally = openmc.Tally(name=f"{name}_by_birth")
+            tally.filters = [birth_filter, *detector.filters]
+            tally.scores = detector.scores
+            tallies.append(tally)
+            birth_tallies.append(tally.name)
     with _run_directory(directory):
         os.environ[BIAS_ENV] = " ".join(map(str, (
             COLLISION_RATE_RATIO, FAST_ENERGY_EV, FORWARD_COSINE, *bias_ids,
@@ -237,8 +290,15 @@ def _run_dose_trial(directory, geometry, materials, cells, bias_ids, source, bat
             raise SystemExit("[fast-ddd] error engine")
         samples, flux, spectrum = read_trial_scores(settings, cells, len(edges) - 1)
         damage = _read_damage_batch_scores(settings)
+        birth_scores = None
+        if birth_tallies:
+            with openmc.StatePoint(f"statepoint.{batches}.h5", autolink=False) as sp:
+                birth_scores = np.asarray([
+                    sp.get_tally(name=name).mean.reshape(birth_filter.num_bins, -1).sum(axis=1)
+                    for name in birth_tallies
+                ])
     shutil.rmtree(directory)
-    return DoseBatchGroup(samples, flux, spectrum, diagnostics, damage)
+    return DoseBatchGroup(samples, flux, spectrum, diagnostics, damage, birth_scores)
 
 
 def _read_damage_batch_scores(settings):
@@ -332,7 +392,7 @@ def _dose_check(trials, samples, relative_error, batch_share):
     return None
 
 
-def _report_precision(cells, completed, samples, damage, relative_error, batch_share, unresolved):
+def _report_precision(cells, completed, samples, damage, relative_error, batch_share, unresolved, guided_after):
     def percent(value):
         return f"{100 * value:.1f}" if math.isfinite(value) else "unknown"
 
@@ -344,6 +404,7 @@ def _report_precision(cells, completed, samples, damage, relative_error, batch_s
         "batches_per_trial": completed,
         "flight_rate_ratio": COLLISION_RATE_RATIO,
         "histories_per_batch": HISTORIES_PER_BATCH,
+        "detector_guided_after_batch": guided_after,
         "cell_ids": [cell.id for cell in cells],
         "sr_niel_batch_scores": samples.tolist(),
         "damage_energy_batch_scores_ev_per_source": damage.tolist(),
@@ -383,17 +444,21 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
         with tempfile.TemporaryDirectory(prefix="rimag-fast-ddd-") as temporary:
             work = Path(temporary)
             sources = [work / f"guided-{index}.h5" for index in range(2)]
+            banks = []
             for index in range(2):
                 print(f"[fast-ddd] source {index + 1}", flush=True)
                 sites, attrs, keff = _make_fission_bank(
                     work / "bank", geometry, materials, origins, rotations, seeds[index],
                 )
                 keffs.append(keff)
+                banks.append((sites, attrs))
                 _write_guided_source(
                     sources[index], sites, attrs, origins, rotations, moderator, seeds[index],
                 )
 
             completed = 0
+            birth_mesh = _source_birth_mesh(banks) if len(targets) > 1 else None
+            guided_after = None
             for stage, target in enumerate(targets):
                 print(f"[fast-ddd] {'extend' if completed else 'check'} {target} {batches}", flush=True)
                 trials, samples = [], []
@@ -402,6 +467,7 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
                     group = _run_dose_trial(
                         work / "tally", geometry, materials, cells, bias_ids, sources[index],
                         target - completed, seeds[2 + 2 * stage + index],
+                        birth_mesh=birth_mesh if stage == 0 else None,
                     )
                     groups[index].append(group)
                     trial, scores = _summarize_batch_groups(cells, groups[index], seeds[index + 2])
@@ -417,10 +483,22 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
                 unresolved = _dose_check(trials, samples, relative_error, batch_share)
                 _report_precision(
                     cells, completed, samples, _damage_batch_scores(groups),
-                    relative_error, batch_share, unresolved,
+                    relative_error, batch_share, unresolved, guided_after,
                 )
                 if unresolved in (None, "transport"):
                     break
+                if stage == 0 and birth_mesh is not None:
+                    # The pilot batches keep their original scores. The guide
+                    # only changes where subsequent batches sample each bank.
+                    response = _learn_birth_response([replica[0] for replica in groups])
+                    if response is not None:
+                        guided_after = completed
+                        print("[fast-ddd] detectorGuide", flush=True)
+                        for index, (sites, attrs) in enumerate(banks):
+                            _write_guided_source(
+                                sources[index], sites, attrs, origins, rotations, moderator, seeds[index],
+                                birth_guide=(birth_mesh, response),
+                            )
     finally:
         if previous_bias is not None:
             os.environ[BIAS_ENV] = previous_bias

@@ -71,8 +71,8 @@ export const simulations = {
   "simulation.dddResult": ["InGaAs DDD {dose} MeV/g{duration}{interval}", "DDD de l’InGaAs de {dose} MeV/g{duration}{interval}"],
   "simulation.dddUnresolved": ["InGaAs DDD unresolved", "DDD de l’InGaAs non résolue"],
   "simulation.fastDddHelp": [
-    "Two independent trials build their own fission sources and give fast paths through the shield more samples. Corrected statistical weights preserve the contributions of all neutron energies. The trials check the dose on every InGaAs sheet in one queue job.",
-    "Deux essais indépendants construisent chacun leur source de fission et échantillonnent davantage les trajectoires rapides à travers le blindage. Les poids statistiques corrigés préservent les contributions à toutes les énergies. Une seule tâche vérifie la dose dans chaque couche d’InGaAs.",
+    "Two trials build separate fission sources and sample fast paths through the shield more often. If the run needs more batches, SR-NIEL and Wang damage-energy scores can guide where those batches sample fission neutrons. Corrected statistical weights preserve the contributions of all neutron energies.",
+    "Deux essais construisent des sources de fission distinctes et échantillonnent plus souvent les trajectoires rapides à travers le blindage. Si le calcul nécessite plus de lots, les scores SR-NIEL et d’énergie de dommage pour Wang peuvent guider le choix des points de naissance des neutrons de fission. Les poids statistiques corrigés préservent les contributions à toutes les énergies.",
   ],
   "simulation.fastDddBatches": ["Maximum batches per dose trial", "Nombre maximal de lots par essai de dose"],
   "simulation.fastDddBatchHelp": [
@@ -82,6 +82,10 @@ export const simulations = {
   "simulation.fastDddTrialBatches": ["up to {count} batches per trial", "jusqu’à {count} lots par essai"],
   "simulation.fastDddSource": ["Trial {trial}/2 · sampling the fission source", "Essai {trial}/2 · échantillonnage de la source de fission"],
   "simulation.fastDddTally": ["Trial {trial}/2 · scoring neutron displacement damage", "Essai {trial}/2 · calcul du dommage neutronique par déplacement"],
+  "simulation.fastDddDetectorGuide": [
+    "Using early SR-NIEL and Wang damage-energy scores to guide sampling in the remaining batches.",
+    "Les premiers scores SR-NIEL et d’énergie de dommage pour Wang guident l’échantillonnage des lots restants.",
+  ],
   "simulation.fastDddCheck": [
     "First dose check at {target} batches per trial · limit {limit}",
     "Première vérification de la dose à {target} lots par essai · limite de {limit}",
