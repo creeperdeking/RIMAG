@@ -23,7 +23,7 @@ from common_lib.tallies import (
     _write_ddd_resultsim,
     create_photovoltaic_damage_tally,
 )
-from common_lib.run_history import remember_transport
+from common_lib.run_history import remember_fast_ddd_scores, remember_transport
 from common_lib.ww_verification import (
     make_verification_tallies,
     read_trial_scores,
@@ -44,6 +44,7 @@ FORWARD_COSINE = 0.35
 # analog component, which bounds each track's weight correction by 5.
 COLLISION_RATE_RATIO = 0.09
 MAX_COMBINED_RELATIVE_ERROR = 0.20
+MAX_BATCH_SHARE = 0.25
 BIAS_ENV = "RIMAG_DDD_FLIGHT_BIAS"
 TRANSPORT_COUNTERS = ("periodic_losses", "other_lost_particle_warnings", "discarded_generations")
 
@@ -271,10 +272,11 @@ def _ingaas_atoms(cells):
 
 
 def _combined_damage(groups):
-    replicas = [
-        np.concatenate([group.damage for group in replica]) for replica in groups
-    ]
-    return replica_mean_and_se(replicas)
+    return replica_mean_and_se(_damage_batch_scores(groups))
+
+
+def _damage_batch_scores(groups):
+    return np.asarray([np.concatenate([group.damage for group in replica]) for replica in groups])
 
 
 def _fast_ddd_pmax(groups, cells, source_strength, dose_time):
@@ -300,25 +302,57 @@ def _summarize_batch_groups(cells, groups, initial_seed):
     return summarize_trial(cells, samples, flux, spectrum, diagnostics, initial_seed, False), samples
 
 
-def _dose_check(trials, samples):
+def _score_metrics(samples):
+    """Return pooled relative error and largest batch share in each trial."""
+    mean = samples.mean(axis=(0, 1))
+    se = np.sqrt(np.sum(samples.var(axis=1, ddof=1), axis=0) / samples.shape[1]) / 2
+    totals = samples.sum(axis=1)
+    relative_error = np.divide(se, mean, out=np.full_like(mean, np.nan), where=mean > 0)
+    batch_share = np.divide(
+        samples.max(axis=1), totals, out=np.full_like(totals, np.nan), where=totals > 0,
+    )
+    return relative_error, batch_share
+
+
+def _dose_check(trials, samples, relative_error, batch_share):
     if not all(_transport_complete(trial["transport"]) for trial in trials):
         return "transport"
     if not all(trial["passed"] for trial in trials):
-        return "precision"
+        return "trialPrecision"
     if not trials_agree(*trials):
         return "agreement"
-    trial_means = samples.mean(axis=1)
-    combined_mean = trial_means.mean(axis=0)
-    combined_se = np.sqrt(np.sum(samples.var(axis=1, ddof=1), axis=0) / samples.shape[1]) / 2
     # A few huge scores can give an unstable apparent dose even when both
     # replicas have positive means. Check each sheet before combining them.
-    if (
-        not np.all(combined_se <= MAX_COMBINED_RELATIVE_ERROR * combined_mean)
-        or np.any(np.count_nonzero(samples > 0, axis=1) < samples.shape[1] / 2)
-        or np.any(samples.max(axis=1) > 0.25 * samples.sum(axis=1))
-    ):
-        return "precision"
+    if np.any(batch_share > MAX_BATCH_SHARE):
+        return "batchConcentration"
+    if not np.all(relative_error <= MAX_COMBINED_RELATIVE_ERROR):
+        return "pooledPrecision"
+    if np.any(np.count_nonzero(samples > 0, axis=1) < samples.shape[1] / 2):
+        return "scoringBatches"
     return None
+
+
+def _report_precision(cells, completed, samples, damage, relative_error, batch_share, unresolved):
+    def percent(value):
+        return f"{100 * value:.1f}" if math.isfinite(value) else "unknown"
+
+    for cell, error, share in zip(cells, relative_error, np.fmax.reduce(batch_share, axis=0), strict=True):
+        print(f"[fast-ddd] nielQuality {cell.id} {percent(error)} {percent(share)}", flush=True)
+    damage_error, damage_share = _score_metrics(damage[:, :, None])
+    print(f"[fast-ddd] wangQuality {percent(damage_error[0])} {percent(np.fmax.reduce(damage_share.ravel()))}", flush=True)
+    report = {
+        "batches_per_trial": completed,
+        "flight_rate_ratio": COLLISION_RATE_RATIO,
+        "histories_per_batch": HISTORIES_PER_BATCH,
+        "cell_ids": [cell.id for cell in cells],
+        "sr_niel_batch_scores": samples.tolist(),
+        "damage_energy_batch_scores_ev_per_source": damage.tolist(),
+        "unresolved": unresolved,
+    }
+    try:
+        remember_fast_ddd_scores(report)
+    except (OSError, ValueError):
+        print("[fast-ddd] archiveUnavailable", flush=True)
 
 
 def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength, dose_time, deterministic):
@@ -379,7 +413,12 @@ def run_fast_ddd(geometry, materials, cells, moderator, batches, source_strength
                         print(f"[fast-ddd] sheet {sheet['cell_id']} {sheet['scoring_batches']} {target} {error_text}")
                 completed = target
                 samples = np.asarray(samples)
-                unresolved = _dose_check(trials, samples)
+                relative_error, batch_share = _score_metrics(samples)
+                unresolved = _dose_check(trials, samples, relative_error, batch_share)
+                _report_precision(
+                    cells, completed, samples, _damage_batch_scores(groups),
+                    relative_error, batch_share, unresolved,
+                )
                 if unresolved in (None, "transport"):
                     break
     finally:

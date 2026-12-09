@@ -98,6 +98,34 @@ export const simulations = {
     "The batch limit was reached before the InGaAs dose passed its precision checks.",
     "La limite de lots a été atteinte avant que la dose dans l’InGaAs satisfasse aux critères de précision.",
   ],
+  "simulation.fastDddNielQuality": [
+    "SR-NIEL · InGaAs cell {cell} · combined relative standard error {error} · largest batch share {share}",
+    "SR-NIEL · cellule d’InGaAs {cell} · erreur-type relative combinée {error} · part maximale d’un lot {share}",
+  ],
+  "simulation.fastDddWangQuality": [
+    "Wang damage energy · combined relative standard error {error} · largest batch share {share}",
+    "Énergie de dommage pour Wang · erreur-type relative combinée {error} · part maximale d’un lot {share}",
+  ],
+  "simulation.fastDddBatchConcentration": [
+    "One batch supplied more than 25% of a trial’s SR-NIEL score on an InGaAs sheet.",
+    "Un seul lot a fourni plus de 25 % du score SR-NIEL d’un essai dans une couche d’InGaAs.",
+  ],
+  "simulation.fastDddPooledPrecision": [
+    "Combined relative standard error exceeded 20% on an InGaAs sheet.",
+    "L’erreur-type relative combinée a dépassé 20 % dans une couche d’InGaAs.",
+  ],
+  "simulation.fastDddTrialPrecision": [
+    "A trial had insufficient SR-NIEL scores or more than 50% relative standard error on an InGaAs sheet.",
+    "Dans un essai, une couche d’InGaAs a obtenu trop peu de scores SR-NIEL ou une erreur-type relative supérieure à 50 %.",
+  ],
+  "simulation.fastDddScoringBatches": [
+    "Fewer than half the batches in a trial scored on an InGaAs sheet.",
+    "Moins de la moitié des lots d’un essai ont produit un score dans une couche d’InGaAs.",
+  ],
+  "simulation.fastDddArchiveUnavailable": [
+    "The batch scores could not be saved in the run history.",
+    "Les scores par lot n’ont pas pu être enregistrés dans l’historique du calcul.",
+  ],
   "simulation.fastDddAgreement": [
     "The two dose trials disagree beyond their statistical uncertainties.",
     "L’écart entre les deux essais de dose dépasse leurs incertitudes statistiques.",

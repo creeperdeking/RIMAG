@@ -150,6 +150,17 @@ def _history_dir() -> Path | None:
     return directory
 
 
+def remember_fast_ddd_scores(report: dict) -> None:
+    """Keep the cumulative scoring batches from the latest completed check."""
+    directory = _history_dir()
+    if directory is None:
+        return
+    path = directory / "fast_ddd_scores.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(f"{json.dumps(report, allow_nan=False)}\n", encoding="utf-8")
+    temporary.replace(path)
+
+
 def remember_transport(
     settings,
     *,

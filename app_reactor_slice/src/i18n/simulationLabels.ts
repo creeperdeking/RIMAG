@@ -96,6 +96,10 @@ const fastDddMessages: Readonly<Record<string, MessageKey>> = {
   "error bankFiles": "simulation.fastDddErrorBankFiles",
   "error bankWeights": "simulation.fastDddErrorBankWeights",
   "unresolved precision": "simulation.fastDddPrecision",
+  "unresolved trialPrecision": "simulation.fastDddTrialPrecision",
+  "unresolved batchConcentration": "simulation.fastDddBatchConcentration",
+  "unresolved pooledPrecision": "simulation.fastDddPooledPrecision",
+  "unresolved scoringBatches": "simulation.fastDddScoringBatches",
   "unresolved agreement": "simulation.fastDddAgreement",
   "unresolved transport": "simulation.fastDddTransport",
 };
@@ -119,6 +123,14 @@ export function localizeFastDddLog(text: string, t: Translate, locale?: string):
       }).format(Number(third) / 100);
       return prefix + t("simulation.fastDddSheet", { cell: id, scoring: first, batches: second, error });
     }
+    if (stage === "nielQuality" || stage === "wangQuality") {
+      const format = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+      const percent = (raw: string) => raw === "unknown" ? "—" : format.format(Number(raw) / 100);
+      return prefix + (stage === "nielQuality"
+        ? t("simulation.fastDddNielQuality", { cell: id, error: percent(first), share: percent(second) })
+        : t("simulation.fastDddWangQuality", { error: percent(id), share: percent(first) }));
+    }
+    if (stage === "archiveUnavailable") return prefix + t("simulation.fastDddArchiveUnavailable");
     const key = `${stage} ${id}`;
     if (Object.hasOwn(fastDddMessages, key)) return prefix + t(fastDddMessages[key], { min: first });
     return line;

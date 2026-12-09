@@ -11,6 +11,7 @@ from common_lib.run_history import (
     TransportReplay,
     apply_transport_replay,
     archived_weight_window,
+    remember_fast_ddd_scores,
     remember_transport,
 )
 
@@ -30,7 +31,22 @@ class RunHistoryTest(unittest.TestCase):
 
     def test_without_a_history_id_nothing_is_written(self):
         remember_transport(SimpleNamespace(particles=10, generations_per_batch=2, inactive=1, seed=3, max_history_splits=4, max_generation_tracks=5))
+        remember_fast_ddd_scores({"batches_per_trial": 20})
         self.assertFalse((self.work / "history").exists())
+
+    def test_latest_dose_check_keeps_both_tallies(self):
+        os.environ["RIMAG_HISTORY_ID"] = HISTORY_ID
+        remember_fast_ddd_scores({"batches_per_trial": 20})
+        latest = {
+            "batches_per_trial": 40,
+            "sr_niel_batch_scores": [[[1.0, 2.0]]],
+            "damage_energy_batch_scores_ev_per_source": [[3.0]],
+            "unresolved": "batchConcentration",
+        }
+        remember_fast_ddd_scores(latest)
+        path = self.work / "history" / HISTORY_ID / "fast_ddd_scores.json"
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), latest)
+        self.assertFalse(path.with_suffix(".tmp").exists())
 
     def test_settings_are_appended_and_a_keff_map_is_copied(self):
         os.environ["RIMAG_HISTORY_ID"] = HISTORY_ID
