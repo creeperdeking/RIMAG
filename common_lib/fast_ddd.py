@@ -32,10 +32,17 @@ from common_lib.ww_verification import (
 )
 
 MIN_BATCHES = 20
-HISTORIES_PER_BATCH = 4500
+# Four times the original batch size, so one rare history is a smaller share
+# of its batch. The 10 cm absorber was failing when a single batch held most
+# of a sheet's score.
+HISTORIES_PER_BATCH = 18_000
 FAST_ENERGY_EV = 100_000
 FORWARD_COSINE = 0.35
-COLLISION_RATE_RATIO = 0.18
+# Fraction of the physical collision rate used by the stretched fast flights.
+# Half of the 0.18 used for the 5 cm plate, so a 10 cm plate is about the same
+# number of biased mean free paths. The OpenMC mixture still keeps a 20%
+# analog component, which bounds each track's weight correction by 5.
+COLLISION_RATE_RATIO = 0.09
 MAX_COMBINED_RELATIVE_ERROR = 0.20
 BIAS_ENV = "RIMAG_DDD_FLIGHT_BIAS"
 TRANSPORT_COUNTERS = ("periodic_losses", "other_lost_particle_warnings", "discarded_generations")
